@@ -86,3 +86,37 @@ jobs:
 
       - name: Run the Verus proofs
         run: bundle exec rake verus
+
+  # The vendored C API raise survey (lints/nupur_lints/raise_survey.json)
+  # against the published one, on the schedule only: PRs stay offline. The
+  # table must still hold against the latest survey, and the copy must be it -
+  # a stale copy fails, refreshed by `ruby script/update_raise_survey.rb`.
+  raise-survey:
+    name: C API raise survey is current
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Fetch the latest survey
+        run: ruby script/update_raise_survey.rb
+
+      - name: The tables hold against it
+        run: ruby script/check_non_raising.rb
+
+      - name: The vendored copy is the latest
+        run: |
+          git diff --stat --exit-code lints/nupur_lints/raise_survey.json || {
+            echo "::error::raise_survey.json is stale: run ruby script/update_raise_survey.rb and commit it"
+            exit 1
+          }
