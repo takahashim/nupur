@@ -16,6 +16,23 @@ RSpec.describe "nupur" do
     it "raises the method's Err once it has returned" do
       expect { NupurTest.arg_error }.to raise_error(ArgumentError, "nupur: a refused argument")
     end
+
+    it "words another exception's message whole, up to a NUL" do
+      expect(NupurTest.wording_of { raise "short" }).to eq("short")
+      expect(NupurTest.wording_of { raise "a\0b" }).to eq("a")
+      expect(NupurTest.wording_of { raise "é" * 127 }).to eq("é" * 127)
+    end
+
+    it "cuts a long message at a character boundary, and marks the cut" do
+      [1, 2, 3, 4].each do |width|
+        ch = { 1 => "a", 2 => "é", 3 => "あ", 4 => "😀" }.fetch(width)
+        worded = NupurTest.wording_of { raise ch * 300 }
+        expect(worded).to be_valid_encoding
+        expect(worded).to end_with("...")
+        body = worded.delete_suffix("...")
+        expect(body).to eq(ch * (255 / width))
+      end
+    end
   end
 
   describe "a panic" do
@@ -531,10 +548,32 @@ RSpec.describe "nupur" do
 
     it "stops a cancellable body that a Timeout interrupts, and raises the Timeout" do
       require "timeout"
-      expect(NupurTest.spin_cancellable(10)).to be(true)
+      expect(NupurTest.spin_cancellable(10)).to eq(1)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { Timeout.timeout(0.1) { NupurTest.spin_cancellable(20_000) } }.to raise_error(Timeout::Error)
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).to be < 2
+    end
+
+    it "runs a cancellable body again when a wakeup asked it to stop" do
+      t = Thread.new { NupurTest.spin_cancellable(300) }
+      sleep 0.05
+      t.wakeup
+      expect(t.value).to be >= 2
+    end
+
+    it "runs a cancellable body again when the Thread#raise that stopped it is held back" do
+      runs = nil
+      t = Thread.new do
+        Thread.handle_interrupt(RuntimeError => :never) do
+          runs = NupurTest.spin_cancellable(300)
+        end
+      rescue RuntimeError
+        :raised_after
+      end
+      sleep 0.05
+      t.raise("late")
+      expect(t.value).to eq(:raised_after)
+      expect(runs).to be >= 2
     end
 
     it "stops a cancellable body on Thread#kill" do

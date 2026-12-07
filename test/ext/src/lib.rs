@@ -114,6 +114,19 @@ fn point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
 
 /* ---- errors, panics, exits ---- */
 
+/// `wording_of { raise ... }`: the block's `RuntimeError`, rescued, as the
+/// layer words it into another message (`Error::wording`) - its message cut
+/// at a character boundary and marked when long; `nil` if the block raised
+/// nothing.
+fn wording_of(ruby: &Ruby) -> Result<Value, Error> {
+    let Err(e) = nupur::rb::method::yield_value(ruby, ruby.qnil()) else {
+        return Ok(ruby.qnil());
+    };
+    let text = e.wording(ruby).to_string();
+    e.rescue(ruby, &[Builtin::RuntimeError])?;
+    Ok(nupur::string::utf8_str(ruby, &text)?.as_value())
+}
+
 fn echo(_: &Ruby, v: Value) -> Value {
     v
 }
@@ -333,12 +346,15 @@ fn pairs(ruby: &Ruby, h: Value) -> Result<Value, Error> {
 }
 
 /// `0 + 1 + ... + (n - 1)`, summed with the GVL released.
-/// Spins with the GVL released for up to `ms` milliseconds, asking its
-/// `Cancel` as it goes: `true` when it ran the whole time, `false` when it
-/// was asked to stop and Ruby then raised nothing.
-fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<bool, Error> {
+/// Spins with the GVL released for `ms` milliseconds, asking its `Cancel`
+/// as it goes and giving up when asked: how many runs it took to spin the
+/// whole time - more than one when a request delivered nothing (a
+/// `Thread#wakeup`, a held-back `Thread#raise`) and the layer ran it again.
+fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<u64, Error> {
     let ms = integer_arg(ms)?.to_u64()?;
-    nupur::gvl::without_gvl_cancellable(ruby, move |cancel| {
+    let mut runs = 0_u64;
+    let whole = nupur::gvl::without_gvl_cancellable(ruby, |cancel| {
+        runs += 1;
         let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
         while std::time::Instant::now() < until {
             if cancel.requested() {
@@ -347,7 +363,8 @@ fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<bool, Error> {
             std::hint::spin_loop();
         }
         true
-    })
+    })?;
+    Ok(if whole { runs } else { 0 })
 }
 
 fn sum_without_gvl(ruby: &Ruby, n: Value) -> Result<u64, Error> {
@@ -657,6 +674,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     holder.define_method("bump", method!(holder_bump, 0))?;
 
     m.define_module_function("echo", function!(echo, 1))?;
+    m.define_module_function("wording_of", function!(wording_of, 0))?;
     m.define_module_function("arg_error", function!(arg_error, 0))?;
     m.define_module_function("panic_in", function!(panic_in, 2))?;
     m.define_module_function("yield_each", function!(yield_each, 1))?;
