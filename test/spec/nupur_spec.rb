@@ -188,6 +188,21 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "a wrapped object keeping a hidden table" do
+    it "reads and writes the table through its slot, across collections" do
+      t = NupurTest::Tabled.new
+      t[3] = "three"
+      GC.start
+      GC.compact if GC.respond_to?(:compact)
+      expect(t[3]).to eq("three")
+      expect(t[4]).to be_nil
+    end
+
+    it "never hands the table out as a value" do
+      expect { NupurTest::Tabled.new.slot }.to raise_error(NupurTest::InternalError)
+    end
+  end
+
   describe "an embedded wrapped object" do
     it "keeps its payload and its slot's value across collections" do
       points = Array.new(50) { |i| NupurTest::Point.new(i, -i, "held #{i}" * 3) }
@@ -290,6 +305,33 @@ RSpec.describe "nupur" do
       expect(Ractor.shareable?(o)).to be(true)
       expect(held).to be_frozen
       expect(o.held).to equal(held)
+    end
+
+    it "is frozen by Ruby's C, never through a #freeze its class redefines" do
+      leaked = []
+      NupurTest::Shared.class_eval { define_method(:freeze) { leaked << self; super() } }
+      begin
+        made = [NupurTest::Shared.new(3, "x"), NupurTest::Shared.hidden_new(4, "y", "z")]
+      ensure
+        NupurTest::Shared.class_eval { remove_method(:freeze) }
+      end
+      expect(leaked).to be_empty
+      expect(made).to all(be_frozen)
+      expect(made.map { |o| Ractor.shareable?(o) }).to eq([true, true])
+    end
+
+    it "is made hidden with ivars, then frozen and shareable once shown" do
+      extra = +"extra"
+      o = NupurTest::Shared.hidden_new(5, "held", extra)
+      expect(o.n).to eq(5)
+      expect(o.extra).to equal(extra)
+      expect(extra).to be_frozen
+      expect(o).to be_frozen
+      expect(Ractor.shareable?(o)).to be(true)
+    end
+
+    it "refuses to keep a hidden table, which cannot be frozen" do
+      expect { NupurTest::Shared.with_table }.to raise_error(NupurTest::InternalError, /hidden table/)
     end
 
     it "is read from other Ractors without a copy" do

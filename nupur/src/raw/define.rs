@@ -175,7 +175,16 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
 
 /// `rb_ractor_make_shareable`: `v` and everything it reaches frozen and
 /// marked shareable between Ractors. Raises for a value that cannot be
-/// (a Proc with a non-shareable self, an unshareable wrapped object).
+/// (a Proc with a non-shareable self, an unshareable wrapped object). What
+/// is not frozen yet it freezes by calling its `#freeze` - the caller's
+/// Ruby (`runs_callers_ruby`).
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_ractor_make_shareable: the wrapper is, and its callers allow it"
+    )
+)]
 pub(crate) fn ractor_make_shareable(v: Value) -> Result<(), Error> {
     let v = v.as_sys();
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ractor_make_shareable(inside, v) })

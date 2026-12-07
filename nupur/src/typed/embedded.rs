@@ -81,8 +81,10 @@ impl<T: Payload + Copy, const N: usize> EmbeddedType<T, N> {
 
     /// [`TypedType::wrap`], as a bare `Value`: an embedded payload is never
     /// borrowed (only [`read`](Self::read)'s copy), so there is nothing for
-    /// a [`Typed`](super::Typed) to hold.
-    pub fn wrap<R: Root>(
+    /// a [`Typed`](super::Typed) to hold. Its slots keep Ruby values only -
+    /// no hidden [`IntTable`](crate::table::IntTable) - since
+    /// [`read`](Self::read) hands every slot out as a `Value`.
+    pub fn wrap<R: Root + crate::rb::ReprValue>(
         &'static self,
         ruby: &crate::rb::Ruby,
         birth: Birth<T, R, N>,

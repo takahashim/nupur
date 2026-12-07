@@ -70,6 +70,58 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     Ok(d.bumps.get())
 }
 
+/* ---- a wrapped object keeping a hidden table ---- */
+
+/// A payload with nothing of its own; its one slot keeps a hidden table.
+struct Tabled;
+
+impl Payload for Tabled {}
+
+static TABLED: TypedType<Tabled, 1> = TypedType::base(c"NupurTest::Tabled");
+static TABLED_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `Tabled.new`: an object keeping an empty hidden table in its slot.
+fn tabled_new(ruby: &Ruby) -> Result<Value, Error> {
+    let made = TABLED.wrap(
+        ruby,
+        Birth {
+            klass: TABLED_CLASS.defined(ruby)?,
+            data: Tabled,
+            roots: [nupur::table::IntTable::new_hidden(ruby)?],
+        },
+    )?;
+    Ok(made.value())
+}
+
+/// `#[]=(n, v)`: set entry `n` of the table, read back through `table`.
+fn tabled_set(_: &Ruby, this: Value, n: Value, v: Value) -> Result<Value, Error> {
+    let t = TABLED.check(this)?;
+    let table = t
+        .table::<0>()
+        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    table.set(
+        u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX),
+        v,
+    )?;
+    Ok(v)
+}
+
+/// `#[](n)`: entry `n` of the table, or nil.
+fn tabled_get(ruby: &Ruby, this: Value, n: Value) -> Result<Value, Error> {
+    let t = TABLED.check(this)?;
+    let table = t
+        .table::<0>()
+        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    let n = u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX);
+    Ok(table.get(n)?.unwrap_or_else(|| ruby.qnil()))
+}
+
+/// `#slot`: the slot asked for as a `Value` - refused, as a hidden table
+/// must never reach Ruby (`InternalError`, from the panic).
+fn tabled_slot(_: &Ruby, this: Value) -> Result<Value, Error> {
+    Ok(TABLED.check(this)?.root::<0>())
+}
+
 /* ---- a wrapped object embedded in its slot ---- */
 
 /// A small `Copy` payload kept in the object's own slot, with one slot of
@@ -624,6 +676,45 @@ fn shared_made(
     Ok(made.value())
 }
 
+/// `Shared.hidden_new(n, v, extra)`: as `new`, made through `wrap_hidden`
+/// with `extra` in a hidden ivar - frozen and shareable once it is shown.
+fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let made = SHARED.wrap_hidden(
+        ruby,
+        Birth {
+            klass: SHARED_CLASS.defined(ruby)?,
+            data: Shared {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
+        },
+        &[(id, extra)],
+        |_| Ok(()),
+    )?;
+    Ok(made.value())
+}
+
+/// `#extra`: the hidden ivar `hidden_new` wrote.
+fn shared_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    Ok(nupur::rb::object::ivar_get(SHARED.check(this)?.value(), id))
+}
+
+/// `Shared.with_table`: a shareable object asked to keep a hidden table,
+/// which it refuses (`InternalError`).
+fn shared_with_table(ruby: &Ruby) -> Result<Value, Error> {
+    let made = SHARED.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_CLASS.defined(ruby)?,
+            data: Shared { n: 0 },
+            roots: [nupur::table::IntTable::new_hidden(ruby)?],
+        },
+    )?;
+    Ok(made.value())
+}
+
 fn shared_n(_: &Ruby, this: Value) -> Result<i64, Error> {
     Ok(SHARED.check(this)?.data().n)
 }
@@ -658,9 +749,19 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     shared.define_singleton_method("new", function!(shared_new, 2))?;
     shared.define_method("n", method!(shared_n, 0))?;
     shared.define_method("held", method!(shared_held, 0))?;
+    shared.define_singleton_method("hidden_new", function!(shared_hidden_new, 3))?;
+    shared.define_singleton_method("with_table", function!(shared_with_table, 0))?;
+    shared.define_method("extra", method!(shared_extra, 0))?;
     let shared_derived = m.define_data_class(ruby, "SharedDerived", Some(shared))?;
     SHARED_DERIVED_CLASS.set(shared_derived)?;
     shared_derived.define_singleton_method("new", function!(shared_derived_new, 2))?;
+
+    let tabled = m.define_data_class(ruby, "Tabled", None)?;
+    TABLED_CLASS.set(tabled)?;
+    tabled.define_singleton_method("new", function!(tabled_new, 0))?;
+    tabled.define_method("[]=", method!(tabled_set, 2))?;
+    tabled.define_method("[]", method!(tabled_get, 1))?;
+    tabled.define_method("slot", method!(tabled_slot, 0))?;
 
     let point = m.define_data_class(ruby, "Point", None)?;
     POINT_CLASS.set(point)?;

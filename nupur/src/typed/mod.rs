@@ -61,6 +61,11 @@ pub(crate) mod sealed {
     /// [`super::Root`]'s value, out of reach of the crate's users.
     pub trait Root {
         fn root_value(self) -> Value;
+        /// Whether it is hidden (an `IntTable`): kept by no shareable
+        /// object, and read back only as what it is.
+        fn hidden() -> bool {
+            false
+        }
     }
 
     impl<T: ReprValue> Root for T {
@@ -74,6 +79,9 @@ pub(crate) mod sealed {
         #[inline]
         fn root_value(self) -> Value {
             self.as_value()
+        }
+        fn hidden() -> bool {
+            true
         }
     }
 }
@@ -223,10 +231,19 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
 
     /// A base type whose objects are shared between Ractors: each is frozen
     /// and made shareable as it is made ([`wrap`](Self::wrap)), together
-    /// with everything its slots reach, which `rb_ractor_make_shareable`
-    /// freezes too - so put in a slot only what may be frozen, or is
-    /// already. Two Ractors may then read the payload at once, which its
-    /// `Sync` bound makes sound; nothing else of the layer mutates it.
+    /// with everything its slots reach - so put in a slot only what may be
+    /// frozen, or is already. Two Ractors may then read the payload at once,
+    /// which its `Sync` bound makes sound; nothing else of the layer mutates
+    /// it.
+    ///
+    /// The slots' values are made shareable first, before the object
+    /// exists (`rb_ractor_make_shareable`, which calls `#freeze` on what is
+    /// not frozen yet: the caller's values, their Ruby); the object itself
+    /// is frozen by Ruby's C (`rb_obj_freeze`), never through a `#freeze`
+    /// its class could redefine, and only then marked shareable - so no
+    /// Ruby code is handed it half-made. A hidden
+    /// [`IntTable`](crate::table::IntTable) cannot be frozen and is refused
+    /// as a slot of one.
     pub const fn shareable(name: &'static CStr) -> TypedType<T, N>
     where
         T: Sync,
@@ -313,10 +330,40 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     /// type, whose data is never borrowed.
     fn wrap_value<R: Root>(
         &'static self,
+        ruby: &crate::rb::Ruby,
+        birth: Birth<T, R, N>,
+    ) -> Result<Value, Error> {
+        let obj = self.wrap_unshared(ruby, birth)?;
+        self.share(obj)?;
+        Ok(obj)
+    }
+
+    /// The object `birth` describes, not yet frozen or shareable: for a
+    /// shareable type, its slots' values are made shareable first, so that
+    /// [`share`](Self::share) has only the object itself to freeze.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a shareable type's slot values are frozen through their #freeze: the caller's values, before the object exists"
+        )
+    )]
+    fn wrap_unshared<R: Root>(
+        &'static self,
         _: &crate::rb::Ruby,
         birth: Birth<T, R, N>,
     ) -> Result<Value, Error> {
         let Birth { klass, data, roots } = birth;
+        if self.shareable {
+            if <R as sealed::Root>::hidden() {
+                return Err(crate::rb::error::internal_error(
+                    "a hidden table cannot be a slot of a shareable object: it cannot be frozen",
+                ));
+            }
+            for &r in &roots {
+                crate::raw::ractor_make_shareable(sealed::Root::root_value(r))?;
+            }
+        }
         // SAFETY: under the GVL (`&Ruby`), and `ty` is this payload's own type.
         let obj = unsafe {
             wrap_built::<T, N>(
@@ -326,11 +373,24 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
                 roots.map(|v| Slot::of(sealed::Root::root_value(v).as_sys())),
             )
         }?;
-        let obj = Value::from_sys(obj);
+        Ok(Value::from_sys(obj))
+    }
+
+    /// For a shareable type, `obj` - made by [`wrap_unshared`](Self::wrap_unshared),
+    /// complete - frozen by Ruby's C, then marked shareable. Nothing else.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "obj is frozen first and all it reaches is shareable, so rb_ractor_make_shareable calls no #freeze"
+        )
+    )]
+    fn share(&'static self, obj: Value) -> Result<(), Error> {
         if self.shareable {
+            crate::raw::obj_freeze(obj)?;
             crate::raw::ractor_make_shareable(obj)?;
         }
-        Ok(obj)
+        Ok(())
     }
 }
 
@@ -388,11 +448,37 @@ impl<T: Payload + 'static, const N: usize> Typed<T, N> {
         &self.envelope().data
     }
 
-    /// Slot `I` (`I < N`, checked when it compiles).
+    /// Slot `I` (`I < N`, checked when it compiles). A slot that keeps a
+    /// hidden [`IntTable`](crate::table::IntTable) is read with
+    /// [`table`](Self::table), never as a `Value`: Ruby code handed a hidden
+    /// object crashes on it. Asked of one, this panics (the caller's
+    /// reasoning about the slot is wrong).
     #[inline]
     pub fn root<const I: usize>(&self) -> Value {
         const { assert!(I < N, "no such slot") };
         // SAFETY: the slots hold live values the object marks.
-        Value::from_sys(unsafe { self.envelope().roots[I].value() })
+        let v = unsafe { self.envelope().roots[I].value() };
+        #[allow(
+            clippy::panic,
+            reason = "a hidden table asked for as a Value: the caller's bug, and no Value may carry it"
+        )]
+        if nupur_sys::non_raising::hidden_p(v) {
+            panic!("nupur: slot {I} keeps a hidden table: read it with table::<{I}>()");
+        }
+        Value::from_sys(v)
+    }
+
+    /// The hidden [`IntTable`](crate::table::IntTable) slot `I` keeps, or
+    /// `None` for a slot that keeps anything else.
+    #[inline]
+    pub fn table<const I: usize>(&self) -> Option<crate::table::IntTable> {
+        const { assert!(I < N, "no such slot") };
+        // SAFETY: the slots hold live values the object marks.
+        let v = unsafe { self.envelope().roots[I].value() };
+        if nupur_sys::non_raising::hidden_p(v) {
+            crate::table::IntTable::from_value(Value::from_sys(v))
+        } else {
+            None
+        }
     }
 }

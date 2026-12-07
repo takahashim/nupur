@@ -71,7 +71,7 @@ UNSAFE_ISLANDS = {
   "nupur/string/read.rs" => 6,
   "nupur/sys/data_type.rs" => 7,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 62,
+  "nupur/sys/non_raising.rs" => 63,
   "nupur/sys/protect.rs" => 26,
   "nupur/sys/raising.rs" => 27,
   "nupur/sys/value.rs" => 12,
@@ -80,7 +80,7 @@ UNSAFE_ISLANDS = {
   "nupur/typed/embedded.rs" => 2,
   "nupur/typed/external.rs" => 1,
   "nupur/typed/hidden.rs" => 3,
-  "nupur/typed/mod.rs" => 4,
+  "nupur/typed/mod.rs" => 5,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 
