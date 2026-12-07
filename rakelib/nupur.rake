@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
 # nupur checked on its own: the test extension beside it
-# (test/ext) - a few methods over the layer and nothing
-# of Makiri's - built into tmp/nupur_test, and the specs beside that run
-# against it. What Makiri's own suite checks through the extension, this
-# checks through the layer alone, for a copy of the layer elsewhere.
+# (test/ext) - a few methods over the layer and nothing else - built into
+# tmp/nupur_test, and the specs beside that run against it: the layer
+# checked through an extension that is the layer alone.
 NUPUR_TEST_SRC = File.expand_path("test", ROOT)
 # Per Ruby, as rake-compiler keys its own: a Makefile is written for one.
 NUPUR_TEST_BUILD = File.expand_path("tmp/nupur_test/#{RUBY_VERSION}", ROOT)

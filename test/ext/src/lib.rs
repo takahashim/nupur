@@ -1,6 +1,6 @@
 //! `NupurTest`: a few methods over nupur, each one a guarantee of the layer
-//! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing of
-//! Makiri's: this is what an extension written on the layer alone sees.
+//! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing but
+//! the layer: this is what an extension written on the layer alone sees.
 
 // This extension exists to check that the layer yields to and calls the
 // caller's Ruby correctly, so it does what an extension otherwise may not.

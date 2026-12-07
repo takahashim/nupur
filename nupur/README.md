@@ -1,7 +1,6 @@
 # Nupur
 
-Nupur is a Ruby binding layer for extensions written in Rust. It was
-written for, and is used by, [Makiri](https://github.com/takahashim/makiri). It gives the
+Nupur is a Ruby binding layer for extensions written in Rust. It gives the
 extension a safe API over Ruby's C: Ruby values and their class-checked
 handles, exceptions, method trampolines, TypedData, the GVL, and a wrapper
 for every C call that can raise. Every `unsafe` that talks to Ruby is in
@@ -11,7 +10,7 @@ its definitions to `run_init`.
 The layers, from the top:
 
 ```
-makiri_rs   the extension: Makiri's Ruby methods
+extension   the extension's own Ruby methods
 nupur       the safe API, built on nupur_sys
 nupur_sys   (sys/) Ruby's C, each call taking a proof; the one crate on rb-sys
 rb-sys      Ruby's C API, as generated bindings
@@ -19,9 +18,8 @@ rb-sys      Ruby's C API, as generated bindings
 
 Nupur does not depend on the extension and knows nothing of it. What it needs
 from the extension (the exception class for a broken internal invariant, the
-`rake oom` hooks) the extension registers at `Init_`. The extension reaches
-Nupur as `crate::nupur`, and its `bridge` re-exports `rb`, `typed`, `gvl`,
-`build`, `hash` and `args`.
+`rake oom` hooks) the extension registers at `Init_`. The extension
+depends on `nupur` alone, never on `nupur_sys` or rb-sys.
 
 ## What it guarantees
 
@@ -57,7 +55,7 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   private `entry_token`, which only the entries Ruby calls use.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
-  (a Makiri node keeps its Document) must be reported by its mark callback.
+  (a node keeps its document, say) must be reported by its mark callback.
   Nupur keeps such values in slots (`nupur_sys::value::Root`), never in the
   Rust data, and marks them itself: an extension writes no mark function,
   so it cannot forget one.
@@ -79,10 +77,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
 
 ### What the types do not hold
 
-Some rules cannot be types. Makiri holds these with checks of the code
-(`rake dylint`'s lints in `lints/nupur_lints`, `rake no_unwind`,
-`rake unsafe:boundaries`), so a copy of Nupur used elsewhere needs checks of
-its own:
+Some rules cannot be types. The lints in `lints/nupur_lints` hold these,
+over the layer (`rake dylint`) and over an extension, which runs them over
+itself:
 
 - **That a token is made only where Ruby calls in.** That Ruby called the
   code, holding the GVL, is a fact about the caller, which no type states.
@@ -153,7 +150,7 @@ Three things an extension's own build needs to know:
 - `rb::Error` holds its message inline (256 bytes), so that making one
   allocates nothing, which puts every `Result<_, Error>` past clippy's
   default for `result_large_err`. Set `large-error-threshold = 288` in the
-  extension's `clippy.toml`, as Makiri does.
+  extension's `clippy.toml`.
 - The profile builds with `panic = "unwind"`, as Nupur's test extension
   does; with `abort`, a panic in a method would kill the host instead of
   reaching Ruby as the internal error. A dependency's profile does not
@@ -180,10 +177,10 @@ Nupur replaced Magnus in Makiri, and keeps many of its names (`Value`,
 version Makiri used until the replacement in October 2026.
 
 Magnus is a general binding that covers most of Ruby's C API; Nupur covers
-only the C functions and types Makiri uses. Using Magnus meant trusting all
-of its internals and their `unsafe` for the thirty or so things Makiri
-needed from it. With Nupur, what is trusted is the C functions Makiri chose
-and wrote a contract for.
+only the C functions and types its extensions use. Using Magnus means
+trusting all of its internals and their `unsafe` for the few dozen things an
+extension needs from it. With Nupur, what is trusted is the C functions
+Nupur chose and wrote a contract for.
 
 Where the two differ on safety:
 

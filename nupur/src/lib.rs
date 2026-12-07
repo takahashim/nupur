@@ -89,11 +89,10 @@
 //!   ([`rb::method::declare_ractor_safe`]).
 //!
 //! Most of these are types and dependencies. What they cannot state rests on
-//! checks of the code: in Makiri `rake dylint` (`lints/nupur_lints`, which
-//! names only `nupur::` and `nupur_sys::` paths, so another extension runs
-//! them over itself, telling them of itself in its `dylint.toml`), `rake no_unwind`
-//! and `rake unsafe:boundaries`. A copy of this layer elsewhere needs its
-//! own:
+//! checks of the code: the lints in `lints/nupur_lints` (`rake dylint`),
+//! which name only `nupur::` and `nupur_sys::` paths, so an extension runs
+//! them over itself, telling them of itself in its `dylint.toml`, and the
+//! checks named below:
 //!
 //! - which C functions can raise, and so which wrapper module each belongs
 //!   in: a table held to a survey of Ruby's C API
@@ -114,7 +113,7 @@
 //! cannot be made outside it; only nightly's rustdoc checks the error each
 //! names (`rake rust:compile_fail`).
 //!
-//! Its behaviour is checked without Makiri too: the repository's `test/ext` is an extension
+//! Its behaviour is checked on its own too: the repository's `test/ext` is an extension
 //! of a few methods over the layer alone, and `test/spec` the specs that load
 //! it (`rake nupur:spec`) - a panic in a method, below the GVL release and in
 //! a Hash walk, a block's exits, a slot under collection and compaction, a
@@ -123,8 +122,8 @@
 //! # What the extension must uphold
 //!
 //! The types do not carry these; a crate using the layer keeps them, by
-//! review or by lints. Each says what checks it in Makiri, which a crate
-//! that copies this layer has to supply in its own way:
+//! review or by lints. Each says what checks it; what is not a lint of
+//! `nupur_lints` the extension supplies in its own way:
 //!
 //! - **A Ruby value stays where the GC's stack scan sees it.** A [`rb::Value`]
 //!   (and every handle over one, [`typed::Typed`] included) is `!Send`, and

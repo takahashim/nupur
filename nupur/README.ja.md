@@ -1,19 +1,19 @@
 # Nupur（ヌプㇽ）
 
-Nupur は Makiri の拡張（extension）における Ruby バインディングレイヤーです。
+Nupur は Rust で書く Ruby の拡張（extension）のための Ruby バインディングレイヤーです。
 これにより、拡張ライブラリは Ruby の C APIに対応する安全な API を利用できます。これには Ruby の値とそのクラスチェック済みハンドル、例外、メソッドトランポリン、TypedData、GVL、および例外を発生する可能性のあるすべての C 呼び出しに対するラッパーが含まれます。
 Ruby とやりとりするすべての `unsafe` コードは、ただ一つの例外を除いて Nupur またはその配下のクレートに実装されています。その唯一の例外は、拡張ライブラリの `Init_` であり、定義を `run_init` に渡します。
 
 レイヤー構成（上から順に）：
 
 ```
-makiri_rs   拡張ライブラリ：Makiri の Ruby メソッド
+extension   拡張ライブラリ：拡張自身の Ruby メソッド
 nupur       nupur_sys 上に構築された安全な API
 nupur_sys   (sys/) Ruby の C API。各呼び出しは証明（proof）を受け取る。rb-sys に依存する唯一のクレート
 rb-sys      Ruby の C API（生成されたバインディング）
 ```
 
-Nupurは拡張ライブラリ自体に依存しておらず、その存在すら認識していません。Nupurが拡張から必要とするもの（破損した内部不変条件に対する例外クラスや、`rake oom` フック）は、拡張によって `Init_` に登録されます。この拡張は`crate::nupur` としてNupurに公開され、その `bridge` は `rb`、`typed`、`gvl`、`build`、`hash`、および `args` を再エクスポートします。
+Nupurは拡張ライブラリ自体に依存しておらず、その存在すら認識していません。Nupurが拡張から必要とするもの（破損した内部不変条件に対する例外クラスや、`rake oom` フック）は、拡張によって `Init_` に登録されます。拡張は `nupur` にだけ依存し、`nupur_sys` や rb-sys には依存しません。
 
 ## 保証しているもの
 
@@ -24,7 +24,7 @@ Nupurのルールの大部分は、その型とクレートの依存関係であ
   - ラップしたオブジェクトのマークコールバック内の`rb_gc_mark`（`nupur_sys::non_raising::gc_mark_in_dmark`）。Rubyのmark stackを伸ばせないとき、`NoMemoryError`をraiseし得ます。コールバックは後始末の要るものを何も持たず、このリスクはどのC拡張のマーク関数にも共通です。
 - **Cに到達するpanicを禁止する** トランポリンはpanicを内部エラーに変換します。Cが呼び出すコールバックがpanicを捕捉し（`caught::PanicLatch`）、その呼び出し元が再開できるようにします。巻き戻り(unwind)してはならないコードは`no_unwind`サイトであり、`--cfg nupur_no_unwind`を指定したリリースビルドによって、それが不可能であることが証明されます（`rake no_unwind`）。
 - **GVL は型になる**：GVL を必要とする Ruby の C APIを呼び出すには、GVL を保持していることを型レベルで保証する値を要求します。その保証する値には、対象となる Ruby の値（Nupur の `Value` が内部的に保持する `nupur_sys::value::Value`）か、対象となる値が存在しない場合にはトークン `Ruby` を使用します。どちらも `Send` を実装していないため、GVL を解放した状態で実行される処理の内部に持ち込むことはできません。値を生成できるのは `nupur_sys` の内部だけで、トークンを生成できるのは `rb::method` の非公開関数 `entry_token` のみです。この関数は Ruby から呼び出されるエントリポイントでのみ使用されます。
-- **GCはラップされたオブジェクトが保持するすべてのRuby値を認識する** GCはラップされたオブジェクトのRustデータ内部を参照できないため、オブジェクトが生存させている値（MakiriノードはDocumentを保持します）は、そのマークコールバックによって報告される必要があります。Nupurはこのような値をスロット（`nupur_sys::value::Root`）に保持し、決してRustデータには保持せず、自らマークを行います。拡張機能はマーク関数を記述しないため、マークを忘れることはありません。
+- **GCはラップされたオブジェクトが保持するすべてのRuby値を認識する** GCはラップされたオブジェクトのRustデータ内部を参照できないため、オブジェクトが生存させている値（たとえばノードは自身のドキュメントを保持します）は、そのマークコールバックによって報告される必要があります。Nupurはこのような値をスロット（`nupur_sys::value::Root`）に保持し、決してRustデータには保持せず、自らマークを行います。拡張機能はマーク関数を記述しないため、マークを忘れることはありません。
 - **ラップされたオブジェクトはそのデータの借用期間よりも長く生存する** データには`typed::Typed` ハンドルを通じてのみアクセスでき、このハンドルが最後の借用が終了するまでオブジェクトを生存させ続けます。
 - **Stringの読み取りはコピーで行う** 文字列のスライスが渡されることはありません。テキストはstdのバリデータによってUTF-8であることが確認されたコピーであり、Stringのキャッシュされたコードレンジから信頼されることはありません。
 - **Cの整数は1箇所で変換する** (`nupur_sys::int`)。Cの `long` はWindowsでは32ビットであるため、変換処理はどちらのビット幅にも対応するよう１ヶ所に記述され、両方でテスト・検証されています (`verus/int.rs`)。
@@ -32,7 +32,7 @@ Nupurのルールの大部分は、その型とクレートの依存関係であ
 
 ### 型で保持できないこと
 
-一部のルールは型として表現できません。Makiri ではこれらをコードのチェック（`lints/nupur_lints` にある `rake dylint` の lint、`rake no_unwind`、`rake unsafe:boundaries`）によって保持しているため、他で Nupur のコピーを使用する場合は独自チェックが必要です。
+一部のルールは型として表現できません。これらは `lints/nupur_lints` の lint が保持します。lint はレイヤー自身（`rake dylint`）と、拡張が自分自身に対して実行するときの拡張にかかります。
 
 - **トークンは Ruby から呼び出される場所でのみ作成されること**：Ruby が GVL を保持した状態でコードを呼び出したという事実は呼び出し元の状態であり、型で表現することはできません。`gvl_token_outside_entry` は トランポリン や `run_init` を Ruby が呼び出す場所に限定し、`nupur_sys` のトークン作成処理（`Ruby::assume_gvl`）を `entry_token` に制限します。
 - **Ruby の値は GC のスタックスキャンに見える場所に留まること**：値は `Copy` であり、スキャンから内容が見えない `Vec` や `Box` への格納を型の仕組みだけで防ぐことはできません。`ruby_value_on_heap` がバインディング、フィールド、static、式の型を読み取って検出します。
@@ -80,9 +80,9 @@ pub extern "C" fn Init_nupur_test() {
 
 拡張ライブラリ側のビルドで知っておくべきことが三つあります。
 
-- `rb::Error` はメッセージをインラインで持つ（256 バイト）ので、生成時にメモリ割り当てが起きません。その代わり `Result<_, Error>` はどれも clippy の `result_large_err` の既定値を超えます。Makiri と同じく、拡張ライブラリの `clippy.toml` に `large-error-threshold = 288` を書いてください。
+- `rb::Error` はメッセージをインラインで持つ（256 バイト）ので、生成時にメモリ割り当てが起きません。その代わり `Result<_, Error>` はどれも clippy の `result_large_err` の既定値を超えます。拡張ライブラリの `clippy.toml` に `large-error-threshold = 288` を書いてください。
 - プロファイルは Nupur のテスト用拡張ライブラリと同じく `panic = "unwind"` にします。`abort` だと、メソッド内の panic が内部エラーとして Ruby に届く前にホストプロセスを殺してしまいます。依存先の crate の profile は効かないので Nupur からは設定できず、`unwind` でなければ Nupur はコンパイルを拒否します。
-- Nupur の lint を `allow` するときは `cfg_attr(dylint_lib = "nupur_lints", ...)` の下に書くので、拡張ライブラリの `Cargo.toml` に cfg を登録してください。登録しないと、その `allow` のたびに警告が出ます。書き方は `[lints.rust] unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint_lib, values(any()))'] }` です。lint は拡張ライブラリのワークスペースで `cargo dylint --path <makiri>/ext/makiri/rust/lints --pattern nupur_lints --no-deps` と実行すると掛かります。ほかの crate も一緒に lint するときの拡張ライブラリの crate 名、Ruby に依存しない crate、独自の巻き戻り禁止ガードは、ワークスペースの `dylint.toml` の `[nupur_lints]` に書きます（`lints/nupur_lints/README.md`）。
+- Nupur の lint を `allow` するときは `cfg_attr(dylint_lib = "nupur_lints", ...)` の下に書くので、拡張ライブラリの `Cargo.toml` に cfg を登録してください。登録しないと、その `allow` のたびに警告が出ます。書き方は `[lints.rust] unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint_lib, values(any()))'] }` です。lint は拡張ライブラリのワークスペースで `cargo dylint --path <nupur>/lints --pattern nupur_lints --no-deps` と実行すると掛かります。ほかの crate も一緒に lint するときの拡張ライブラリの crate 名、Ruby に依存しない crate、独自の巻き戻り禁止ガードは、ワークスペースの `dylint.toml` の `[nupur_lints]` に書きます（`lints/nupur_lints/README.md`）。
 
 渡されたオブジェクトのメソッドを呼ぶ拡張ライブラリ（`to_json` を呼ぶ JSON の生成器など）は、`rb::call` を通して呼びます。安全に呼ぶための規則はそのモジュールの文書にあり、要点は一つです。呼び出された側が無効にしうるものを、呼び出しをまたいで持たないことです。
 
@@ -90,7 +90,7 @@ pub extern "C" fn Init_nupur_test() {
 
 Nupur は Makiri において Magnus を置き換えたものであり、多くの名称（`Value`、`RString`、`Error`、`method!`）を継承しています。ここでの比較対象は、2026 年 10 月の置き換えまで Makiri で使用されていた Magnus 0.8.2 です。
 
-Magnus は Ruby の C API の広範囲をカバーする汎用バインディングです。これに対して Nupur は、Makiri が使用する C 関数と型のみをカバーします。Magnus を使う場合、Makiri が必要とする 30 ほどの機能のために、Magnus の内部構造とすべての `unsafe` を信用することになります。Nupur を使う場合は、信頼するのは Makiri が選定し契約を記述した C 関数のみとなります。
+Magnus は Ruby の C API の広範囲をカバーする汎用バインディングです。これに対して Nupur は、拡張が使用する C 関数と型のみをカバーします。Magnus を使う場合、拡張が必要とする数十ほどの機能のために、Magnus の内部構造とすべての `unsafe` を信用することになります。Nupur を使う場合は、信頼するのは Nupur が選定し契約を記述した C 関数のみとなります。
 
 両者の安全性に関する違い：
 
@@ -105,7 +105,7 @@ Magnus は Ruby の C API の広範囲をカバーする汎用バインディン
 | GVL | `Ruby::get()` で実行時にチェック | Ruby の値、または値がない場合はトークンで保持を証明。トークンは Ruby からの呼び出し口でのみ作成され、どちらも `Send` ではないため GVL 解放処理には進入不可 |
 | 生の `VALUE` | `rb-sys` 機能（`AsRawValue`, `FromRawValue`）で使用可能 | Nupur からはアクセス不可：`nupur_sys` は `VALUE` を再エクスポートしない |
 
-Magnus のほうが記述は容易です。引数や返り値を自動変換し、ハンドルは `Copy` であり、Ruby API の大部分をサポートする公開クレートです。Nupur はこれらを意図的に放棄しています。エラーを引き起こしやすい書き方は「不可能であるか、最も冗長な書き方になる」ように設計されています。Nupur は公開されておらず、Makiri のワークスペース内でのみ使用されます。
+Magnus のほうが記述は容易です。引数や返り値を自動変換し、ハンドルは `Copy` であり、Ruby API の大部分をサポートする公開クレートです。Nupur はこれらを意図的に放棄しています。エラーを引き起こしやすい書き方は「不可能であるか、最も冗長な書き方になる」ように設計されています。Nupur は crates.io には公開されていません。拡張はタグ付きリリースのコピーを取り込みます。
 
 ## ディレクトリ／モジュール構造
 
@@ -145,6 +145,6 @@ cargo test -p nupur -p nupur_sys
 bundle exec rake nupur:spec
 ```
 
-`rake nupur:spec` はテスト用拡張ライブラリ（リポジトリの `test/ext`。Makiri のコードを含まず Nupur の上にいくつかのメソッドを持つのみ）をビルドし、その横にあるスペック（`test/spec`）を実行します。テスト内容には、メソッド内・GVL 解放下・Hash トラバース中のパニック、ブロックのエグジット、GC とコンパクション下でのスロット動作、検証付き String 読み取りなどが含まれます。CI（Linux / macOS）で実行されています。
+`rake nupur:spec` はテスト用拡張ライブラリ（リポジトリの `test/ext`。Nupur の上にいくつかのメソッドを持つのみ）をビルドし、その横にあるスペック（`test/spec`）を実行します。テスト内容には、メソッド内・GVL 解放下・Hash トラバース中のパニック、ブロックのエグジット、GC とコンパクション下でのスロット動作、検証付き String 読み取りなどが含まれます。CI（Linux / macOS）で実行されています。
 
 `nupur_sys` の compile-fail doctest は、トークンや値が外部で作成できないことを実証します。各テストが指定するエラー内容を検証できるのは nightly の rustdoc のみであるため、`rake rust:compile_fail` で実行されます。

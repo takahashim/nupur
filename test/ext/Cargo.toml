@@ -1,6 +1,6 @@
 # nupur's own test extension: a few methods over the layer, loaded by the
-# specs beside it (`rake nupur:spec`), so the layer is checked without
-# Makiri. A workspace of its own, as `fuzz/` and `lints/` are.
+# specs beside it (`rake nupur:spec`), so the layer is checked on its own.
+# A workspace of its own, as `lints/` is.
 [package]
 name = "nupur_test"
 version = "0.0.0"
