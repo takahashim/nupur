@@ -16,6 +16,13 @@ build it as a path crate. Tags are `vMAJOR.MINOR.PATCH`; while the major
 version is 0, a minor release may break the API and a patch release does not.
 Read [CHANGELOG.md](CHANGELOG.md) before moving to a newer tag.
 
+`tools/vendor.rake` is the task that does the copying: put it in the
+extension as `rakelib/nupur.rake`, set the pin and the extension's name at its
+top, and `rake nupur:vendor` copies the tagged release into `vendor/nupur`
+with a sha256 record. `nupur:check` finds an edited copy, `nupur:upstream`
+compares it with a checkout of this repository, and `nupur:lint` runs
+`nupur_lints` (taken from the pinned commit) over the extension.
+
 ## Checks
 
 ```bash
@@ -23,6 +30,7 @@ bundle install
 bundle exec rake nupur:spec   # the test extension and its specs
 bundle exec rake lint         # clippy, rustfmt, rustdoc
 bundle exec rake dylint       # nupur_lints over the layer, and their self-test
+bundle exec rake verus        # the proofs of the C-integer conversions (needs Verus, VERUS=path)
 cargo test --workspace
 ```
 

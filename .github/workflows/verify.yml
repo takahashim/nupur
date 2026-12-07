@@ -1,0 +1,88 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+    paths: &verify-paths
+      # `rake verus:sync` holds `nupur_sys`'s conversions to the proof, and
+      # Miri runs `utf8_copy`, which depends on std alone.
+      - "nupur/sys/src/int.rs"
+      - "nupur/src/utf8_copy.rs"
+      - "verus/**"
+      - "rakelib/verus.rake"
+      - ".github/workflows/verify.yml"
+  pull_request:
+    paths: *verify-paths
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Miri over the one Ruby-free module that holds `unsafe`: its tests run on
+  # Miri's interpreter, which reports undefined behaviour a test on hardware
+  # passes over. The rest of the layer's `unsafe` needs a Ruby.
+  miri:
+    name: Miri (utf8_copy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Install nightly with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri
+          cargo +nightly miri setup
+
+      - name: Run the tests under Miri
+        env:
+          MIRIFLAGS: "-Zmiri-strict-provenance"
+        run: "cargo +nightly miri test -p nupur --lib utf8_copy"
+
+  # Verus over verus/int.rs, with canaries that must fail. Verus is a pinned
+  # release (rakelib/verus.rake's VERUS_VERSION) and brings the Rust toolchain
+  # it names.
+  verus:
+    name: Verus proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERUS_VERSION: "0.2026.10.04.426d8b0"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Install Verus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/verus" && cd "$RUNNER_TEMP/verus"
+          gh release download "release/$VERUS_VERSION" -R verus-lang/verus \
+            -p "verus-$VERUS_VERSION-x86-linux.zip"
+          unzip -q "verus-$VERUS_VERSION-x86-linux.zip"
+          # The message is coloured: take the toolchain name as its characters,
+          # so no escape sequence comes with it.
+          toolchain=$( (./verus-x86-linux/verus --version 2>&1 || true) \
+            | grep -oE 'rustup install [0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*' \
+            | head -1 | sed 's/^rustup install //')
+          if [ -n "$toolchain" ]; then rustup install "$toolchain" --profile minimal; fi
+          ./verus-x86-linux/verus --version
+          echo "VERUS=$RUNNER_TEMP/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
+
+      - name: Run the Verus proofs
+        run: bundle exec rake verus

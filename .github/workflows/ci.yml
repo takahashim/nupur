@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The layer through its own test extension, on both platforms Ruby runs
+  # extensions on here. Windows is not built yet (the test crate has not been
+  # built for the MinGW target there).
+  spec:
+    name: specs (${{ matrix.os }}, Ruby ${{ matrix.ruby }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        ruby: ["3.3", "3.4"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # rb-sys runs bindgen against the local Ruby, which needs libclang.
+      - name: Install libclang (bindgen)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: The test extension's specs
+        run: bundle exec rake nupur:spec
+
+  lint:
+    name: clippy, rustfmt, rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: rake lint
+        run: bundle exec rake lint
+
+  # nupur_lints are rustc plugins, so they run on the nightly
+  # lints/rust-toolchain.toml pins (with rustc-dev); `rake dylint` runs them
+  # over the layer and the test extension, then their self-test.
+  dylint:
+    name: nupur_lints
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Install the lints' nightly and cargo-dylint
+        run: |
+          rustup toolchain install nightly-2026-08-20 --profile minimal \
+            --component rustc-dev,llvm-tools-preview,rustfmt
+          cargo install --locked cargo-dylint@6.3.0 dylint-link@6.3.0
+
+      - name: Lints formatting
+        working-directory: lints
+        run: cargo fmt --all -- --check
+
+      - name: nupur_lints
+        run: bundle exec rake dylint
