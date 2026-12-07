@@ -21,7 +21,9 @@ extension as `rakelib/nupur.rake`, set the pin and the extension's name at its
 top, and `rake nupur:vendor` copies the tagged release into `vendor/nupur`
 with a sha256 record. `nupur:check` finds an edited copy, `nupur:upstream`
 compares it with a checkout of this repository, and `nupur:lint` runs
-`nupur_lints` (taken from the pinned commit) over the extension.
+`nupur_lints` over the extension. The lints are not copied: cargo-dylint
+fetches them at the pinned commit, as [tools/dylint/README.md](tools/dylint/README.md)
+describes.
 
 ## Checks
 

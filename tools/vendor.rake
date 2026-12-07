@@ -9,7 +9,7 @@
 # - nupur:vendor    rebuild vendor/nupur from the pinned tag
 # - nupur:check     the copy matches vendor/nupur.sha256 (needs no Nupur checkout)
 # - nupur:upstream  the copy matches the pinned commit in a Nupur checkout
-# - nupur:lint      run nupur_lints, taken from the pinned commit, over the extension
+# - nupur:lint      run nupur_lints, fetched at the pinned commit, over the extension
 #
 # Never edit the copy: change Nupur, tag it, and move the pin. The Nupur
 # checkout is NUPUR in the environment, else ../nupur.
@@ -25,6 +25,8 @@ NUPUR_COMMIT = "0000000000000000000000000000000000000000"
 # lint run checks it afresh.
 NUPUR_LINT_PACKAGE = "my_extension"
 NUPUR_LINT_TOUCH = "ext/my_extension/src/lib.rs"
+# The manifest holding [workspace.metadata.dylint], relative to ROOT.
+NUPUR_LINT_MANIFEST = "Cargo.toml"
 # ---- end of settings ----
 
 NUPUR_REPOSITORY = "https://github.com/takahashim/nupur"
@@ -109,23 +111,30 @@ namespace :nupur do
   end
 
   # Rules no type can state (no Ruby runs with the GVL released, no Ruby value
-  # kept on the heap, ...) are checked by nupur_lints, which is not copied: it
-  # is taken from the pinned commit. The lints are rustc plugins, so this needs
-  # cargo-dylint, dylint-link and the nightly lints/rust-toolchain.toml pins.
+  # kept on the heap, ...) are checked by nupur_lints, which is not copied:
+  # cargo-dylint fetches it from this repository at the commit the extension's
+  # Cargo.toml names (see tools/dylint/README.md), and this task holds that
+  # commit to the pin. The lints are rustc plugins, so this needs cargo-dylint,
+  # dylint-link and the nightly lints/rust-toolchain.toml pins.
   desc "Run nupur_lints over the extension"
   task lint: :check do
-    lints_root = File.join(ROOT, "tmp/nupur-#{NUPUR_COMMIT[0, 12]}")
-    lints = File.join(lints_root, "lints")
-    unless File.directory?(lints)
-      FileUtils.mkdir_p(lints_root)
-      sh "git -C #{nupur_dir.shellescape} archive #{NUPUR_COMMIT} lints | tar -x -C #{lints_root.shellescape}"
-    end
+    manifest = File.read(File.join(ROOT, NUPUR_LINT_MANIFEST), encoding: Encoding::UTF_8)
+    entry = manifest[/\{[^{}]*#{Regexp.escape(NUPUR_REPOSITORY)}[^{}]*\}/m] or
+      abort "nupur: #{NUPUR_LINT_MANIFEST} has no [workspace.metadata.dylint] library from #{NUPUR_REPOSITORY}"
+    rev = entry[/\brev\s*=\s*"(\h{40})"/, 1]
+    abort "nupur: the dylint library is at #{rev.inspect}, the pin is #{NUPUR_COMMIT}" unless rev == NUPUR_COMMIT
     # cargo reuses its last check when only the lint library changed; a touch
     # makes every run check afresh.
     FileUtils.touch(File.join(ROOT, NUPUR_LINT_TOUCH))
-    sh({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" },
-       "cargo", "dylint", "--path", lints, "--pattern", "nupur_lints", "--no-deps", "--",
-       "-p", NUPUR_LINT_PACKAGE, "--all-features", chdir: ROOT)
+    cmd = ["cargo", "dylint", "--all", "--", "-p", NUPUR_LINT_PACKAGE, "--all-features"]
+    puts cmd.shelljoin
+    out, status = Open3.capture2e({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *cmd, chdir: ROOT)
+    puts out
+    abort "nupur: cargo dylint failed" unless status.success?
+    # dylint exits 0 when it found no library (a metadata table in the wrong
+    # manifest) or no package: only a crate it checked counts.
+    abort "nupur: dylint found no nupur_lints to run" if out.include?("No libraries were found")
+    abort "nupur: dylint did not check #{NUPUR_LINT_PACKAGE}" unless out.match?(/Checking #{Regexp.escape(NUPUR_LINT_PACKAGE)} v/)
     puts "nupur: the extension passed nupur_lints"
   end
 end

@@ -1,0 +1,10 @@
+# What nupur_lints is told about the extension: put this beside the
+# [workspace] Cargo.toml that holds the extension.
+[nupur_lints]
+# The extension's lib name (`[lib] name`), so the lints know which crate is it.
+extension = "my_extension"
+# Crates of yours that depend on no Ruby. They are linted for what any code
+# must keep, and may be called from a GVL-released body. Omit if none.
+# ruby_free = ["my_engine"]
+# Guards of your own that stand for `must_not_unwind`. Omit if none.
+# no_unwind_guards = ["my_engine::no_unwind::must_not_unwind"]
