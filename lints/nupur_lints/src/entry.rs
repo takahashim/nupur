@@ -19,6 +19,14 @@
 //!   calls as the extension loads;
 //! - `nupur_sys`'s own maker, `nupur_sys::value::Ruby::assume_gvl`, which
 //!   is `pub` for Nupur: in `entry_token` alone (`GVL_ASSUMERS`).
+//!
+//! And the other way round, an entry Ruby calls that no trampoline guards:
+//! `rb::method::Func`'s makers (`new0`..`new4`, `cary`) take any
+//! `extern "C" fn` of the right shape, and are `pub` and safe for the same
+//! macros. Handed one the extension wrote itself, Ruby would call it with no
+//! `finish` around it - a panic not caught, a pending exit not resumed, a
+//! method run after `Init_` stopped - so they too are held to the expansion
+//! of `method!` / `function!` (`FUNC_MAKERS`).
 
 use clippy_utils::diagnostics::span_lint_and_help;
 use rustc_hir::Expr;
@@ -33,6 +41,16 @@ const TRAMPOLINES: &[&str] = &[
     "nupur::rb::method::finish_cary",
 ];
 const RUN_INIT: &str = "nupur::rb::method::run_init";
+/// `Func`'s makers, as `path_of` spells an inherent `impl`'s function: the
+/// function Ruby is handed must be a trampoline.
+const FUNC_MAKERS: &[&str] = &[
+    "nupur::rb::method::new0",
+    "nupur::rb::method::new1",
+    "nupur::rb::method::new2",
+    "nupur::rb::method::new3",
+    "nupur::rb::method::new4",
+    "nupur::rb::method::cary",
+];
 /// `nupur_sys`'s maker of a GVL token on the caller's word, `Ruby::assume_gvl`
 /// (as `path_of` spells it: an inherent `impl` block is an unnamed part of
 /// the path), and the one function that may call it: Nupur's own maker,
@@ -56,6 +74,8 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     let allowed = if TRAMPOLINES.contains(&target.as_str()) {
         /* `finish_cary` is `finish` for an arity -1 method, beside it. */
         from_trampoline_macro(cx, expr.span) || module_of(cx, expr.hir_id) == "nupur::rb::method"
+    } else if FUNC_MAKERS.contains(&target.as_str()) {
+        from_trampoline_macro(cx, expr.span)
     } else if target == RUN_INIT {
         in_init_function(cx, expr)
     } else if target == GVL_ASSUME {
@@ -75,7 +95,8 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         "a `Ruby` token is made only where Ruby calls in with the GVL held: \
          `finish` in a `method!` / `function!` trampoline, `run_init` in the \
          extension's `extern \"C\" fn Init_*`, and `nupur_sys`'s maker in \
-         `rb::method::entry_token` alone (GVL_ASSUMERS)",
+         `rb::method::entry_token` alone (GVL_ASSUMERS); a method Ruby calls \
+         is made with `method!` / `function!`, never `Func::new*` / `cary`",
     );
 }
 
