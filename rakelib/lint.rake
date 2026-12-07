@@ -9,8 +9,8 @@ task :lint do
   sh "cargo", "fmt", "--all", "--", "--check"
   # nupur's documentation is what an extension on the layer reads first.
   sh({ "RUSTDOCFLAGS" => "-D warnings" }, "cargo", "doc", "-p", "nupur", "-p", "nupur_sys", "--no-deps", "--all-features")
-  # Workspaces of their own, which `--workspace` does not reach.
-  Dir.chdir("lints") { sh "cargo", "fmt", "--all", "--", "--check" }
+  # A workspace of its own, which `--workspace` does not reach. The lints'
+  # formatting is `rake dylint`'s: it needs their pinned nightly.
   Dir.chdir("test/ext") do
     sh "cargo", "fmt", "--", "--check"
     sh "cargo", "clippy", "--", "-D", "warnings"
@@ -26,6 +26,7 @@ DYLINT_EXT = %w[cargo dylint --path ../../lints --pattern nupur_lints --no-deps 
 
 desc "Run nupur_lints over the layer, then their self-test (needs cargo-dylint and its nightly)"
 task :dylint do
+  Dir.chdir("lints") { sh "cargo", "fmt", "--all", "--", "--check" }
   # cargo keeps a crate's last check when only the lint library changed; a
   # touch makes every run check afresh.
   [["nupur/src/lib.rs", DYLINT_NUPUR], ["nupur/sys/src/lib.rs", DYLINT_NUPUR_SYS]].each do |root, cmd|
