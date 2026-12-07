@@ -11,7 +11,7 @@ task :lint do
   sh({ "RUSTDOCFLAGS" => "-D warnings" }, "cargo", "doc", "-p", "nupur", "-p", "nupur_sys", "--no-deps", "--all-features")
   # Workspaces of their own, which `--workspace` does not reach.
   Dir.chdir("lints") { sh "cargo", "fmt", "--all", "--", "--check" }
-  Dir.chdir("nupur/test/ext") do
+  Dir.chdir("test/ext") do
     sh "cargo", "fmt", "--", "--check"
     sh "cargo", "clippy", "--", "-D", "warnings"
   end
@@ -22,7 +22,7 @@ DYLINT_LIBS = %w[cargo dylint --path lints --pattern nupur_lints --no-deps --].f
 DYLINT_NUPUR = [*DYLINT_LIBS, "-p", "nupur", "--features", "alloc-inject"].freeze
 DYLINT_NUPUR_SYS = [*DYLINT_LIBS, "-p", "nupur_sys", "--features", "alloc-inject"].freeze
 # The test extension: the lints' extension-side rules, its own workspace.
-DYLINT_EXT = %w[cargo dylint --path ../../../lints --pattern nupur_lints --no-deps --].freeze
+DYLINT_EXT = %w[cargo dylint --path ../../lints --pattern nupur_lints --no-deps --].freeze
 
 desc "Run nupur_lints over the layer, then their self-test (needs cargo-dylint and its nightly)"
 task :dylint do
@@ -32,7 +32,7 @@ task :dylint do
     FileUtils.touch(root)
     sh({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *cmd)
   end
-  Dir.chdir("nupur/test/ext") do
+  Dir.chdir("test/ext") do
     FileUtils.touch("src/lib.rs")
     sh({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *DYLINT_EXT, "-p", "nupur_test")
   end
@@ -41,7 +41,7 @@ task :dylint do
   # that stopped seeing a case cannot pass by reporting nothing.
   probes = [[DYLINT_NUPUR, "nupur/src/lint_probe.rs", "nupur_lint_probe", nil],
             [DYLINT_NUPUR_SYS, "nupur/sys/src/lint_probe.rs", "nupur_sys_lint_probe", nil],
-            [DYLINT_EXT, "src/lint_probe.rs", "nupur_test_lint_probe", "nupur/test/ext"]]
+            [DYLINT_EXT, "src/lint_probe.rs", "nupur_test_lint_probe", "test/ext"]]
   # Every function the lints know by name (`paths.rs`' tables) must be
   # reported by the self-test, so an entry that stopped matching fails here.
   tables = File.read("lints/nupur_lints/src/paths.rs")

@@ -1,9 +1,9 @@
 [workspace]
 # The binding layer and the crate under it that alone depends on rb-sys.
-# `lints/` (dylint, on its pinned nightly) and `nupur/test/ext` (the test
+# `lints/` (dylint, on its pinned nightly) and `test/ext` (the test
 # extension) are workspaces of their own, run from their directories.
 members = ["nupur", "nupur/sys"]
-exclude = ["lints", "nupur/test/ext"]
+exclude = ["lints", "test/ext"]
 resolver = "2"
 
 [workspace.lints.rust]

@@ -110,7 +110,7 @@ A method is a Rust function that takes the GVL's token (`&Ruby`) and returns
 its value, or a `Result` of it; the `method!` / `function!` macros wrap it in
 a trampoline. `Init_` hands two functions to `run_init`: a check of the
 running Ruby, whose refusal is a `LoadError`, and the definitions. This is a
-trimmed copy of the test extension in `test/ext/src/lib.rs`:
+trimmed copy of the test extension in the repository's `test/ext/src/lib.rs`:
 
 ```rust
 use nupur::rb::{prelude::*, Error, ExceptionClass, RbConst, Ruby, Value};
@@ -248,7 +248,7 @@ cargo test -p nupur -p nupur_sys
 bundle exec rake nupur:spec
 ```
 
-`rake nupur:spec` builds the test extension (`test/ext`, a few methods over
+`rake nupur:spec` builds the test extension (the repository's `test/ext`, a few methods over
 the layer and nothing else) and runs the specs beside it
 (`test/spec`): a panic in a method, below the GVL release and in a Hash
 walk; a block's exits; a slot under GC and compaction; checked String reads.

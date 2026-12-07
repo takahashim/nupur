@@ -30,7 +30,7 @@ NUPUR_LINT_MANIFEST = "Cargo.toml"
 # ---- end of settings ----
 
 NUPUR_REPOSITORY = "https://github.com/takahashim/nupur"
-# What is copied: the layer (not its test extension), and the license.
+# What is copied: the crate's directory, whole, and the license.
 NUPUR_CRATE = "nupur"
 NUPUR_LICENSES = %w[LICENSE].freeze
 NUPUR_DIR = File.join(ROOT, "vendor/nupur")
@@ -52,8 +52,7 @@ end
 # [path in the copy, path in Nupur] for everything the copy holds.
 def nupur_upstream_files
   listed = nupur_git("ls-tree", "-r", "--name-only", NUPUR_COMMIT, NUPUR_CRATE).lines.map(&:chomp)
-  files = listed.reject { |path| path.start_with?("#{NUPUR_CRATE}/test/") }
-                .map { |path| [path.delete_prefix("#{NUPUR_CRATE}/"), path] }
+  files = listed.map { |path| [path.delete_prefix("#{NUPUR_CRATE}/"), path] }
   files + NUPUR_LICENSES.map { |name| [name, name] }
 end
 

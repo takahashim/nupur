@@ -22,7 +22,7 @@ ruby_free = ["my_ext_core"]           # its crates that depend on no Ruby
 no_unwind_guards = ["my_ext_core::no_unwind::must_not_unwind"]
 ```
 
-Makiri's is its own `dylint.toml`; Nupur's test extension has one in `nupur/test/ext`. An extension's own policy is
+Makiri's is its own `dylint.toml`; Nupur's test extension has one in `test/ext`. An extension's own policy is
 its own lints'; Makiri's are `makiri_lints`, in the Makiri repository.
 
 Where rb-sys and a raw `VALUE` may be named is held by the crates'
