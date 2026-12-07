@@ -43,6 +43,9 @@ The README names where each is enforced; these are the rules alone.
 ```bash
 bundle install
 bundle exec rake nupur:spec
+bundle exec rake no_unwind
+bundle exec rake unsafe:boundaries
+bundle exec rake rust:compile_fail   # nightly
 cargo test --workspace
 bundle exec rake lint
 bundle exec rake dylint

@@ -103,15 +103,16 @@
 //!   `nupur_sys`'s `unsafe fn`s here, holds a proof of the GVL -
 //!   `ffi_without_gvl_proof`;
 //! - every `extern "C"` function and GC-run `Drop` is a [`no_unwind`] site -
-//!   `unguarded_no_unwind_site`, and the `--cfg nupur_no_unwind` build's
-//!   proof of each;
+//!   `unguarded_no_unwind_site`, and `rake no_unwind`'s proof of each (a
+//!   `--cfg nupur_no_unwind` release build of the test extension);
 //! - no Ruby error is dropped, nor a `nupur_sys::protect::Caught` -
 //!   `discarded_ruby_error`;
-//! - no C `long` is cast outside `int` - `c_integer_outside_int`.
+//! - no C `long` is cast outside `int` - `c_integer_outside_int`;
+//! - each file's count of `unsafe` is pinned - `rake unsafe:boundaries`.
 //!
 //! `nupur_sys`'s compile-fail doctests show that its tokens and values
 //! cannot be made outside it; only nightly's rustdoc checks the error each
-//! names (`cargo +nightly test --doc -p nupur_sys`).
+//! names (`rake rust:compile_fail`).
 //!
 //! Its behaviour is checked on its own too: the repository's `test/ext` is an extension
 //! of a few methods over the layer alone, and `test/spec` the specs that load

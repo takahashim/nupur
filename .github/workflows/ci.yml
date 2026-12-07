@@ -64,6 +64,39 @@ jobs:
       - name: rake lint
         run: bundle exec rake lint
 
+  # What the compiler and the counts hold beyond the types: no `extern "C"`
+  # function or GC-run Drop can unwind (the optimizer proves it on a release
+  # build of the test extension), each file's `unsafe` is as recorded, and the
+  # compile-fail doctests, which only nightly's rustdoc checks, fail as they
+  # must.
+  soundness:
+    name: no_unwind, unsafe counts, compile-fail doctests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: unsafe counts
+        run: bundle exec rake unsafe:boundaries
+
+      - name: no_unwind
+        run: bundle exec rake no_unwind
+
+      - name: Install nightly
+        run: rustup toolchain install nightly --profile minimal
+
+      - name: compile-fail doctests
+        run: bundle exec rake rust:compile_fail
+
   # nupur_lints are rustc plugins, so they run on the nightly
   # lints/rust-toolchain.toml pins (with rustc-dev); `rake dylint` runs them
   # over the layer and the test extension, then their self-test.

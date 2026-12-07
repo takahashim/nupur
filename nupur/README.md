@@ -45,7 +45,8 @@ that breaks one does not compile. `src/lib.rs` states each in full.
 - **No panic reaches C.** A trampoline turns a panic into the internal
   error; a callback C calls catches one (`caught::PanicLatch`) for its
   caller to resume. Code that must not unwind is a `no_unwind` site, and a
-  release build with `--cfg nupur_no_unwind` proves it cannot.
+  release build with `--cfg nupur_no_unwind` proves it cannot
+  (`rake no_unwind`).
 - **The GVL is a type.** A call of Ruby's C that needs the GVL takes a proof
   that it is held: the Ruby value it is about (`nupur_sys::value::Value`,
   which Nupur's `Value` holds), or, where there is none, the token `Ruby`.
@@ -242,6 +243,8 @@ provides the `rb_*` symbols.
 ```bash
 cargo test -p nupur -p nupur_sys
 bundle exec rake nupur:spec
+bundle exec rake no_unwind
+bundle exec rake unsafe:boundaries
 ```
 
 `rake nupur:spec` builds the test extension (the repository's `test/ext`, a few methods over
@@ -251,5 +254,12 @@ walk; a block's exits; a slot under GC and compaction; checked String reads.
 CI runs it on Linux and macOS.
 
 `nupur_sys`'s compile-fail doctests show that its tokens and values cannot
-be made outside it. Only nightly's rustdoc checks the error each names:
-`cargo +nightly test --doc -p nupur_sys`.
+be made outside it. Only nightly's rustdoc checks the error each names, so
+`rake rust:compile_fail` runs them there.
+
+`rake no_unwind` builds the test extension in release with
+`--cfg nupur_no_unwind` and checks that no `no_unwind` site can unwind, with a
+control site that must still show. A site is proved when the extension links
+it. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
+`#![forbid(unsafe_code)]` to the tables in `script/check_unsafe_boundaries.rb`
+(`rake unsafe:fix` rewrites them). CI runs both on Linux.

@@ -583,6 +583,9 @@ fn check(ruby: &Ruby) -> Result<(), Error> {
 }
 
 fn init(ruby: &Ruby) -> Result<(), Error> {
+    // The no-unwind check's control (`rake no_unwind`): the check build only.
+    #[cfg(nupur_no_unwind)]
+    nupur::no_unwind::self_test();
     /* Every method below may be called from any Ractor: the specs run some
      * in several at once. */
     nupur::rb::method::declare_ractor_safe(ruby);

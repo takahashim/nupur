@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New checks, moved here from Makiri so they run on Nupur alone:
+  `rake no_unwind` (no `extern "C"` function or GC-run `Drop` can unwind,
+  proved on a release build of the test extension), `rake unsafe:boundaries`
+  (each file's count of `unsafe`, and its `forbid`, held to the tables in
+  `script/check_unsafe_boundaries.rb`) and `rake rust:compile_fail`
+  (`nupur_sys`'s compile-fail doctests, which only nightly checks).
+  An extension that has its own such gates no longer needs to carry Nupur's
+  files in them.
+
 ## v0.18.0 (2026-12-07)
 
 Nupur moves out of the Makiri repository, with its history, into this one.
