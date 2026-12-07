@@ -231,12 +231,16 @@ declare_lint! {
     /// Reports a call of `rb::method::finish` / `finish_cary` outside a
     /// `method!` / `function!` expansion, of `rb::method::run_init` outside an
     /// `extern "C" fn Init_*`, and of `nupur_sys`'s `Ruby::assume_gvl`
-    /// outside `rb::method::entry_token`.
+    /// outside `rb::method::entry_token`; and of `rb::method::Func`'s
+    /// makers (`new0`..`new4`, `cary`) outside a `method!` / `function!`
+    /// expansion.
     ///
     /// ### Why is this bad?
-    /// Each makes the GVL's token, `Ruby`, which every call into Ruby takes
-    /// as its proof; made where Ruby did not call in with the GVL held, the
-    /// proof is false.
+    /// Each of the first makes the GVL's token, `Ruby`, which every call
+    /// into Ruby takes as its proof; made where Ruby did not call in with
+    /// the GVL held, the proof is false. A `Func` made of a function the
+    /// extension wrote is a method Ruby calls with no trampoline around it:
+    /// a panic aborts the process, and a pending exit is lost.
     pub GVL_TOKEN_OUTSIDE_ENTRY,
     Deny,
     "the GVL's token made outside the entries Ruby calls"

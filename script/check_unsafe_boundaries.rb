@@ -53,7 +53,7 @@ UNSAFE_ISLANDS = {
   "nupur/gvl.rs" => 9,
   "nupur/raw/check.rs" => 4,
   "nupur/raw/data.rs" => 4,
-  "nupur/raw/define.rs" => 21,
+  "nupur/raw/define.rs" => 20,
   "nupur/raw/exception.rs" => 5,
   "nupur/raw/iterate.rs" => 5,
   "nupur/raw/protect.rs" => 7,
@@ -71,7 +71,7 @@ UNSAFE_ISLANDS = {
   "nupur/string/read.rs" => 6,
   "nupur/sys/data_type.rs" => 7,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 62,
+  "nupur/sys/non_raising.rs" => 63,
   "nupur/sys/protect.rs" => 26,
   "nupur/sys/raising.rs" => 27,
   "nupur/sys/value.rs" => 12,
@@ -80,7 +80,7 @@ UNSAFE_ISLANDS = {
   "nupur/typed/embedded.rs" => 2,
   "nupur/typed/external.rs" => 1,
   "nupur/typed/hidden.rs" => 3,
-  "nupur/typed/mod.rs" => 3,
+  "nupur/typed/mod.rs" => 5,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 

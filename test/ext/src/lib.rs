@@ -70,6 +70,58 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     Ok(d.bumps.get())
 }
 
+/* ---- a wrapped object keeping a hidden table ---- */
+
+/// A payload with nothing of its own; its one slot keeps a hidden table.
+struct Tabled;
+
+impl Payload for Tabled {}
+
+static TABLED: TypedType<Tabled, 1> = TypedType::base(c"NupurTest::Tabled");
+static TABLED_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `Tabled.new`: an object keeping an empty hidden table in its slot.
+fn tabled_new(ruby: &Ruby) -> Result<Value, Error> {
+    let made = TABLED.wrap(
+        ruby,
+        Birth {
+            klass: TABLED_CLASS.defined(ruby)?,
+            data: Tabled,
+            roots: [nupur::table::IntTable::new_hidden(ruby)?],
+        },
+    )?;
+    Ok(made.value())
+}
+
+/// `#[]=(n, v)`: set entry `n` of the table, read back through `table`.
+fn tabled_set(_: &Ruby, this: Value, n: Value, v: Value) -> Result<Value, Error> {
+    let t = TABLED.check(this)?;
+    let table = t
+        .table::<0>()
+        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    table.set(
+        u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX),
+        v,
+    )?;
+    Ok(v)
+}
+
+/// `#[](n)`: entry `n` of the table, or nil.
+fn tabled_get(ruby: &Ruby, this: Value, n: Value) -> Result<Value, Error> {
+    let t = TABLED.check(this)?;
+    let table = t
+        .table::<0>()
+        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    let n = u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX);
+    Ok(table.get(n)?.unwrap_or_else(|| ruby.qnil()))
+}
+
+/// `#slot`: the slot asked for as a `Value` - refused, as a hidden table
+/// must never reach Ruby (`InternalError`, from the panic).
+fn tabled_slot(_: &Ruby, this: Value) -> Result<Value, Error> {
+    Ok(TABLED.check(this)?.root::<0>())
+}
+
 /* ---- a wrapped object embedded in its slot ---- */
 
 /// A small `Copy` payload kept in the object's own slot, with one slot of
@@ -113,6 +165,19 @@ fn point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
 }
 
 /* ---- errors, panics, exits ---- */
+
+/// `wording_of { raise ... }`: the block's `RuntimeError`, rescued, as the
+/// layer words it into another message (`Error::wording`) - its message cut
+/// at a character boundary and marked when long; `nil` if the block raised
+/// nothing.
+fn wording_of(ruby: &Ruby) -> Result<Value, Error> {
+    let Err(e) = nupur::rb::method::yield_value(ruby, ruby.qnil()) else {
+        return Ok(ruby.qnil());
+    };
+    let text = e.wording(ruby).to_string();
+    e.rescue(ruby, &[Builtin::RuntimeError])?;
+    Ok(nupur::string::utf8_str(ruby, &text)?.as_value())
+}
 
 fn echo(_: &Ruby, v: Value) -> Value {
     v
@@ -333,12 +398,15 @@ fn pairs(ruby: &Ruby, h: Value) -> Result<Value, Error> {
 }
 
 /// `0 + 1 + ... + (n - 1)`, summed with the GVL released.
-/// Spins with the GVL released for up to `ms` milliseconds, asking its
-/// `Cancel` as it goes: `true` when it ran the whole time, `false` when it
-/// was asked to stop and Ruby then raised nothing.
-fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<bool, Error> {
+/// Spins with the GVL released for `ms` milliseconds, asking its `Cancel`
+/// as it goes and giving up when asked: how many runs it took to spin the
+/// whole time - more than one when a request delivered nothing (a
+/// `Thread#wakeup`, a held-back `Thread#raise`) and the layer ran it again.
+fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<u64, Error> {
     let ms = integer_arg(ms)?.to_u64()?;
-    nupur::gvl::without_gvl_cancellable(ruby, move |cancel| {
+    let mut runs = 0_u64;
+    let whole = nupur::gvl::without_gvl_cancellable(ruby, |cancel| {
+        runs += 1;
         let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
         while std::time::Instant::now() < until {
             if cancel.requested() {
@@ -347,7 +415,8 @@ fn spin_cancellable(ruby: &Ruby, ms: Value) -> Result<bool, Error> {
             std::hint::spin_loop();
         }
         true
-    })
+    })?;
+    Ok(if whole { runs } else { 0 })
 }
 
 fn sum_without_gvl(ruby: &Ruby, n: Value) -> Result<u64, Error> {
@@ -560,45 +629,48 @@ fn kind_of(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     Ok(nupur::build::symbol(ruby, k)?.as_value())
 }
 
-/* ---- a wrapped object shared between Ractors ---- */
+/* ---- a wrapped object made hidden, and a derived type ---- */
 
-/// A payload read from several Ractors at once: plain data, `Sync`.
-struct Shared {
+struct Revealed {
     n: i64,
 }
 
-impl Payload for Shared {}
+impl Payload for Revealed {}
 
-static SHARED: TypedType<Shared, 1> = TypedType::shareable(c"NupurTest::Shared");
-static SHARED_CLASS: RbConst<DataClass> = RbConst::new();
+static REVEALED: TypedType<Revealed, 1> = TypedType::base(c"NupurTest::Revealed");
+static REVEALED_CLASS: RbConst<DataClass> = RbConst::new();
 
-/// `Shared.new(n, v)`: an object holding `n`, keeping `v` in its slot, made
-/// shareable as it is made.
-fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
-    shared_made(ruby, &SHARED, &SHARED_CLASS, n, v)
-}
+/* Its objects are `REVEALED`'s too. */
+static REVEALED_DERIVED: TypedType<Revealed, 1> =
+    TypedType::derived(c"NupurTest::RevealedDerived", &REVEALED);
+static REVEALED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
 
-/* A type deriving from a shareable one is shareable too. */
-static SHARED_DERIVED: TypedType<Shared, 1> =
-    TypedType::derived(c"NupurTest::SharedDerived", &SHARED);
-static SHARED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
-
-fn shared_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
-    shared_made(ruby, &SHARED_DERIVED, &SHARED_DERIVED_CLASS, n, v)
-}
-
-fn shared_made(
-    ruby: &Ruby,
-    ty: &'static TypedType<Shared, 1>,
-    class: &'static RbConst<DataClass>,
-    n: Value,
-    v: Value,
-) -> Result<Value, Error> {
-    let made = ty.wrap(
+/// `Revealed.new(n, v, extra)`: an object holding `n`, keeping `v` in its
+/// slot, made through `wrap_hidden` with `extra` in a hidden ivar.
+fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let made = REVEALED.wrap_hidden(
         ruby,
         Birth {
-            klass: class.defined(ruby)?,
-            data: Shared {
+            klass: REVEALED_CLASS.defined(ruby)?,
+            data: Revealed {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
+        },
+        &[(id, extra)],
+        |_| Ok(()),
+    )?;
+    Ok(made.value())
+}
+
+/// `RevealedDerived.new(n, v)`: an object of the derived type.
+fn revealed_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
+    let made = REVEALED_DERIVED.wrap(
+        ruby,
+        Birth {
+            klass: REVEALED_DERIVED_CLASS.defined(ruby)?,
+            data: Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
             roots: [v],
@@ -607,12 +679,21 @@ fn shared_made(
     Ok(made.value())
 }
 
-fn shared_n(_: &Ruby, this: Value) -> Result<i64, Error> {
-    Ok(SHARED.check(this)?.data().n)
+/// `#extra`: the hidden ivar `new` wrote.
+fn revealed_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    Ok(nupur::rb::object::ivar_get(
+        REVEALED.check(this)?.value(),
+        id,
+    ))
 }
 
-fn shared_held(_: &Ruby, this: Value) -> Result<Value, Error> {
-    Ok(SHARED.check(this)?.root::<0>())
+fn revealed_n(_: &Ruby, this: Value) -> Result<i64, Error> {
+    Ok(REVEALED.check(this)?.data().n)
+}
+
+fn revealed_held(_: &Ruby, this: Value) -> Result<Value, Error> {
+    Ok(REVEALED.check(this)?.root::<0>())
 }
 
 /* ---- Init ---- */
@@ -636,14 +717,22 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     INTERNAL.set(internal)?;
     nupur::rb::error::INTERNAL_ERROR.set(internal)?;
 
-    let shared = m.define_data_class(ruby, "Shared", None)?;
-    SHARED_CLASS.set(shared)?;
-    shared.define_singleton_method("new", function!(shared_new, 2))?;
-    shared.define_method("n", method!(shared_n, 0))?;
-    shared.define_method("held", method!(shared_held, 0))?;
-    let shared_derived = m.define_data_class(ruby, "SharedDerived", Some(shared))?;
-    SHARED_DERIVED_CLASS.set(shared_derived)?;
-    shared_derived.define_singleton_method("new", function!(shared_derived_new, 2))?;
+    let revealed = m.define_data_class(ruby, "Revealed", None)?;
+    REVEALED_CLASS.set(revealed)?;
+    revealed.define_singleton_method("new", function!(revealed_new, 3))?;
+    revealed.define_method("n", method!(revealed_n, 0))?;
+    revealed.define_method("held", method!(revealed_held, 0))?;
+    revealed.define_method("extra", method!(revealed_extra, 0))?;
+    let revealed_derived = m.define_data_class(ruby, "RevealedDerived", Some(revealed))?;
+    REVEALED_DERIVED_CLASS.set(revealed_derived)?;
+    revealed_derived.define_singleton_method("new", function!(revealed_derived_new, 2))?;
+
+    let tabled = m.define_data_class(ruby, "Tabled", None)?;
+    TABLED_CLASS.set(tabled)?;
+    tabled.define_singleton_method("new", function!(tabled_new, 0))?;
+    tabled.define_method("[]=", method!(tabled_set, 2))?;
+    tabled.define_method("[]", method!(tabled_get, 1))?;
+    tabled.define_method("slot", method!(tabled_slot, 0))?;
 
     let point = m.define_data_class(ruby, "Point", None)?;
     POINT_CLASS.set(point)?;
@@ -657,6 +746,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     holder.define_method("bump", method!(holder_bump, 0))?;
 
     m.define_module_function("echo", function!(echo, 1))?;
+    m.define_module_function("wording_of", function!(wording_of, 0))?;
     m.define_module_function("arg_error", function!(arg_error, 0))?;
     m.define_module_function("panic_in", function!(panic_in, 2))?;
     m.define_module_function("yield_each", function!(yield_each, 1))?;
@@ -678,8 +768,8 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("kw_undeclared", function!(kw_undeclared, -1))?;
     m.define_module_function("shape", function!(shape, -1))?;
     m.define_module_function("pairs", function!(pairs, 1))?;
-    m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("spin_cancellable", function!(spin_cancellable, 1))?;
+    m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
     m.define_module_function("booleans", function!(booleans, 0))?;
     m.define_module_function("usize_of", function!(usize_of, 1))?;

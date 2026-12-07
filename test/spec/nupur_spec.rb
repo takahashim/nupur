@@ -16,6 +16,23 @@ RSpec.describe "nupur" do
     it "raises the method's Err once it has returned" do
       expect { NupurTest.arg_error }.to raise_error(ArgumentError, "nupur: a refused argument")
     end
+
+    it "words another exception's message whole, up to a NUL" do
+      expect(NupurTest.wording_of { raise "short" }).to eq("short")
+      expect(NupurTest.wording_of { raise "a\0b" }).to eq("a")
+      expect(NupurTest.wording_of { raise "é" * 127 }).to eq("é" * 127)
+    end
+
+    it "cuts a long message at a character boundary, and marks the cut" do
+      [1, 2, 3, 4].each do |width|
+        ch = { 1 => "a", 2 => "é", 3 => "あ", 4 => "😀" }.fetch(width)
+        worded = NupurTest.wording_of { raise ch * 300 }
+        expect(worded).to be_valid_encoding
+        expect(worded).to end_with("...")
+        body = worded.delete_suffix("...")
+        expect(body).to eq(ch * (255 / width))
+      end
+    end
   end
 
   describe "a panic" do
@@ -171,6 +188,21 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "a wrapped object keeping a hidden table" do
+    it "reads and writes the table through its slot, across collections" do
+      t = NupurTest::Tabled.new
+      t[3] = "three"
+      GC.start
+      GC.compact if GC.respond_to?(:compact)
+      expect(t[3]).to eq("three")
+      expect(t[4]).to be_nil
+    end
+
+    it "never hands the table out as a value" do
+      expect { NupurTest::Tabled.new.slot }.to raise_error(NupurTest::InternalError)
+    end
+  end
+
   describe "an embedded wrapped object" do
     it "keeps its payload and its slot's value across collections" do
       points = Array.new(50) { |i| NupurTest::Point.new(i, -i, "held #{i}" * 3) }
@@ -265,37 +297,26 @@ RSpec.describe "nupur" do
     end
   end
 
-  describe "a wrapped object shared between Ractors" do
-    it "is frozen and shareable from birth, with what its slot holds" do
-      held = +"slot"
-      o = NupurTest::Shared.new(7, held)
-      expect(o).to be_frozen
-      expect(Ractor.shareable?(o)).to be(true)
-      expect(held).to be_frozen
+  describe "a wrapped object made hidden, and one of a derived type" do
+    it "is made hidden with ivars, and shown whole" do
+      held = +"held"
+      extra = +"extra"
+      o = NupurTest::Revealed.new(5, held, extra)
+      expect(o).to be_a(NupurTest::Revealed)
+      expect([o.n, o.held, o.extra]).to eq([5, held, extra])
       expect(o.held).to equal(held)
+      expect(o.extra).to equal(extra)
+      expect(o).not_to be_frozen
+      expect(extra).not_to be_frozen
     end
 
-    it "is read from other Ractors without a copy" do
-      skip "no Ractor" unless defined?(Ractor)
-      o = NupurTest::Shared.new(42, "x")
-      rs = 3.times.map { Ractor.new(o) { |shared| [shared.n, shared.object_id] } }
-      results = rs.map { |r| r.respond_to?(:value) ? r.value : r.take }
-      expect(results).to all(eq([42, o.object_id]))
+    it "is read through its parent's type when its type derives from it" do
+      obj = NupurTest::RevealedDerived.new(3, "x")
+      expect(obj).to be_a(NupurTest::Revealed)
+      expect([obj.n, obj.held]).to eq([3, "x"])
     end
 
-    it "refuses a slot value that cannot be made shareable" do
-      not_shareable = Object.new.instance_eval { proc { self } }
-      expect { NupurTest::Shared.new(1, not_shareable) }.to raise_error(Ractor::Error)
-    end
-
-    it "is shareable when its type derives from a shareable one" do
-      obj = NupurTest::SharedDerived.new(3, "x")
-      expect(obj).to be_frozen
-      expect(Ractor.shareable?(obj)).to be(true)
-      expect(obj.n).to eq(3)
-    end
-
-    it "is not shareable when its type does not ask to be" do
+    it "is never shareable" do
       expect(Ractor.shareable?(NupurTest::Holder.new(1))).to be(false)
       expect { Ractor.make_shareable(NupurTest::Holder.new(1)) }.to raise_error(Ractor::Error)
     end
@@ -531,10 +552,32 @@ RSpec.describe "nupur" do
 
     it "stops a cancellable body that a Timeout interrupts, and raises the Timeout" do
       require "timeout"
-      expect(NupurTest.spin_cancellable(10)).to be(true)
+      expect(NupurTest.spin_cancellable(10)).to eq(1)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { Timeout.timeout(0.1) { NupurTest.spin_cancellable(20_000) } }.to raise_error(Timeout::Error)
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).to be < 2
+    end
+
+    it "runs a cancellable body again when a wakeup asked it to stop" do
+      t = Thread.new { NupurTest.spin_cancellable(300) }
+      sleep 0.05
+      t.wakeup
+      expect(t.value).to be >= 2
+    end
+
+    it "runs a cancellable body again when the Thread#raise that stopped it is held back" do
+      runs = nil
+      t = Thread.new do
+        Thread.handle_interrupt(RuntimeError => :never) do
+          runs = NupurTest.spin_cancellable(300)
+        end
+      rescue RuntimeError
+        :raised_after
+      end
+      sleep 0.05
+      t.raise("late")
+      expect(t.value).to eq(:raised_after)
+      expect(runs).to be >= 2
     end
 
     it "stops a cancellable body on Thread#kill" do

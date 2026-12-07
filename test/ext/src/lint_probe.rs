@@ -56,6 +56,31 @@ extern "C" fn guarded() {
     must_not_unwind::<Probe, _>(|| ())
 }
 
+/// A method Ruby would call with no trampoline around it
+/// (`gvl_token_outside_entry`): `Func`'s makers outside `method!` /
+/// `function!`.
+#[rustfmt::skip] // keeps each marker on the line reported
+mod entry {
+    use nupur::no_unwind::must_not_unwind;
+    use nupur::rb::method::{CArgv, Func};
+    use nupur::rb::Value;
+
+    extern "C" fn bare(v: Value) -> Value {
+        must_not_unwind::<super::Probe, _>(|| v)
+    }
+
+    extern "C" fn bare_cary(_: core::ffi::c_int, _: CArgv, v: Value) -> Value {
+        must_not_unwind::<super::Probe, _>(|| v)
+    }
+
+    fn made() -> [Func; 2] {
+        [
+            Func::new0(bare), //~ gvl_token_outside_entry
+            Func::cary(bare_cary), //~ gvl_token_outside_entry
+        ]
+    }
+}
+
 struct Dropped;
 
 impl Drop for Dropped {

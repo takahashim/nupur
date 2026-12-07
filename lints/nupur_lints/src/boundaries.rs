@@ -154,6 +154,7 @@ fn runs_callers_ruby(path: &str) -> bool {
                 | "rb_check_string_type"
                 | "rb_convert_type"
                 | "rb_check_convert_type"
+                | "rb_ractor_make_shareable"
         ) || [
             "rb_funcall",
             "rb_yield",

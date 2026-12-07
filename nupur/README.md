@@ -70,10 +70,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   width, tested at both and proved at both (`verus/int.rs`).
 - **Two Ractors may run the layer at once**, once the extension declares
   itself Ractor-safe (`rb::method::declare_ractor_safe`). Nothing of
-  Nupur's is shared between them but what any Ractor may read. A wrapped
-  object stays in its Ractor unless its type is declared shareable
-  (`TypedType::shareable`), which requires a `Sync` payload and makes each
-  object frozen and shareable as it is made.
+  Nupur's is shared between them but what any Ractor may read, and a
+  wrapped object stays in its Ractor: no type is one Ruby may make
+  shareable.
 
 ### What the types do not hold
 
@@ -208,7 +207,7 @@ release into its own tree and builds it as a path crate.
 | --- | --- |
 | `rb` | `Value` and the class-checked handles, `Error`, the `method!` / `function!` trampolines, class and module definitions; `rb::call`, calling a public method of any object |
 | `typed` | TypedData: wrapping a Rust payload as a Ruby object, its slots and GC callbacks, memory reported to the GC |
-| `gvl` | Running a body with the GVL released (`without_gvl`), or one that stops when Ruby asks for the thread back (`without_gvl_cancellable`, its body asking a `Cancel`) |
+| `gvl` | Running a body with the GVL released (`without_gvl`), or one that stops when Ruby asks for the thread back (`without_gvl_cancellable`, its body asking a `Cancel`, and run again when the ask delivered nothing) |
 | `build` | Building Arrays, Hashes, numbers, Symbols and UTF-8 Strings |
 | `string`, `encoding`, `utf8_copy` | Reading Strings by copying, as checked UTF-8 (`read_utf8`) or as bytes (`read_bytes`); making UTF-8 Strings, of text marked valid (`utf8_str`, which takes a `&str`) or of bytes the caller holds to be UTF-8 (`utf8_str_trusting`), and ASCII-8BIT ones (`binary_str`); encodings |
 | `args`, `hash` | Reading a method's arguments, and its keywords once it has declared them (`Kwargs::only`, any other refused); walking a Hash |
