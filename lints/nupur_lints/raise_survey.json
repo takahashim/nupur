@@ -1,8 +1,8 @@
 {
   "survey": {
     "source": "https://github.com/takahashim/ruby-c-apis",
-    "commit": "21950bbd7df9467387f30e160d22eec8f4964242",
-    "generated_at": "2026-10-26T12:29:17Z",
+    "commit": "40bd976473611733c1d60f431c67d9bca43d0165",
+    "generated_at": "2026-12-06T16:50:04Z",
     "releases": [
       "3.3.0",
       "3.3.13",
@@ -135,8 +135,8 @@
     "rb_ary_new_from_values": "raises_any",
     "rb_ary_plus": "raises_any",
     "rb_ary_pop": "raises_any",
-    "rb_ary_ptr_use_end": "no_path_all",
-    "rb_ary_ptr_use_start": "no_path_all",
+    "rb_ary_ptr_use_end": "mixed",
+    "rb_ary_ptr_use_start": "mixed",
     "rb_ary_push": "raises_any",
     "rb_ary_rassoc": "raises_any",
     "rb_ary_replace": "raises_any",
@@ -902,7 +902,7 @@
     "rb_mod_syserr_fail": "raises_any",
     "rb_mod_syserr_fail_str": "raises_any",
     "rb_module_new": "raises_any",
-    "rb_mul_size_overflow": "no_path_all",
+    "rb_mul_size_overflow": "mixed",
     "rb_must_asciicompat": "raises_any",
     "rb_mutex_lock": "raises_any",
     "rb_mutex_locked_p": "raises_any",
