@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.19.0 (2026-12-08)
+
 - New checks, moved here from Makiri so they run on Nupur alone:
   `rake no_unwind` (no `extern "C"` function or GC-run `Drop` can unwind,
   proved on a release build of the test extension, which must link every
