@@ -17,6 +17,8 @@
 #[cfg_attr(dylint_lib = "nupur_lints", deny(runs_callers_ruby))]
 mod lint_probe;
 
+mod oom;
+
 use core::cell::Cell;
 
 use nupur::args::{integer_arg, string_arg, Kwargs, Shape};
@@ -712,7 +714,11 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     /* Every method below may be called from any Ractor: the specs run some
      * in several at once. */
     nupur::rb::method::declare_ractor_safe(ruby);
+    // The OOM sweep's answers (`rake oom`): the injection build only.
+    #[cfg(feature = "alloc-inject")]
+    oom::install();
     let m = ruby.define_module("NupurTest")?;
+    oom::define(m)?;
     let internal = m.define_error("InternalError", ruby.exception_exception())?;
     INTERNAL.set(internal)?;
     nupur::rb::error::INTERNAL_ERROR.set(internal)?;

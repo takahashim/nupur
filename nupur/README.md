@@ -244,6 +244,7 @@ cargo test -p nupur -p nupur_sys
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake unsafe:boundaries
+bundle exec rake oom
 ```
 
 `rake nupur:spec` builds the test extension (the repository's `test/ext`, a few methods over
@@ -263,3 +264,13 @@ links it, so a dev build first checks that it links every site the layer
 declares. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
 `#![forbid(unsafe_code)]` to the tables in `script/check_unsafe_boundaries.rb`
 (`rake unsafe:fix` rewrites them). CI runs both on Linux.
+
+`rake oom` is the layer's OOM sweep. It builds the test extension with
+`alloc-inject` in a build directory of its own and fails each allocating C
+call and each fallible heap copy of a String in turn, over scenarios that
+build values, read and make Strings, wrap objects, walk a Hash, yield and
+call a method (`script/check_oom.rb`). Each failure must come out as
+`NoMemoryError`, every object Ruby can reach must still work, and the
+scenario run again must answer as before. An extension sweeps its own code
+with the same hooks (`inject::install`); `test/ext/src/oom.rs` is an
+example.

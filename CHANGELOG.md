@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `rake oom`: the OOM sweep, on Nupur alone. The test extension builds with
+  `alloc-inject` (`NUPUR_ALLOC_INJECT=1`, in a build directory of its own) and
+  `script/check_oom.rb` fails each allocating call of the layer and each
+  fallible heap copy of a String in turn, over scenarios that build values,
+  read and make Strings, wrap objects (whole, hidden, embedded, with a hidden
+  table), walk a Hash, yield, word an error and call a method. Each failure
+  must come out as `NoMemoryError` (an error's wording may answer `"error"`,
+  which it does so as not to raise on an error path), every object Ruby can
+  reach must still work, and the scenario run again must answer as before.
+  An extension that sweeps its own allocations is unchanged: the hooks are
+  the same.
+
 ## v0.19.0 (2026-12-08)
 
 - New checks, moved here from Makiri so they run on Nupur alone:

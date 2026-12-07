@@ -11,6 +11,11 @@ publish = false
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+# `rake oom` builds with this on (NUPUR_ALLOC_INJECT=1): the layer's two
+# OOM-injection hooks, which `src/oom.rs` answers.
+[features]
+alloc-inject = ["nupur/alloc-inject"]
+
 [dependencies]
 nupur = { path = "../../nupur" }
 rb-sys = { version = "0.9" }

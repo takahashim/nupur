@@ -13,7 +13,7 @@ task :lint do
   # formatting is `rake dylint`'s: it needs their pinned nightly.
   Dir.chdir("test/ext") do
     sh "cargo", "fmt", "--", "--check"
-    sh "cargo", "clippy", "--", "-D", "warnings"
+    sh "cargo", "clippy", "--all-features", "--", "-D", "warnings"
   end
 end
 
@@ -35,7 +35,9 @@ task :dylint do
   end
   Dir.chdir("test/ext") do
     FileUtils.touch("src/lib.rs")
-    sh({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *DYLINT_EXT, "-p", "nupur_test")
+    # With `alloc-inject` on, so the OOM sweep's answers (`src/oom.rs`) are
+    # linted too.
+    sh({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *DYLINT_EXT, "-p", "nupur_test", "--features", "alloc-inject")
   end
   # The self-test: each `//~` in a probe names the lints that must report its
   # line, and the reports must be exactly those (line, lint) pairs, so a lint
