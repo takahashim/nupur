@@ -101,18 +101,18 @@ fn fixnum_bits(l: c_long) -> rb_sys::VALUE {
 /// The flonum `f` is - Ruby's immediate Float, the bits
 /// `rb_float_new_inline` builds - or `None` where Ruby makes a heap Float
 /// instead. Only where a `VALUE` is 64 bits, as Ruby uses flonums only
-/// there, and only for a Ruby built with them: one built with
-/// `USE_FLONUM=0` reads those bits as no Float at all. rb-sys knows which
-/// (its `ruby_use_flonum`, a cfg of its own build), and its `flonum_p`
-/// answers false for every value without them - so a candidate it does not
-/// take for a flonum is none. [`flonum_bits`] is the work, over the
+/// there, and only for a Ruby built with them (`USE_FLONUM`, which the
+/// bindings carry from its headers): one built with `USE_FLONUM=0` reads
+/// those bits as no Float at all. [`flonum_bits`] is the work, over the
 /// double's bits.
 #[inline]
 pub(crate) fn flonum(f: f64) -> Option<rb_sys::VALUE> {
     #[cfg(target_pointer_width = "64")]
     {
-        use rb_sys::StableApiDefinition as _;
-        flonum_bits(f.to_bits()).filter(|&v| rb_sys::stable_api::get_default().flonum_p(v))
+        if rb_sys::USE_FLONUM == 0 {
+            return None;
+        }
+        flonum_bits(f.to_bits())
     }
     #[cfg(not(target_pointer_width = "64"))]
     {
