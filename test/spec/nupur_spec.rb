@@ -171,6 +171,25 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "an embedded wrapped object" do
+    it "keeps its payload and its slot's value across collections" do
+      points = Array.new(50) { |i| NupurTest::Point.new(i, -i, "held #{i}" * 3) }
+      GC.start
+      GC.compact if GC.respond_to?(:compact)
+      expect(points.map(&:to_a)).to eq(Array.new(50) { |i| [i, -i, "held #{i}" * 3] })
+    end
+
+    it "is freed by the collector" do
+      200.times { |i| NupurTest::Point.new(i, i, i.to_s) }
+      GC.start
+      expect(NupurTest::Point.new(1, 2, :x).to_a).to eq([1, 2, :x])
+    end
+
+    it "is refused as another type with Ruby's own TypeError" do
+      expect { NupurTest::Point.instance_method(:to_a).bind_call(NupurTest::Holder.new(1)) }.to raise_error(TypeError)
+    end
+  end
+
   describe "a String read as checked UTF-8" do
     it "marks a String made of text valid, and leaves one made of trusted bytes for Ruby to scan" do
       require "objspace"

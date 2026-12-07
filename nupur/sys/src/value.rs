@@ -245,7 +245,8 @@ pub fn keep_alive(v: Value) {
 
 /// [`keep_alive`] where `asm!` is not stable (PowerPC, MIPS, SPARC, ...):
 /// `v` put in a local and read back with `read_volatile` - the means rb-sys's
-/// `rb_gc_guard!` uses, written here so its `unsafe` is this file's.
+/// `rb_gc_guard!` uses, written here so its `unsafe` is this file's, counted
+/// by `rake unsafe:boundaries`.
 ///
 /// What it relies on is weaker than the `asm!` contract: `core::ptr`'s
 /// documentation says a volatile access is not elided or reordered with

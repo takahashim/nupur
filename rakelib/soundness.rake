@@ -14,13 +14,16 @@ require "shellwords"
 # by design: it must be the only one left, which also shows the check is live.
 #
 # The build is the test extension (`test/ext`), the one cdylib here: a site is
-# checked when the extension links it, so it is the sites the extension reaches
-# that are proved - a method's trampoline, the GC callbacks, the GVL bodies,
-# the hash walk, `Init_`.
+# checked only when the extension links it. So a dev build of it comes first,
+# where nothing is optimized away and every site it links leaves its symbol:
+# those must be every site the layer declares (`no_unwind_sites!`), or a site
+# no method reaches would pass unproved.
 NO_UNWIND_CONTROL = "nupur_unwinds_self_test"
+NO_UNWIND_DECLARED = %w[nupur/src/no_unwind.rs nupur/sys/src/no_unwind.rs].freeze
 
-desc "Prove no extern \"C\" function or GC-run Drop can unwind (release build)"
-task :no_unwind do
+# The `nupur_unwinds_*` symbols the test extension, built with `--cfg
+# nupur_no_unwind` in `profile`, leaves undefined.
+def no_unwind_left(profile)
   macos = RbConfig::CONFIG["target_os"] =~ /darwin/
   dir = File.join(ROOT, "test/ext")
   target = File.join(dir, "target", "no_unwind")
@@ -29,24 +32,41 @@ task :no_unwind do
   link = macos ? %w[-C link-arg=-undefined -C link-arg=dynamic_lookup] : []
   env = { "RUSTFLAGS" => [ENV.fetch("RUSTFLAGS", nil), "--cfg nupur_no_unwind"].compact.join(" ") }
   Dir.chdir(dir) do
-    sh env, "cargo", "rustc", "--release", "--lib", "--crate-type", "cdylib", "--target-dir", target,
-       "--", *link
+    sh env, "cargo", "rustc", "--profile", profile, "--lib", "--crate-type", "cdylib",
+       "--target-dir", target, "--", *link
   end
-  lib = Dir[File.join(target, "release", "libnupur_test.{dylib,so}")].first or abort "no_unwind: no library built"
-  left = `nm -u #{lib.shellescape}`.lines.map(&:strip)
-                                   .filter_map { |l| l[/(?:\A|\s)_?(nupur_unwinds_\w+)\z/, 1] }.uniq.sort
+  out = profile == "dev" ? "debug" : profile
+  lib = Dir[File.join(target, out, "libnupur_test.{dylib,so}")].first or abort "no_unwind: no library built"
+  `nm -u #{lib.shellescape}`.lines.map(&:strip)
+                            .filter_map { |l| l[/(?:\A|\s)_?(nupur_unwinds_\w+)\z/, 1] }.uniq.sort
+end
+
+desc "Prove no extern \"C\" function or GC-run Drop can unwind (release build)"
+task :no_unwind do
+  declared = NO_UNWIND_DECLARED.flat_map { |f| File.read(File.join(ROOT, f)).scan(/=> "(nupur_unwinds_\w+)"/).flatten }
+                               .uniq.sort
+  abort "no_unwind: no sites declared in #{NO_UNWIND_DECLARED.join(', ')}" unless declared.include?(NO_UNWIND_CONTROL)
+  unlinked = declared - no_unwind_left("dev")
+  abort "no_unwind: the test extension links no #{unlinked.join(', ')}, so nothing proves them" unless unlinked.empty?
+  left = no_unwind_left("release")
   abort "no_unwind: the control site was optimized away - the check is not live" unless left.include?(NO_UNWIND_CONTROL)
   sites = left - [NO_UNWIND_CONTROL]
   abort "no_unwind: these sites can unwind (see nupur/src/no_unwind.rs): #{sites.join(', ')}" unless sites.empty?
-  puts "no_unwind: every site is unwind-free; the control is live"
+  puts "no_unwind: all #{declared.size - 1} sites are linked and unwind-free; the control is live"
 end
 
 # `nupur_sys`'s compile-fail doctests show that its tokens and values cannot be
 # made outside it. Only nightly's rustdoc checks the error each names, so
-# stable's `cargo test` skips that part and this task runs them there.
+# stable's `cargo test` skips that part and this task runs them there - on the
+# nightly the lints pin (`lints/rust-toolchain.toml`), so a new nightly cannot
+# fail it unseen. NIGHTLY names another.
 namespace :rust do
-  desc "Run the compile-fail doctests, which only nightly's rustdoc checks (nightly)"
+  desc "Run the compile-fail doctests, which only nightly's rustdoc checks (the lints' nightly)"
   task :compile_fail do
-    sh "cargo", "+nightly", "test", "--doc", "-p", "nupur_sys", "-p", "nupur"
+    nightly = ENV.fetch("NIGHTLY") do
+      File.read(File.join(ROOT, "lints/rust-toolchain.toml"))[/^channel = "([^"]+)"/, 1] or
+        abort "rust:compile_fail: no channel in lints/rust-toolchain.toml"
+    end
+    sh "cargo", "+#{nightly}", "test", "--doc", "-p", "nupur_sys", "-p", "nupur"
   end
 end

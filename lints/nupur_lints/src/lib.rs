@@ -142,8 +142,8 @@ declare_lint! {
     ///
     /// ### Why is this bad?
     /// An unwind out of an `extern "C"` function aborts the process, as does
-    /// a panic in a `Drop` the GC runs; the `--cfg nupur_no_unwind` check
-    /// build proves only the bodies that are sites.
+    /// a panic in a `Drop` the GC runs; `rake no_unwind` proves only the
+    /// bodies that are sites.
     pub UNGUARDED_NO_UNWIND_SITE,
     Deny,
     "an extern \"C\" function or Drop not under must_not_unwind"

@@ -13,7 +13,7 @@
 //! runs inside [`must_not_unwind`].
 //!
 //! In a normal build that costs nothing: a site's guard is a zero-sized value
-//! with no `Drop`. Built with `--cfg nupur_no_unwind`, each
+//! with no `Drop`. Built with `--cfg nupur_no_unwind` (`rake no_unwind`), each
 //! site's guard gets a `Drop` that calls a symbol nobody defines,
 //! `nupur_unwinds_<site>` - and the only path that runs it is an unwind out
 //! of the body, since a normal return forgets it. The optimizer removes that
@@ -21,7 +21,7 @@
 //! left undefined in the release build precisely for a site that CAN unwind:
 //! the check is the compiler's own proof, not a reading of the code. (The
 //! `no-panic` crate's technique, without the dependency; macOS links an
-//! undefined symbol without complaint, so a check reads them with `nm -u`.)
+//! undefined symbol without complaint, so the task reads them with `nm -u`.)
 
 #![allow(unsafe_code)]
 
@@ -84,9 +84,9 @@ no_unwind_sites! {
     SelfTest => "nupur_unwinds_self_test",
 }
 
-/// The check's control, called from the extension's `Init_` in the check
+/// The control for `rake no_unwind`, called from the extension's `Init_` in the check
 /// build only: were the guard ever optimized away whole, every site would
-/// pass, and this one would too - which the check must refuse.
+/// pass, and this one would too - which the task refuses.
 #[cfg(nupur_no_unwind)]
 #[allow(clippy::panic, reason = "the check's control must be able to unwind")]
 pub fn self_test() {

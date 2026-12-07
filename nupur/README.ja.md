@@ -151,4 +151,4 @@ bundle exec rake unsafe:boundaries
 
 `nupur_sys` の compile-fail doctest は、トークンや値が外部で作成できないことを実証します。各テストが指定するエラー内容を検証できるのは nightly の rustdoc のみです（`rake rust:compile_fail`）。
 
-`rake no_unwind` は、テスト用拡張ライブラリを `--cfg nupur_no_unwind` 付きのリリースビルドで作り、どの `no_unwind` サイトも unwind しえないことを確かめます。対照のサイトは、必ず残ることを確かめます。確かめられるのは、拡張ライブラリがリンクしたサイトです。`rake unsafe:boundaries` は、ファイルごとの `unsafe` の数と `#![forbid(unsafe_code)]` を、`script/check_unsafe_boundaries.rb` の表と照合します（`rake unsafe:fix` が表を書き直します）。CI は Linux で両方を走らせます。
+`rake no_unwind` は、テスト用拡張ライブラリを `--cfg nupur_no_unwind` 付きのリリースビルドで作り、どの `no_unwind` サイトも unwind しえないことを確かめます。対照のサイトは、必ず残ることを確かめます。確かめられるのは拡張ライブラリがリンクしたサイトだけなので、先に dev ビルドで、レイヤーが宣言したすべてのサイトをリンクしていることを確かめます。`rake unsafe:boundaries` は、ファイルごとの `unsafe` の数と `#![forbid(unsafe_code)]` を、`script/check_unsafe_boundaries.rb` の表と照合します（`rake unsafe:fix` が表を書き直します）。CI は Linux で両方を走らせます。

@@ -276,5 +276,5 @@ pub mod msg;
 pub mod caught;
 
 // The layer's bodies that must not unwind, and the build that checks they
-// cannot (`--cfg nupur_no_unwind`).
+// cannot (`rake no_unwind`).
 pub mod no_unwind;

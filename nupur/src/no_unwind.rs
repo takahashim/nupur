@@ -1,5 +1,5 @@
 //! The layer's bodies that must not unwind, and the build that checks they
-//! cannot (`--cfg nupur_no_unwind`): the guard is `nupur_sys`'s, where the protect
+//! cannot (`rake no_unwind`): the guard is `nupur_sys`'s, where the protect
 //! thunk runs under it; the sites below are Nupur's own, which that crate
 //! does not name.
 

@@ -259,7 +259,8 @@ be made outside it. Only nightly's rustdoc checks the error each names, so
 
 `rake no_unwind` builds the test extension in release with
 `--cfg nupur_no_unwind` and checks that no `no_unwind` site can unwind, with a
-control site that must still show. A site is proved when the extension links
-it. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
+control site that must still show. A site is proved only when the extension
+links it, so a dev build first checks that it links every site the layer
+declares. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
 `#![forbid(unsafe_code)]` to the tables in `script/check_unsafe_boundaries.rb`
 (`rake unsafe:fix` rewrites them). CI runs both on Linux.

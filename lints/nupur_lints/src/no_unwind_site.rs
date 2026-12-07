@@ -1,7 +1,7 @@
 //! `unguarded_no_unwind_site`: every `extern "C"` function and every `Drop`
 //! runs its body under `no_unwind::must_not_unwind` - an unwind out of
-//! either aborts the process, and the `--cfg nupur_no_unwind` check build
-//! proves each such body unwind-free only where it is a site.
+//! either aborts the process, and `rake no_unwind` proves each such body
+//! unwind-free only where it is a site.
 
 use clippy_utils::diagnostics::span_lint_and_help;
 use rustc_hir::Body;
