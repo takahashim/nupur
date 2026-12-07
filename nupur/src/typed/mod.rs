@@ -141,14 +141,38 @@ pub struct Birth<T, R, const N: usize> {
 /// the data type, the struct and the slot count are one value, so the pairing
 /// cannot be wrong.
 ///
-/// `const`, so a module keeps it in a `static`, as the C did.
+/// Made by `const fn`s, and kept in a `static`, as the C did - only a
+/// `static`: Ruby knows a type, and the types it derives from, by the
+/// address of its `rb_data_type_t`, which a `const` would give anew at
+/// each use, so an object made through one use would be refused by a check
+/// through another. `TypedType` is never promoted to a `'static` constant,
+/// so every method (which takes `&'static self`) refuses a `const`:
+///
+/// ```compile_fail,E0716
+/// use nupur::typed::{Payload, TypedType};
+/// struct P;
+/// impl Payload for P {}
+/// const T: TypedType<P> = TypedType::base(c"P");
+/// fn is_one(v: nupur::rb::Value) -> bool {
+///     T.is(v)
+/// }
+/// ```
 pub struct TypedType<T: Payload, const N: usize = 0> {
     raw: DataType,
     /// Whether its objects are made shareable between Ractors at birth
     /// ([`TypedType::shareable`]).
     shareable: bool,
     _t: PhantomData<fn() -> T>,
+    _static_only: StaticOnly,
 }
+
+/// What keeps a [`TypedType`] out of a `const`: a type with interior
+/// mutability is never promoted to a `'static` constant, so `&CONST` lives
+/// for its statement alone. It holds nothing and is never read.
+struct StaticOnly(core::cell::UnsafeCell<()>);
+
+// SAFETY: the cell is zero-sized and never read or written.
+unsafe impl Sync for StaticOnly {}
 
 impl<T: Payload, const N: usize> TypedType<T, N> {
     const fn with_flags(
@@ -186,6 +210,7 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
                 flags,
             ),
             _t: PhantomData,
+            _static_only: StaticOnly(core::cell::UnsafeCell::new(())),
         }
     }
 
