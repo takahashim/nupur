@@ -118,8 +118,8 @@ pub fn message(payload: &(dyn Any + Send)) -> &str {
 /// raised in its place, and the payload dropped - both [`quietly`], since a
 /// payload's `downcast` and its drop are calls through its vtable, which the
 /// compiler cannot show unwind-free. What the trampolines (`rb::method`'s
-/// `finish` and `run_init`) make of a panic; inlined into them, or
-/// `rake no_unwind` cannot see that the call does not unwind.
+/// `finish` and `run_init`) make of a panic; inlined into them, or the
+/// `--cfg nupur_no_unwind` check cannot see that the call does not unwind.
 #[inline(always)]
 pub(crate) fn panic_message(payload: Box<dyn Any + Send>) -> crate::msg::Msg {
     let msg = quietly(crate::msg::Msg::copy("a panic"), || {

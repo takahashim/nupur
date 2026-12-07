@@ -55,7 +55,8 @@ pub struct Config {
     /// Functions of the extension's that put a body under a no-unwind proof
     /// of its own, beside the layer's (`unguarded_no_unwind_site`). Each is
     /// a path as [`path_of`] spells it, and the extension's build must
-    /// prove the bodies it guards, as `rake no_unwind` does the layer's.
+    /// prove the bodies it guards, as its `--cfg nupur_no_unwind` build does
+    /// the layer's.
     #[serde(default)]
     no_unwind_guards: Vec<String>,
 }

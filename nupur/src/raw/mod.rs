@@ -72,7 +72,7 @@ fn typed<T>(
     what: &'static str,
 ) -> Result<T, Error> {
     /* `what` is the whole message, a literal: this runs on the path that
-     * raises a caught panic, which must stay `fmt`-free (`rake no_unwind`). */
+     * raises a caught panic, which must stay `fmt`-free (`--cfg nupur_no_unwind`). */
     of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(what))
 }
 

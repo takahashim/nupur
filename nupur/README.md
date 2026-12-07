@@ -18,7 +18,7 @@ rb-sys      Ruby's C API, as generated bindings
 
 Nupur does not depend on the extension and knows nothing of it. What it needs
 from the extension (the exception class for a broken internal invariant, the
-`rake oom` hooks) the extension registers at `Init_`. The extension
+OOM-injection hooks) the extension registers at `Init_`. The extension
 depends on `nupur` alone, never on `nupur_sys` or rb-sys.
 
 ## What it guarantees
@@ -45,8 +45,7 @@ that breaks one does not compile. `src/lib.rs` states each in full.
 - **No panic reaches C.** A trampoline turns a panic into the internal
   error; a callback C calls catches one (`caught::PanicLatch`) for its
   caller to resume. Code that must not unwind is a `no_unwind` site, and a
-  release build with `--cfg nupur_no_unwind` proves it cannot
-  (`rake no_unwind`).
+  release build with `--cfg nupur_no_unwind` proves it cannot.
 - **The GVL is a type.** A call of Ruby's C that needs the GVL takes a proof
   that it is held: the Ruby value it is about (`nupur_sys::value::Value`,
   which Nupur's `Value` holds), or, where there is none, the token `Ruby`.
@@ -215,7 +214,7 @@ release into its own tree and builds it as a path crate.
 | `describe`, `msg` | Writing Ruby values into an exception message without a call or an allocation |
 | `abi` | What the binary assumes of the running Ruby, and the load-time checks of it |
 | `caught`, `no_unwind` | Catching a panic at a C boundary; the bodies that must not unwind |
-| `stack`, `table`, `inject` | The native-stack check, a private integer-keyed table, the `rake oom` hooks |
+| `stack`, `table`, `inject` | The native-stack check, a private integer-keyed table, the OOM-injection hooks |
 
 `raw` (the protected calls), `int` (`nupur_sys::int`, re-exported) and
 `cname` are private to the crate.
@@ -233,7 +232,7 @@ release into its own tree and builds it as a path crate.
 ## Features and dependencies
 
 Nupur depends on `nupur_sys` alone, and `nupur_sys` on rb-sys alone. The one
-feature, `alloc-inject`, compiles in the `rake oom` hooks; the extension's
+feature, `alloc-inject`, compiles in the OOM-injection hooks; the extension's
 own `alloc-inject` turns it on, and it turns on `nupur_sys`'s. rb-sys is used
 without `link-ruby`, since the extension is loaded into a Ruby that already
 provides the `rb_*` symbols.
@@ -252,5 +251,5 @@ walk; a block's exits; a slot under GC and compaction; checked String reads.
 CI runs it on Linux and macOS.
 
 `nupur_sys`'s compile-fail doctests show that its tokens and values cannot
-be made outside it. Only nightly's rustdoc checks the error each names, so
-`rake rust:compile_fail` runs them there.
+be made outside it. Only nightly's rustdoc checks the error each names:
+`cargo +nightly test --doc -p nupur_sys`.

@@ -13,7 +13,7 @@ nupur_sys   (sys/) Ruby の C API。各呼び出しは証明（proof）を受け
 rb-sys      Ruby の C API（生成されたバインディング）
 ```
 
-Nupurは拡張ライブラリ自体に依存しておらず、その存在すら認識していません。Nupurが拡張から必要とするもの（破損した内部不変条件に対する例外クラスや、`rake oom` フック）は、拡張によって `Init_` に登録されます。拡張は `nupur` にだけ依存し、`nupur_sys` や rb-sys には依存しません。
+Nupurは拡張ライブラリ自体に依存しておらず、その存在すら認識していません。Nupurが拡張から必要とするもの（破損した内部不変条件に対する例外クラスや、OOM 注入のフック）は、拡張によって `Init_` に登録されます。拡張は `nupur` にだけ依存し、`nupur_sys` や rb-sys には依存しません。
 
 ## 保証しているもの
 
@@ -22,7 +22,7 @@ Nupurのルールの大部分は、その型とクレートの依存関係であ
 - **raiseがRustの後始末を飛び越えない** raiseは`longjmp`であり、またいだRustフレームのデストラクタを実行しません。raiseを引き起こし得るすべてのC呼び出しは、`&Protected`を受け取る`nupur_sys::raising`のラッパーとなっています。`&Protected`を作るのは`rb_protect`のサンクだけで、サンクはそれを`raw::call`が実行するクロージャに貸し出すため、raiseは`Err`として返されます。NupurにはC関数を呼び出す他の手段はありません。rb-sysに依存しておらず、`nupur_sys`もC関数を再エクスポートしていません。保護の外でraiseが起こるのは次の2か所で、どちらも解放すべきものを持たないフレームしかまたぎません。
   - メソッドのトランポリンが`Err`をraiseするとき（または`break`や`throw`を再開するとき）と、`Init_`が`fatal`をraiseするとき。いずれもメソッドのすべてのRustフレームが復帰した後です。
   - ラップしたオブジェクトのマークコールバック内の`rb_gc_mark`（`nupur_sys::non_raising::gc_mark_in_dmark`）。Rubyのmark stackを伸ばせないとき、`NoMemoryError`をraiseし得ます。コールバックは後始末の要るものを何も持たず、このリスクはどのC拡張のマーク関数にも共通です。
-- **Cに到達するpanicを禁止する** トランポリンはpanicを内部エラーに変換します。Cが呼び出すコールバックがpanicを捕捉し（`caught::PanicLatch`）、その呼び出し元が再開できるようにします。巻き戻り(unwind)してはならないコードは`no_unwind`サイトであり、`--cfg nupur_no_unwind`を指定したリリースビルドによって、それが不可能であることが証明されます（`rake no_unwind`）。
+- **Cに到達するpanicを禁止する** トランポリンはpanicを内部エラーに変換します。Cが呼び出すコールバックがpanicを捕捉し（`caught::PanicLatch`）、その呼び出し元が再開できるようにします。巻き戻り(unwind)してはならないコードは`no_unwind`サイトであり、`--cfg nupur_no_unwind`を指定したリリースビルドによって、それが不可能であることが証明されます。
 - **GVL は型になる**：GVL を必要とする Ruby の C APIを呼び出すには、GVL を保持していることを型レベルで保証する値を要求します。その保証する値には、対象となる Ruby の値（Nupur の `Value` が内部的に保持する `nupur_sys::value::Value`）か、対象となる値が存在しない場合にはトークン `Ruby` を使用します。どちらも `Send` を実装していないため、GVL を解放した状態で実行される処理の内部に持ち込むことはできません。値を生成できるのは `nupur_sys` の内部だけで、トークンを生成できるのは `rb::method` の非公開関数 `entry_token` のみです。この関数は Ruby から呼び出されるエントリポイントでのみ使用されます。
 - **GCはラップされたオブジェクトが保持するすべてのRuby値を認識する** GCはラップされたオブジェクトのRustデータ内部を参照できないため、オブジェクトが生存させている値（たとえばノードは自身のドキュメントを保持します）は、そのマークコールバックによって報告される必要があります。Nupurはこのような値をスロット（`nupur_sys::value::Root`）に保持し、決してRustデータには保持せず、自らマークを行います。拡張機能はマーク関数を記述しないため、マークを忘れることはありません。
 - **ラップされたオブジェクトはそのデータの借用期間よりも長く生存する** データには`typed::Typed` ハンドルを通じてのみアクセスでき、このハンドルが最後の借用が終了するまでオブジェクトを生存させ続けます。
@@ -120,7 +120,7 @@ Magnus のほうが記述は容易です。引数や返り値を自動変換し�
 | `describe`, `msg` | 呼び出しやメモリ割り当てを行わずに例外メッセージへ Ruby 値を書き込む処理 |
 | `abi` | バイナリが実行中 Ruby に対して前提とする内容と、ロード時のチェック |
 | `caught`, `no_unwind` | C 境界でのパニックキャッチ、巻き戻り禁止ボディ |
-| `stack`, `table`, `inject` | ネイティブスタックチェック、内部用整数キーテーブル、`rake oom` フック |
+| `stack`, `table`, `inject` | ネイティブスタックチェック、内部用整数キーテーブル、OOM 注入のフック |
 
 `raw`（保護された呼び出し）、`int`（`nupur_sys::int` の再エクスポート）、`cname` はクレートのプライベートモジュールです。
 
@@ -136,7 +136,7 @@ Magnus のほうが記述は容易です。引数や返り値を自動変換し�
 
 ## 機能（Features）と依存関係
 
-Nupur は `nupur_sys` にのみ依存し、`nupur_sys` は rb-sys にのみ依存します。唯一の feature である `alloc-inject` は `rake oom` フックをコンパイルします。拡張ライブラリ自体の `alloc-inject` がこれを有効化し、さらに `nupur_sys` の同機能を有効化します。拡張ライブラリは既に `rb_*` シンボルを提供する Ruby プロセス内にロードされるため、rb-sys は `link-ruby` なしで使用されます。
+Nupur は `nupur_sys` にのみ依存し、`nupur_sys` は rb-sys にのみ依存します。唯一の feature である `alloc-inject` は OOM 注入のフックをコンパイルします。拡張ライブラリ自体の `alloc-inject` がこれを有効化し、さらに `nupur_sys` の同機能を有効化します。拡張ライブラリは既に `rb_*` シンボルを提供する Ruby プロセス内にロードされるため、rb-sys は `link-ruby` なしで使用されます。
 
 ## テスト
 
@@ -147,4 +147,4 @@ bundle exec rake nupur:spec
 
 `rake nupur:spec` はテスト用拡張ライブラリ（リポジトリの `test/ext`。Nupur の上にいくつかのメソッドを持つのみ）をビルドし、その横にあるスペック（`test/spec`）を実行します。テスト内容には、メソッド内・GVL 解放下・Hash トラバース中のパニック、ブロックのエグジット、GC とコンパクション下でのスロット動作、検証付き String 読み取りなどが含まれます。CI（Linux / macOS）で実行されています。
 
-`nupur_sys` の compile-fail doctest は、トークンや値が外部で作成できないことを実証します。各テストが指定するエラー内容を検証できるのは nightly の rustdoc のみであるため、`rake rust:compile_fail` で実行されます。
+`nupur_sys` の compile-fail doctest は、トークンや値が外部で作成できないことを実証します。各テストが指定するエラー内容を検証できるのは nightly の rustdoc のみです（`cargo +nightly test --doc -p nupur_sys`）。
