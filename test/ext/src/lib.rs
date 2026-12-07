@@ -1,6 +1,6 @@
 //! `NupurTest`: a few methods over nupur, each one a guarantee of the layer
-//! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing of
-//! Makiri's: this is what an extension written on the layer alone sees.
+//! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing but
+//! the layer: this is what an extension written on the layer alone sees.
 
 // This extension exists to check that the layer yields to and calls the
 // caller's Ruby correctly, so it does what an extension otherwise may not.
@@ -26,7 +26,7 @@ use nupur::rb::{
     Symbol, Value,
 };
 use nupur::string::{ReadError, Transcode};
-use nupur::typed::{Birth, Payload, TypedType};
+use nupur::typed::{Birth, EmbeddedType, Payload, TypedType};
 use nupur::{function, method};
 
 /* ---- a wrapped object with a slot ---- */
@@ -68,6 +68,48 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     let d = h.data();
     d.bumps.set(d.bumps.get() + 1);
     Ok(d.bumps.get())
+}
+
+/* ---- a wrapped object embedded in its slot ---- */
+
+/// A small `Copy` payload kept in the object's own slot, with one slot of
+/// its own: the embedded type's free callback is a `no_unwind` site that
+/// only such a type reaches (`rake no_unwind`).
+#[derive(Clone, Copy)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl Payload for Point {}
+
+static POINT: EmbeddedType<Point, 1> = EmbeddedType::base(c"NupurTest::Point");
+static POINT_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `Point.new(x, y, v)`: an embedded object holding `x` and `y`, keeping `v`
+/// in its slot.
+fn point_new(ruby: &Ruby, x: Value, y: Value, v: Value) -> Result<Value, Error> {
+    POINT.wrap(
+        ruby,
+        Birth {
+            klass: POINT_CLASS.defined(ruby)?,
+            data: Point {
+                x: integer_arg(x)?.to_i64()?,
+                y: integer_arg(y)?.to_i64()?,
+            },
+            roots: [v],
+        },
+    )
+}
+
+/// `#to_a`: `[x, y, held]`, read by copy.
+fn point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let (p, [held]) = POINT.read(this)?;
+    let out: RArray = nupur::build::ary(ruby, 3)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.x)?)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.y)?)?;
+    nupur::build::push(out, held)?;
+    Ok(out.as_value())
 }
 
 /* ---- errors, panics, exits ---- */
@@ -583,6 +625,9 @@ fn check(ruby: &Ruby) -> Result<(), Error> {
 }
 
 fn init(ruby: &Ruby) -> Result<(), Error> {
+    // The no-unwind check's control (`rake no_unwind`): the check build only.
+    #[cfg(nupur_no_unwind)]
+    nupur::no_unwind::self_test();
     /* Every method below may be called from any Ractor: the specs run some
      * in several at once. */
     nupur::rb::method::declare_ractor_safe(ruby);
@@ -599,6 +644,11 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     let shared_derived = m.define_data_class(ruby, "SharedDerived", Some(shared))?;
     SHARED_DERIVED_CLASS.set(shared_derived)?;
     shared_derived.define_singleton_method("new", function!(shared_derived_new, 2))?;
+
+    let point = m.define_data_class(ruby, "Point", None)?;
+    POINT_CLASS.set(point)?;
+    point.define_singleton_method("new", function!(point_new, 3))?;
+    point.define_method("to_a", method!(point_to_a, 0))?;
 
     let holder = m.define_data_class(ruby, "Holder", None)?;
     HOLDER_CLASS.set(holder)?;

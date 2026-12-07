@@ -22,8 +22,8 @@ ruby_free = ["my_ext_core"]           # its crates that depend on no Ruby
 no_unwind_guards = ["my_ext_core::no_unwind::must_not_unwind"]
 ```
 
-Makiri's is its own `dylint.toml`; Nupur's test extension has one in `test/ext`. An extension's own policy is
-its own lints'; Makiri's are `makiri_lints`, in the Makiri repository.
+Nupur's test extension has one in `test/ext`. An extension's own policy is
+its own lints'.
 
 Where rb-sys and a raw `VALUE` may be named is held by the crates'
 dependencies, not a lint: only `nupur_sys` depends on rb-sys, and it
@@ -42,12 +42,11 @@ the wrappers over those functions `expect` the lint rather than `allow` it,
 and the runs deny an unfulfilled expectation: a wrapper whose call stopped
 being reported fails the task too.
 
-Run them with `bundle exec rake dylint` from the repository root, which
-loads `makiri_lints` with them. It needs the nightly
+Run them with `bundle exec rake dylint` from the repository root. It needs the nightly
 `../rust-toolchain.toml` pins (with `rustc-dev`) and
 `cargo install cargo-dylint dylint-link`. The task then runs the self-test:
-`src/lint_probe.rs` in the extension crate, `nupur/src/lint_probe.rs` and
-`nupur/sys/src/lint_probe.rs` in the layer, each line of which ending in
+`nupur/src/lint_probe.rs` and `nupur/sys/src/lint_probe.rs` in the layer
+and `test/ext/src/lint_probe.rs` in the test extension, each line of which ending in
 `//~` must be reported by exactly the lints named after it.
 
 Another extension runs them over itself from its own workspace:

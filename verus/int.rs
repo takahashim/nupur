@@ -25,8 +25,8 @@
 //!   (`rb_float_flonum_value`, `flonum_value` below) gives `t` back.
 //!
 //! `fixable`, `posfixable`, `fixnum` and `posfixnum` are these at this
-//! target's `c_long`. `usize` is 64 bits here, as on every target Makiri
-//! builds for.
+//! target's `c_long`. `usize` is 64 bits here, as on every target Nupur
+//! is built for.
 //!
 //! How the copies are made: each width is a module that names the width
 //! `type L` and `type c_long`, and holds the copies, whose bodies are the

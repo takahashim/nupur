@@ -33,18 +33,17 @@
 //! `nupur_sys` depends on rb-sys, and it re-exports no `VALUE`, so Nupur
 //! holds a Ruby value only as `nupur_sys`'s `Value` (or a slot's `Root`).
 //!
-//! An extension's own policy is its own lints'. Makiri's - its allocation
-//! rule and the lines between its glue and bridge - are `makiri_lints`,
-//! beside this crate, which `rake dylint` loads with this one.
+//! An extension's own policy is its own lints', which it loads beside
+//! these.
 //!
 //! (A lint, `converted_argument`, once checked that no registered method
 //! took a type magnus would convert with the caller's Ruby. Since Nupur
 //! replaced magnus, its `TryConvert` exists only for `Value`, `bool` and
 //! the extension's receiver types, so such a method does not compile.)
 //!
-//! Their self-test is a probe in each crate linted (in Makiri,
-//! `src/lint_probe.rs`, `nupur/src/lint_probe.rs` and
-//! `nupur/sys/src/lint_probe.rs`): each line ending in `//~` must be
+//! Their self-test is a probe in each crate linted (here
+//! `nupur/src/lint_probe.rs`, `nupur/sys/src/lint_probe.rs` and the test
+//! extension's `test/ext/src/lint_probe.rs`): each line ending in `//~` must be
 //! reported by exactly the lints named after it.
 
 extern crate rustc_hir;

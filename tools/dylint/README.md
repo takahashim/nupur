@@ -23,8 +23,7 @@ this repository, at the commit that `rakelib/nupur.rake` pins.
    In CI it is its own job, apart from the build, as in this repository's
    `.github/workflows/ci.yml` (`dylint`).
 
-The extension's own policy is its own lints: Nupur's say nothing about it
-(Makiri's are `makiri_lints`, in the Makiri repository).
+The extension's own policy is its own lints: Nupur's say nothing about it.
 
 When a pin moves, move `NUPUR_TAG` and `NUPUR_COMMIT` in `rakelib/nupur.rake`,
 `rev` here, run `rake nupur:vendor`, and fix what the lints now report.
