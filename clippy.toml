@@ -1,0 +1,3 @@
+# `rb::Error` holds its formatted message inline (`msg::Msg`, 256 bytes), so
+# making one allocates nothing; that puts it past clippy's 128-byte default.
+large-error-threshold = 288

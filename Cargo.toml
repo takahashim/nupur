@@ -1,0 +1,21 @@
+[workspace]
+# The binding layer and the crate under it that alone depends on rb-sys.
+# `lints/` (dylint, on its pinned nightly) and `nupur/test/ext` (the test
+# extension) are workspaces of their own, run from their directories.
+members = ["nupur", "nupur/sys"]
+exclude = ["lints", "nupur/test/ext"]
+resolver = "2"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nupur_lint_probe)', 'cfg(nupur_sys_lint_probe)', 'cfg(nupur_no_unwind)', 'cfg(dylint_lib, values(any()))'] }
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+[profile.release]
+panic = "unwind"
+
+[profile.dev]
+panic = "unwind"

@@ -1,0 +1,4 @@
+# What `nupur_lints` is told about the extension it lints. Here the extension
+# is Nupur's own test extension; an extension using Nupur has its own file.
+[nupur_lints]
+extension = "nupur_test"

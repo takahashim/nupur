@@ -1,0 +1,30 @@
+# Nupur
+
+A Ruby binding layer for extensions written in Rust, with the lints
+(`lints/nupur_lints`) that hold an extension to the layer's rules. It came out
+of [Makiri](https://github.com/takahashim/makiri), which uses it.
+
+- `nupur/` is the layer: see [nupur/README.md](nupur/README.md)
+  (Japanese: [nupur/README.ja.md](nupur/README.ja.md)).
+- `lints/nupur_lints` is the dylint library.
+- `notes/` holds the design notes (Japanese).
+
+## Using it
+
+Nupur is not on crates.io. Take a copy of a tagged release into your tree and
+build it as a path crate. Tags are `vMAJOR.MINOR.PATCH`; while the major
+version is 0, a minor release may break the API and a patch release does not.
+Read [CHANGELOG.md](CHANGELOG.md) before moving to a newer tag.
+
+## Checks
+
+```bash
+bundle install
+bundle exec rake nupur:spec   # the test extension and its specs
+bundle exec rake lint         # clippy, rustfmt, rustdoc
+bundle exec rake dylint       # nupur_lints over the layer, and their self-test
+cargo test --workspace
+```
+
+`rake dylint` needs cargo-dylint, dylint-link and the nightly pinned in
+`lints/rust-toolchain.toml`.

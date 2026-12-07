@@ -21,4 +21,7 @@ panic = "unwind"
 [profile.dev]
 panic = "unwind"
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nupur_test_lint_probe)', 'cfg(dylint_lib, values(any()))'] }
+
 [workspace]

@@ -28,7 +28,13 @@ use crate::{RUBY_IN_GVL_RELEASED_BODY, RUBY_IN_RUBY_FREE_MODULE, RUNS_CALLERS_RU
 /// The layer's Ruby-free modules: the checked copy, which Miri runs without
 /// a Ruby and which sits beside the Ruby layer in its crate.
 /// `lint_probe::ruby_free` stands in for one in the layer's self-test.
-const RUBY_FREE_MODULES: &[&str] = &["nupur::utf8_copy", "nupur::lint_probe::ruby_free"];
+/// `Cancel::requested` is one atomic load, the one thing a cancellable
+/// GVL-released body is lent to call.
+const RUBY_FREE_MODULES: &[&str] = &[
+    "nupur::utf8_copy",
+    "nupur::gvl::requested",
+    "nupur::lint_probe::ruby_free",
+];
 
 fn in_ruby_free_module(path: &str) -> bool {
     RUBY_FREE_MODULES.iter().any(|m| within(path, m))

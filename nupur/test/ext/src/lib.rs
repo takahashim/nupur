@@ -2,6 +2,21 @@
 //! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing of
 //! Makiri's: this is what an extension written on the layer alone sees.
 
+// This extension exists to check that the layer yields to and calls the
+// caller's Ruby correctly, so it does what an extension otherwise may not.
+#![cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        runs_callers_ruby,
+        reason = "the specs exercise the layer's calls into the caller's Ruby"
+    )
+)]
+
+// The probe is the one place the rule must stay live.
+#[cfg(nupur_test_lint_probe)]
+#[cfg_attr(dylint_lib = "nupur_lints", deny(runs_callers_ruby))]
+mod lint_probe;
+
 use core::cell::Cell;
 
 use nupur::args::{integer_arg, string_arg, Kwargs, Shape};

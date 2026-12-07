@@ -22,8 +22,8 @@ ruby_free = ["my_ext_core"]           # its crates that depend on no Ruby
 no_unwind_guards = ["my_ext_core::no_unwind::must_not_unwind"]
 ```
 
-Makiri's is `ext/makiri/rust/dylint.toml`. An extension's own policy is
-its own lints'; Makiri's are `makiri_lints`, beside this crate.
+Makiri's is its own `dylint.toml`; Nupur's test extension has one in `nupur/test/ext`. An extension's own policy is
+its own lints'; Makiri's are `makiri_lints`, in the Makiri repository.
 
 Where rb-sys and a raw `VALUE` may be named is held by the crates'
 dependencies, not a lint: only `nupur_sys` depends on rb-sys, and it
@@ -53,5 +53,5 @@ loads `makiri_lints` with them. It needs the nightly
 Another extension runs them over itself from its own workspace:
 
 ```bash
-cargo dylint --path <makiri>/ext/makiri/rust/lints --pattern nupur_lints --no-deps
+cargo dylint --path <nupur>/lints --pattern nupur_lints --no-deps
 ```
