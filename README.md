@@ -15,6 +15,7 @@ Nupur is not on crates.io. Take a copy of a tagged release into your tree and
 build it as a path crate. Tags are `vMAJOR.MINOR.PATCH`; while the major
 version is 0, a minor release may break the API and a patch release does not.
 Read [CHANGELOG.md](CHANGELOG.md) before moving to a newer tag.
+[RELEASING.md](RELEASING.md) is how a release is made.
 
 `tools/vendor.rake` is the task that does the copying: put it in the
 extension as `rakelib/nupur.rake`, set the pin and the extension's name at its
