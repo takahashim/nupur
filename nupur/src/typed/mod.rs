@@ -61,11 +61,6 @@ pub(crate) mod sealed {
     /// [`super::Root`]'s value, out of reach of the crate's users.
     pub trait Root {
         fn root_value(self) -> Value;
-        /// Whether it is hidden (an `IntTable`): kept by no shareable
-        /// object, and read back only as what it is.
-        fn hidden() -> bool {
-            false
-        }
     }
 
     impl<T: ReprValue> Root for T {
@@ -79,9 +74,6 @@ pub(crate) mod sealed {
         #[inline]
         fn root_value(self) -> Value {
             self.as_value()
-        }
-        fn hidden() -> bool {
-            true
         }
     }
 }
@@ -167,9 +159,6 @@ pub struct Birth<T, R, const N: usize> {
 /// ```
 pub struct TypedType<T: Payload, const N: usize = 0> {
     raw: DataType,
-    /// Whether its objects are made shareable between Ractors at birth
-    /// ([`TypedType::shareable`]).
-    shareable: bool,
     _t: PhantomData<fn() -> T>,
     _static_only: StaticOnly,
 }
@@ -187,20 +176,13 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
         name: &'static CStr,
         parent: Option<&'static DataType>,
         embedded: bool,
-        shareable: bool,
     ) -> TypedType<T, N> {
         let flags = if embedded {
             DataFlags::EMBEDDABLE
         } else {
             DataFlags::SEPARATE
         };
-        let flags = if shareable {
-            flags.frozen_shareable()
-        } else {
-            flags
-        };
         TypedType {
-            shareable,
             raw: DataType::new(
                 name,
                 parent,
@@ -226,40 +208,16 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     /// `ObjectSpace`, read as a C string for the life of the process - so a
     /// `'static` one, NUL-terminated by type.
     pub const fn base(name: &'static CStr) -> TypedType<T, N> {
-        Self::with_flags(name, None, false, false)
-    }
-
-    /// A base type whose objects are shared between Ractors: each is frozen
-    /// and made shareable as it is made ([`wrap`](Self::wrap)), together
-    /// with everything its slots reach - so put in a slot only what may be
-    /// frozen, or is already. Two Ractors may then read the payload at once,
-    /// which its `Sync` bound makes sound; nothing else of the layer mutates
-    /// it.
-    ///
-    /// The slots' values are made shareable first, before the object
-    /// exists (`rb_ractor_make_shareable`, which calls `#freeze` on what is
-    /// not frozen yet: the caller's values, their Ruby); the object itself
-    /// is frozen by Ruby's C (`rb_obj_freeze`), never through a `#freeze`
-    /// its class could redefine, and only then marked shareable - so no
-    /// Ruby code is handed it half-made. A hidden
-    /// [`IntTable`](crate::table::IntTable) cannot be frozen and is refused
-    /// as a slot of one.
-    pub const fn shareable(name: &'static CStr) -> TypedType<T, N>
-    where
-        T: Sync,
-    {
-        Self::with_flags(name, None, false, true)
+        Self::with_flags(name, None, false)
     }
 
     /// A type deriving from `parent`, which holds the same payload and
-    /// slots: an object of this type is also one of `parent`'s, and is
-    /// shareable between Ractors when `parent`'s are (whose `T: Sync` was
-    /// asked when `parent` was made).
+    /// slots: an object of this type is also one of `parent`'s.
     ///
     /// `parent` is `'static`: its `rb_data_type_t`'s address is kept, and
     /// Ruby follows it for the life of the process.
     pub const fn derived(name: &'static CStr, parent: &'static TypedType<T, N>) -> TypedType<T, N> {
-        Self::with_flags(name, Some(&parent.raw), false, parent.shareable)
+        Self::with_flags(name, Some(&parent.raw), false)
     }
 
     /// Whether `v` is an object of this type or one deriving from it. Never
@@ -327,43 +285,13 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     }
 
     /// [`wrap`](Self::wrap)'s object as a bare `Value`, for an embedded
-    /// type, whose data is never borrowed.
+    /// type, whose data is never borrowed, and for `wrap_hidden`.
     fn wrap_value<R: Root>(
-        &'static self,
-        ruby: &crate::rb::Ruby,
-        birth: Birth<T, R, N>,
-    ) -> Result<Value, Error> {
-        let obj = self.wrap_unshared(ruby, birth)?;
-        self.share(obj)?;
-        Ok(obj)
-    }
-
-    /// The object `birth` describes, not yet frozen or shareable: for a
-    /// shareable type, its slots' values are made shareable first, so that
-    /// [`share`](Self::share) has only the object itself to freeze.
-    #[cfg_attr(
-        dylint_lib = "nupur_lints",
-        expect(
-            runs_callers_ruby,
-            reason = "a shareable type's slot values are frozen through their #freeze: the caller's values, before the object exists"
-        )
-    )]
-    fn wrap_unshared<R: Root>(
         &'static self,
         _: &crate::rb::Ruby,
         birth: Birth<T, R, N>,
     ) -> Result<Value, Error> {
         let Birth { klass, data, roots } = birth;
-        if self.shareable {
-            if <R as sealed::Root>::hidden() {
-                return Err(crate::rb::error::internal_error(
-                    "a hidden table cannot be a slot of a shareable object: it cannot be frozen",
-                ));
-            }
-            for &r in &roots {
-                crate::raw::ractor_make_shareable(sealed::Root::root_value(r))?;
-            }
-        }
         // SAFETY: under the GVL (`&Ruby`), and `ty` is this payload's own type.
         let obj = unsafe {
             wrap_built::<T, N>(
@@ -374,23 +302,6 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
             )
         }?;
         Ok(Value::from_sys(obj))
-    }
-
-    /// For a shareable type, `obj` - made by [`wrap_unshared`](Self::wrap_unshared),
-    /// complete - frozen by Ruby's C, then marked shareable. Nothing else.
-    #[cfg_attr(
-        dylint_lib = "nupur_lints",
-        expect(
-            runs_callers_ruby,
-            reason = "obj is frozen first and all it reaches is shareable, so rb_ractor_make_shareable calls no #freeze"
-        )
-    )]
-    fn share(&'static self, obj: Value) -> Result<(), Error> {
-        if self.shareable {
-            crate::raw::obj_freeze(obj)?;
-            crate::raw::ractor_make_shareable(obj)?;
-        }
-        Ok(())
     }
 }
 

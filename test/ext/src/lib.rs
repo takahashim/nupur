@@ -629,62 +629,31 @@ fn kind_of(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     Ok(nupur::build::symbol(ruby, k)?.as_value())
 }
 
-/* ---- a wrapped object shared between Ractors ---- */
+/* ---- a wrapped object made hidden, and a derived type ---- */
 
-/// A payload read from several Ractors at once: plain data, `Sync`.
-struct Shared {
+struct Revealed {
     n: i64,
 }
 
-impl Payload for Shared {}
+impl Payload for Revealed {}
 
-static SHARED: TypedType<Shared, 1> = TypedType::shareable(c"NupurTest::Shared");
-static SHARED_CLASS: RbConst<DataClass> = RbConst::new();
+static REVEALED: TypedType<Revealed, 1> = TypedType::base(c"NupurTest::Revealed");
+static REVEALED_CLASS: RbConst<DataClass> = RbConst::new();
 
-/// `Shared.new(n, v)`: an object holding `n`, keeping `v` in its slot, made
-/// shareable as it is made.
-fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
-    shared_made(ruby, &SHARED, &SHARED_CLASS, n, v)
-}
+/* Its objects are `REVEALED`'s too. */
+static REVEALED_DERIVED: TypedType<Revealed, 1> =
+    TypedType::derived(c"NupurTest::RevealedDerived", &REVEALED);
+static REVEALED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
 
-/* A type deriving from a shareable one is shareable too. */
-static SHARED_DERIVED: TypedType<Shared, 1> =
-    TypedType::derived(c"NupurTest::SharedDerived", &SHARED);
-static SHARED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
-
-fn shared_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
-    shared_made(ruby, &SHARED_DERIVED, &SHARED_DERIVED_CLASS, n, v)
-}
-
-fn shared_made(
-    ruby: &Ruby,
-    ty: &'static TypedType<Shared, 1>,
-    class: &'static RbConst<DataClass>,
-    n: Value,
-    v: Value,
-) -> Result<Value, Error> {
-    let made = ty.wrap(
-        ruby,
-        Birth {
-            klass: class.defined(ruby)?,
-            data: Shared {
-                n: integer_arg(n)?.to_i64()?,
-            },
-            roots: [v],
-        },
-    )?;
-    Ok(made.value())
-}
-
-/// `Shared.hidden_new(n, v, extra)`: as `new`, made through `wrap_hidden`
-/// with `extra` in a hidden ivar - frozen and shareable once it is shown.
-fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
+/// `Revealed.new(n, v, extra)`: an object holding `n`, keeping `v` in its
+/// slot, made through `wrap_hidden` with `extra` in a hidden ivar.
+fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
     let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
-    let made = SHARED.wrap_hidden(
+    let made = REVEALED.wrap_hidden(
         ruby,
         Birth {
-            klass: SHARED_CLASS.defined(ruby)?,
-            data: Shared {
+            klass: REVEALED_CLASS.defined(ruby)?,
+            data: Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
             roots: [v],
@@ -695,32 +664,36 @@ fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Va
     Ok(made.value())
 }
 
-/// `#extra`: the hidden ivar `hidden_new` wrote.
-fn shared_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
-    Ok(nupur::rb::object::ivar_get(SHARED.check(this)?.value(), id))
-}
-
-/// `Shared.with_table`: a shareable object asked to keep a hidden table,
-/// which it refuses (`InternalError`).
-fn shared_with_table(ruby: &Ruby) -> Result<Value, Error> {
-    let made = SHARED.wrap(
+/// `RevealedDerived.new(n, v)`: an object of the derived type.
+fn revealed_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
+    let made = REVEALED_DERIVED.wrap(
         ruby,
         Birth {
-            klass: SHARED_CLASS.defined(ruby)?,
-            data: Shared { n: 0 },
-            roots: [nupur::table::IntTable::new_hidden(ruby)?],
+            klass: REVEALED_DERIVED_CLASS.defined(ruby)?,
+            data: Revealed {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
         },
     )?;
     Ok(made.value())
 }
 
-fn shared_n(_: &Ruby, this: Value) -> Result<i64, Error> {
-    Ok(SHARED.check(this)?.data().n)
+/// `#extra`: the hidden ivar `new` wrote.
+fn revealed_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    Ok(nupur::rb::object::ivar_get(
+        REVEALED.check(this)?.value(),
+        id,
+    ))
 }
 
-fn shared_held(_: &Ruby, this: Value) -> Result<Value, Error> {
-    Ok(SHARED.check(this)?.root::<0>())
+fn revealed_n(_: &Ruby, this: Value) -> Result<i64, Error> {
+    Ok(REVEALED.check(this)?.data().n)
+}
+
+fn revealed_held(_: &Ruby, this: Value) -> Result<Value, Error> {
+    Ok(REVEALED.check(this)?.root::<0>())
 }
 
 /* ---- Init ---- */
@@ -744,17 +717,15 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     INTERNAL.set(internal)?;
     nupur::rb::error::INTERNAL_ERROR.set(internal)?;
 
-    let shared = m.define_data_class(ruby, "Shared", None)?;
-    SHARED_CLASS.set(shared)?;
-    shared.define_singleton_method("new", function!(shared_new, 2))?;
-    shared.define_method("n", method!(shared_n, 0))?;
-    shared.define_method("held", method!(shared_held, 0))?;
-    shared.define_singleton_method("hidden_new", function!(shared_hidden_new, 3))?;
-    shared.define_singleton_method("with_table", function!(shared_with_table, 0))?;
-    shared.define_method("extra", method!(shared_extra, 0))?;
-    let shared_derived = m.define_data_class(ruby, "SharedDerived", Some(shared))?;
-    SHARED_DERIVED_CLASS.set(shared_derived)?;
-    shared_derived.define_singleton_method("new", function!(shared_derived_new, 2))?;
+    let revealed = m.define_data_class(ruby, "Revealed", None)?;
+    REVEALED_CLASS.set(revealed)?;
+    revealed.define_singleton_method("new", function!(revealed_new, 3))?;
+    revealed.define_method("n", method!(revealed_n, 0))?;
+    revealed.define_method("held", method!(revealed_held, 0))?;
+    revealed.define_method("extra", method!(revealed_extra, 0))?;
+    let revealed_derived = m.define_data_class(ruby, "RevealedDerived", Some(revealed))?;
+    REVEALED_DERIVED_CLASS.set(revealed_derived)?;
+    revealed_derived.define_singleton_method("new", function!(revealed_derived_new, 2))?;
 
     let tabled = m.define_data_class(ruby, "Tabled", None)?;
     TABLED_CLASS.set(tabled)?;
@@ -797,8 +768,8 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("kw_undeclared", function!(kw_undeclared, -1))?;
     m.define_module_function("shape", function!(shape, -1))?;
     m.define_module_function("pairs", function!(pairs, 1))?;
-    m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("spin_cancellable", function!(spin_cancellable, 1))?;
+    m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
     m.define_module_function("booleans", function!(booleans, 0))?;
     m.define_module_function("usize_of", function!(usize_of, 1))?;

@@ -297,64 +297,26 @@ RSpec.describe "nupur" do
     end
   end
 
-  describe "a wrapped object shared between Ractors" do
-    it "is frozen and shareable from birth, with what its slot holds" do
-      held = +"slot"
-      o = NupurTest::Shared.new(7, held)
-      expect(o).to be_frozen
-      expect(Ractor.shareable?(o)).to be(true)
-      expect(held).to be_frozen
-      expect(o.held).to equal(held)
-    end
-
-    it "is frozen by Ruby's C, never through a #freeze its class redefines" do
-      leaked = []
-      NupurTest::Shared.class_eval { define_method(:freeze) { leaked << self; super() } }
-      begin
-        made = [NupurTest::Shared.new(3, "x"), NupurTest::Shared.hidden_new(4, "y", "z")]
-      ensure
-        NupurTest::Shared.class_eval { remove_method(:freeze) }
-      end
-      expect(leaked).to be_empty
-      expect(made).to all(be_frozen)
-      expect(made.map { |o| Ractor.shareable?(o) }).to eq([true, true])
-    end
-
-    it "is made hidden with ivars, then frozen and shareable once shown" do
+  describe "a wrapped object made hidden, and one of a derived type" do
+    it "is made hidden with ivars, and shown whole" do
+      held = +"held"
       extra = +"extra"
-      o = NupurTest::Shared.hidden_new(5, "held", extra)
-      expect(o.n).to eq(5)
+      o = NupurTest::Revealed.new(5, held, extra)
+      expect(o).to be_a(NupurTest::Revealed)
+      expect([o.n, o.held, o.extra]).to eq([5, held, extra])
+      expect(o.held).to equal(held)
       expect(o.extra).to equal(extra)
-      expect(extra).to be_frozen
-      expect(o).to be_frozen
-      expect(Ractor.shareable?(o)).to be(true)
+      expect(o).not_to be_frozen
+      expect(extra).not_to be_frozen
     end
 
-    it "refuses to keep a hidden table, which cannot be frozen" do
-      expect { NupurTest::Shared.with_table }.to raise_error(NupurTest::InternalError, /hidden table/)
+    it "is read through its parent's type when its type derives from it" do
+      obj = NupurTest::RevealedDerived.new(3, "x")
+      expect(obj).to be_a(NupurTest::Revealed)
+      expect([obj.n, obj.held]).to eq([3, "x"])
     end
 
-    it "is read from other Ractors without a copy" do
-      skip "no Ractor" unless defined?(Ractor)
-      o = NupurTest::Shared.new(42, "x")
-      rs = 3.times.map { Ractor.new(o) { |shared| [shared.n, shared.object_id] } }
-      results = rs.map { |r| r.respond_to?(:value) ? r.value : r.take }
-      expect(results).to all(eq([42, o.object_id]))
-    end
-
-    it "refuses a slot value that cannot be made shareable" do
-      not_shareable = Object.new.instance_eval { proc { self } }
-      expect { NupurTest::Shared.new(1, not_shareable) }.to raise_error(Ractor::Error)
-    end
-
-    it "is shareable when its type derives from a shareable one" do
-      obj = NupurTest::SharedDerived.new(3, "x")
-      expect(obj).to be_frozen
-      expect(Ractor.shareable?(obj)).to be(true)
-      expect(obj.n).to eq(3)
-    end
-
-    it "is not shareable when its type does not ask to be" do
+    it "is never shareable" do
       expect(Ractor.shareable?(NupurTest::Holder.new(1))).to be(false)
       expect { Ractor.make_shareable(NupurTest::Holder.new(1)) }.to raise_error(Ractor::Error)
     end

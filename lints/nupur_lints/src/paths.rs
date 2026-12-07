@@ -140,7 +140,6 @@ pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::raw::define::call_method",
     "nupur::raw::define::call_public",
     "nupur::raw::define::respond_to",
-    "nupur::raw::define::ractor_make_shareable",
     "nupur::raw::iterate::yield_value",
     "nupur::raw::iterate::yield_values",
     "nupur::rb::call::public_method",

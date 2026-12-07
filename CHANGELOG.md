@@ -20,6 +20,9 @@ Breaking - what an extension must change:
   `IntTable::from_value(t.root::<0>())`, write `t.table::<0>()`.
 - `EmbeddedType::wrap`'s slots keep Ruby values only, never an `IntTable`:
   `read` hands every slot out as a value.
+- `TypedType::shareable` and `EmbeddedType::shareable` are removed, unused
+  by Makiri, lexer_kit and fmspec: a wrapped object never leaves its
+  Ractor, and no type is one Ruby may make shareable.
 - `without_gvl_cancellable`'s body is `FnMut`, and is run again from the
   start when Ruby asked for the thread back but delivering the request
   raised nothing (a `Thread#wakeup`, a `Thread#raise` held back by
@@ -35,12 +38,6 @@ Breaking - what an extension must change:
 
 Fixed:
 
-- A shareable type's object is frozen by Ruby's C and only then marked
-  shareable, never through a `#freeze` its class could redefine: Ruby code
-  could be handed a `wrap_hidden` object half-made, and a shareable
-  `wrap_hidden` with ivars always failed with `FrozenError`. Its slots'
-  values (and `wrap_hidden`'s ivars) are made shareable first, before the
-  object exists; a hidden `IntTable` is refused as a slot of one.
 - A Float is made a flonum only for a Ruby built with them (`USE_FLONUM`).
 - An exception's message worded into another is cut at a character
   boundary, and the cut marked with `...`.

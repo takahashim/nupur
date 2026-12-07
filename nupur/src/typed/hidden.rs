@@ -44,12 +44,7 @@ impl<T: Payload + 'static, const N: usize> TypedType<T, N> {
         fill: impl FnOnce(&T) -> Result<(), Error>,
     ) -> Result<Typed<T, N>, Error> {
         let klass = birth.klass;
-        if self.shareable {
-            for &(_, v) in ivars {
-                self.share_ivar(v)?;
-            }
-        }
-        let made = Typed::new(self.wrap_unshared(ruby, birth)?);
+        let made = Typed::new(self.wrap_value(ruby, birth)?);
         let written = ivars
             .iter()
             .try_for_each(|&(id, v)| crate::raw::ivar_set(made.value(), id, v));
@@ -57,25 +52,7 @@ impl<T: Payload + 'static, const N: usize> TypedType<T, N> {
         let hidden = unsafe { Hidden::hide(made, klass) };
         written?;
         fill(hidden.data())?;
-        let shown = hidden.show()?;
-        /* Frozen and marked shareable last, once its ivars are written and
-         * its class is back: the ivars' values were made shareable first, so
-         * this runs no Ruby. */
-        self.share(shown.value())?;
-        Ok(shown)
-    }
-
-    /// For a shareable type, a hidden ivar's value made shareable before the
-    /// object exists: it is frozen through its `#freeze`, the caller's Ruby.
-    #[cfg_attr(
-        dylint_lib = "nupur_lints",
-        expect(
-            runs_callers_ruby,
-            reason = "the caller's ivar value, frozen through its #freeze before the object exists"
-        )
-    )]
-    fn share_ivar(&'static self, v: Value) -> Result<(), Error> {
-        crate::raw::ractor_make_shareable(v)
+        hidden.show()
     }
 }
 
