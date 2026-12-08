@@ -1088,7 +1088,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             texts.push(text);
         }
         /* A program of at most 16 steps, its buffer not cleared. */
-        let mut ops: nupur::build::Program<'_, 16> = nupur::build::Program::new();
+        let mut ops: nupur::build::Program<'_, 16, 16> = nupur::build::Program::new();
         for (i, (name, text)) in names.iter().zip(&texts).enumerate() {
             let step = RArray::from_value(prog.entry(i))
                 .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
@@ -1101,6 +1101,13 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             use nupur::build::Op;
             let op = match name.as_slice() {
                 b"value" => Op::Value(arg),
+                /* A value that is no step: kept by the program, in order. */
+                b"put" => {
+                    if !ops.value(arg) {
+                        return Err(nupur::rb::error::arg_error("a program past 16 values"));
+                    }
+                    continue;
+                }
                 b"str" => Op::Str(text),
                 b"interned" => Op::Interned(text),
                 b"symbol" => Op::Symbol(text),
@@ -1132,7 +1139,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                 return Err(nupur::rb::error::arg_error("a program past 16 steps"));
             }
         }
-        let stopped = m.run(ops.steps())?;
+        let stopped = m.run(&ops)?;
         let stop = match stopped {
             None => ruby.qnil(),
             Some(nupur::build::Stopped::Duplicate { op }) => {

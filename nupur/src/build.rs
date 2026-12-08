@@ -165,7 +165,8 @@ pub fn symbol(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
 /// One step of a [`Machine`]'s program.
 #[derive(Clone, Copy)]
 pub enum Op<'a> {
-    /// Push `v`.
+    /// Push `v`. A value pushed as it is costs less added to the program
+    /// as one ([`Program::value`]), which is no step.
     Value(Value),
     /// Push a UTF-8 String of the bytes, held UTF-8 by the caller and not
     /// checked, as [`string::utf8_str_trusting`](crate::string::utf8_str_trusting).
@@ -202,29 +203,61 @@ pub enum Op<'a> {
     Freeze,
 }
 
-/// A program for a [`Machine`]: up to `N` steps, gathered to be run at
-/// once ([`steps`](Self::steps)). Like the machine's stack, its buffer is
-/// not cleared as it is made: a step is read only once written.
-pub struct Program<'a, const N: usize> {
+/// A program for a [`Machine`]: up to `N` steps and up to `V` values that
+/// need no making - `nil`, a Fixnum, a flonum, a key made before - gathered
+/// to be run at once. A value is no step: it is kept in the program, in
+/// order with the steps, and goes on the machine's stack by a copy before
+/// the step that follows it, so a parser pays a store for it, not a step.
+/// The program is a local of the caller's, on the stack, where the GC
+/// sees the values it holds.
+///
+/// Like the machine's stack, its buffers are not cleared as it is made: a
+/// step or a value is read only once written.
+pub struct Program<'a, const N: usize, const V: usize> {
     ops: raw::Slots<Op<'a>, N>,
+    /// For each step, how many of `values` go on the stack before it.
+    takes: raw::Slots<u32, N>,
+    values: raw::Slots<Value, V>,
+    /// The steps held.
     len: usize,
+    /// The values held, and how many of them a step's take counts already.
+    held: usize,
+    taken: usize,
 }
 
-impl<'a, const N: usize> Program<'a, N> {
+impl<'a, const N: usize, const V: usize> Program<'a, N, V> {
     #[inline(always)]
-    pub const fn new() -> Program<'a, N> {
+    pub const fn new() -> Program<'a, N, V> {
         Program {
             ops: raw::Slots::new(),
+            takes: raw::Slots::new(),
+            values: raw::Slots::new(),
             len: 0,
+            held: 0,
+            taken: 0,
         }
     }
 
-    /// Add `op` at the end: `false`, and nothing added, when the program
-    /// holds `N` steps already.
-    #[inline]
+    /// Add `op` at the end, after the values added so far: `false`, and
+    /// nothing added, when the program holds `N` steps already.
+    #[inline(always)]
     pub fn push(&mut self, op: Op<'a>) -> bool {
-        if self.ops.set(self.len, op) {
+        let take = u32::try_from(self.held - self.taken).unwrap_or(u32::MAX);
+        if self.ops.set(self.len, op) && self.takes.set(self.len, take) {
             self.len += 1;
+            self.taken = self.held;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Add `v`, a value to push as it is, at the end: `false`, and nothing
+    /// added, when the program holds `V` values already.
+    #[inline(always)]
+    pub fn value(&mut self, v: impl ReprValue) -> bool {
+        if self.values.set(self.held, v.as_value()) {
+            self.held += 1;
             true
         } else {
             false
@@ -243,26 +276,28 @@ impl<'a, const N: usize> Program<'a, N> {
         self.len
     }
 
-    /// Whether it holds none.
+    /// Whether it holds no step and no value.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.len == 0 && self.held == 0
     }
 
-    /// Whether it holds `N`, as many as it can.
+    /// Whether it holds `N` steps, as many as it can.
     #[inline]
     pub fn is_full(&self) -> bool {
         self.len >= N
     }
 
-    /// Drop every step, for the next program.
+    /// Drop every step and value, for the next program.
     #[inline]
     pub fn clear(&mut self) {
         self.len = 0;
+        self.held = 0;
+        self.taken = 0;
     }
 }
 
-impl<const N: usize> Default for Program<'_, N> {
+impl<const N: usize, const V: usize> Default for Program<'_, N, V> {
     fn default() -> Self {
         Self::new()
     }
@@ -327,9 +362,18 @@ impl<'r, const N: usize> Machine<'r, N> {
         self.top == 0
     }
 
-    /// Run `ops`, in one protected call: `Ok(None)` when every step ran,
-    /// `Ok(Some(_))` when one stopped the run.
-    pub fn run(&mut self, ops: &[Op<'_>]) -> Result<Option<Stopped>, Error> {
+    /// Run `program`, in one protected call: `Ok(None)` when every step ran
+    /// and every value was pushed, `Ok(Some(_))` when a step stopped the
+    /// run.
+    pub fn run<const P: usize, const V: usize>(
+        &mut self,
+        program: &Program<'_, P, V>,
+    ) -> Result<Option<Stopped>, Error> {
+        let code = raw::Code {
+            ops: program.ops.prefix(program.len).unwrap_or_default(),
+            takes: program.takes.prefix(program.len).unwrap_or_default(),
+            values: program.values.prefix(program.held).unwrap_or_default(),
+        };
         let hash_class = self.ruby.class_hash().as_value();
         let shape = raw::Shape {
             top: self.top,
@@ -338,7 +382,7 @@ impl<'r, const N: usize> Machine<'r, N> {
         let ran = match raw::run_ops(
             self.ruby,
             hash_class,
-            ops,
+            code,
             &mut self.stack,
             &mut self.opens,
             shape,
