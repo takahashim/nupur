@@ -73,11 +73,11 @@ pub fn check_running_api(name: &str, rebuild: &str) -> Result<(), crate::rb::Err
 /// ([`crate::rb::method::unfinished`]). Name the class the extension's
 /// `init` defines first.
 pub fn check_undefined(ruby: &crate::rb::Ruby, path: &[&str]) -> Result<(), crate::rb::Error> {
-    use crate::rb::{RClass, RModule, ReprValue};
+    use crate::rb::class::Namespace;
     let Some((last, outer)) = path.split_last() else {
         return Ok(());
     };
-    let mut at = ruby.class_object().as_value();
+    let mut at = Namespace::Class(ruby.class_object());
     for (i, name) in outer.iter().enumerate() {
         let id = crate::rb::Id::intern(ruby, &crate::rb::class::c_name(name)?)?;
         /* Not there, or an autoload not yet loaded: nothing under it is
@@ -86,7 +86,7 @@ pub fn check_undefined(ruby: &crate::rb::Ruby, path: &[&str]) -> Result<(), crat
             return Ok(());
         }
         let v = crate::raw::const_get(ruby, at, &crate::rb::class::c_name(name)?)?;
-        if RModule::from_value(v).is_none() && RClass::from_value(v).is_none() {
+        let Some(next) = Namespace::from_value(v) else {
             /* `init` would define under it and stop there, half-way. */
             return Err(crate::rb::Error::new(
                 crate::rb::Builtin::LoadError,
@@ -95,8 +95,8 @@ pub fn check_undefined(ruby: &crate::rb::Ruby, path: &[&str]) -> Result<(), crat
                     Path(path.get(..=i).unwrap_or(path))
                 ),
             ));
-        }
-        at = v;
+        };
+        at = next;
     }
     let id = crate::rb::Id::intern(ruby, &crate::rb::class::c_name(last)?)?;
     if !crate::raw::const_defined_at(at, id)? {

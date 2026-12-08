@@ -6,7 +6,7 @@ use super::*;
 /// `name` is bound to something else, or to a class with another
 /// superclass.
 pub(crate) fn define_class_under(
-    outer: Value,
+    outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
     sup: RClass,
 ) -> Result<RClass, Error> {
@@ -19,7 +19,10 @@ pub(crate) fn define_class_under(
 
 /// `rb_define_module_under`: raises `TypeError` when `name` is bound to
 /// something that is not a module.
-pub(crate) fn define_module_under(outer: Value, name: &core::ffi::CStr) -> Result<RModule, Error> {
+pub(crate) fn define_module_under(
+    outer: impl crate::rb::class::Module,
+    name: &core::ffi::CStr,
+) -> Result<RModule, Error> {
     let (outer, name) = (outer.as_sys(), name.as_ptr());
     let v =
         call(|inside| unsafe { nupur_sys::raising::rb_define_module_under(inside, outer, name) })?;
@@ -36,7 +39,7 @@ pub(crate) fn define_module(_: &Ruby, name: &core::ffi::CStr) -> Result<RModule,
 /// `rb_const_set`: raises `FrozenError` on a frozen namespace.
 pub(crate) fn const_set(
     ruby: &Ruby,
-    outer: Value,
+    outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
     v: Value,
 ) -> Result<(), Error> {
@@ -47,7 +50,10 @@ pub(crate) fn const_set(
 
 /// `rb_include_module`: raises `ArgumentError` for a cyclic include,
 /// `FrozenError` on a frozen class.
-pub(crate) fn include_module(klass: Value, module: Value) -> Result<(), Error> {
+pub(crate) fn include_module(
+    klass: impl crate::rb::class::Module,
+    module: RModule,
+) -> Result<(), Error> {
     let (klass, module) = (klass.as_sys(), module.as_sys());
     call(|inside| unsafe { nupur_sys::raising::rb_include_module(inside, klass, module) })
 }
@@ -76,10 +82,11 @@ pub(crate) fn obj_reveal(obj: Value, klass: Value) -> Result<(), Error> {
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_obj_reveal(inside, o, k) }).map(|_| ())
 }
 
-/// `rb_define_method` / `_private_method` / `_singleton_method`: raise
-/// `FrozenError` on a frozen target.
+/// `rb_define_method` / `_private_method` / `_module_function`: raise
+/// `FrozenError` on a frozen target. The target is a class or module by its
+/// type, as the C reads its method table unchecked.
 pub(crate) fn define_method(
-    target: Value,
+    target: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
     func: crate::rb::method::Func,
     visibility: crate::rb::class::Visibility,
@@ -93,13 +100,24 @@ pub(crate) fn define_method(
         Visibility::Private => call(|inside| unsafe {
             nupur_sys::raising::rb_define_private_method(inside, target, name, ptr, arity)
         }),
-        Visibility::Singleton => call(|inside| unsafe {
-            nupur_sys::raising::rb_define_singleton_method(inside, target, name, ptr, arity)
-        }),
         Visibility::ModuleFunction => call(|inside| unsafe {
             nupur_sys::raising::rb_define_module_function(inside, target, name, ptr, arity)
         }),
     }
+}
+
+/// `rb_define_singleton_method` on any object: raises `TypeError` for one
+/// that can have no singleton class (an immediate), and `FrozenError` for a
+/// frozen one.
+pub(crate) fn define_singleton_method(
+    obj: Value,
+    name: &core::ffi::CStr,
+    func: crate::rb::method::Func,
+) -> Result<(), Error> {
+    let (obj, name, ptr, arity) = (obj.as_sys(), name.as_ptr(), Some(func.ptr), func.arity);
+    call(|inside| unsafe {
+        nupur_sys::raising::rb_define_singleton_method(inside, obj, name, ptr, arity)
+    })
 }
 
 /// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
@@ -112,7 +130,11 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
 /// The constant `name` of `outer` (`rb_const_get`): raises `NameError` for
 /// none, and an autoload runs Ruby code - for a class the extension's own
 /// Ruby defines.
-pub(crate) fn const_get(ruby: &Ruby, outer: Value, name: &core::ffi::CStr) -> Result<Value, Error> {
+pub(crate) fn const_get(
+    ruby: &Ruby,
+    outer: impl crate::rb::class::Module,
+    name: &core::ffi::CStr,
+) -> Result<Value, Error> {
     let id = intern_cstr(ruby, name)?.as_raw();
     let outer = outer.as_sys();
     let v = call(|inside| unsafe { nupur_sys::raising::rb_const_get(inside, outer, id) })?;
@@ -122,7 +144,10 @@ pub(crate) fn const_get(ruby: &Ruby, outer: Value, name: &core::ffi::CStr) -> Re
 /// Whether `outer` itself holds a constant `id` (`rb_const_defined_at`),
 /// an autoload counting as one; nothing is loaded. Raises nothing in
 /// practice; protected as every C call that is not classified.
-pub(crate) fn const_defined_at(outer: Value, id: crate::rb::Id) -> Result<bool, Error> {
+pub(crate) fn const_defined_at(
+    outer: impl crate::rb::class::Module,
+    id: crate::rb::Id,
+) -> Result<bool, Error> {
     let (outer, id) = (outer.as_sys(), id.as_raw());
     let r = call(|inside| unsafe { nupur_sys::raising::rb_const_defined_at(inside, outer, id) })?;
     Ok(r != 0)
@@ -131,7 +156,10 @@ pub(crate) fn const_defined_at(outer: Value, id: crate::rb::Id) -> Result<bool, 
 /// Whether `outer`'s constant `id` is an autoload not yet loaded
 /// (`rb_autoload_p`, whose answer is the feature to require or `nil`);
 /// nothing is loaded. Protected as every C call that is not classified.
-pub(crate) fn autoload_pending(outer: Value, id: crate::rb::Id) -> Result<bool, Error> {
+pub(crate) fn autoload_pending(
+    outer: impl crate::rb::class::Module,
+    id: crate::rb::Id,
+) -> Result<bool, Error> {
     let (outer, id) = (outer.as_sys(), id.as_raw());
     let v = call(|inside| unsafe { nupur_sys::raising::rb_autoload_p(inside, outer, id) })?;
     Ok(!crate::rb::ReprValue::is_nil(Value::from_sys(v)))
