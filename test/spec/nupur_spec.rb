@@ -297,6 +297,14 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "a wrapped object's free" do
+    it "drops the payload where it lived, not a copy" do
+      addrs = Array.new(200) { NupurTest::Placed.new.addr }
+      4.times { GC.start(full_mark: true, immediate_sweep: true) }
+      expect(addrs.count { |a| NupurTest::Placed.dropped_at?(a) }).to be > 0
+    end
+  end
+
   describe "a wrapped object made hidden, and one of a derived type" do
     it "is made hidden with ivars, and shown whole" do
       held = +"held"

@@ -7,6 +7,16 @@ Breaking - what an extension must change:
 - `build::hash_insert_pairs` is removed. Its C call (`rb_hash_bulk_insert`)
   checks neither a frozen Hash nor one under iteration, so it wrote into
   both. Insert each pair with `build::aset`.
+Fixed:
+
+- A wrapped object's payload is dropped where it lived, not as a copy on
+  the collector's stack.
+- `TypedType::is` / `EmbeddedType::is` answer `false` for an object whose
+  data was never allocated, as `check` refuses it, so `known` may follow a
+  `true`.
+- A payload aligned past two words (16 bytes on a 64-bit target, 8 on a
+  32-bit one) no longer compiles: malloc gives no more.
+- `ObjectSpace.memsize_of` counts a wrapped object's padding.
 
 ## v0.19.0 (2026-12-08)
 

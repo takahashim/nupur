@@ -72,6 +72,65 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     Ok(d.bumps.get())
 }
 
+/* ---- a payload whose drop records where it ran ---- */
+
+/// A payload that records its own address when dropped, so a spec can hold
+/// the free callback to dropping it where it lived.
+struct Placed {
+    _word: u64,
+}
+
+impl Payload for Placed {}
+
+/// The addresses the last drops of a `Placed` ran at, a ring: written in the
+/// collector, so atomics, which neither allocate nor panic.
+static PLACED_DROPS: [core::sync::atomic::AtomicUsize; 256] =
+    [const { core::sync::atomic::AtomicUsize::new(0) }; 256];
+static PLACED_NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+impl Drop for Placed {
+    /* Run by the layer's free callback, so under its site. */
+    fn drop(&mut self) {
+        let at = core::ptr::from_ref(self).addr();
+        nupur::no_unwind::must_not_unwind::<nupur::no_unwind::GcFree, _>(|| {
+            use core::sync::atomic::Ordering::Relaxed;
+            let i = PLACED_NEXT.fetch_add(1, Relaxed) % PLACED_DROPS.len();
+            if let Some(slot) = PLACED_DROPS.get(i) {
+                slot.store(at, Relaxed);
+            }
+        });
+    }
+}
+
+static PLACED: TypedType<Placed> = TypedType::base(c"NupurTest::Placed");
+static PLACED_CLASS: RbConst<DataClass> = RbConst::new();
+
+fn placed_new(ruby: &Ruby) -> Result<Value, Error> {
+    let made = PLACED.wrap::<Value>(
+        ruby,
+        Birth {
+            klass: PLACED_CLASS.defined(ruby)?,
+            data: Placed { _word: 0 },
+            roots: [],
+        },
+    )?;
+    Ok(made.value())
+}
+
+/// `#addr`: where the payload lives.
+fn placed_addr(_: &Ruby, this: Value) -> Result<u64, Error> {
+    let p = PLACED.check(this)?;
+    Ok(u64::try_from(core::ptr::from_ref(p.data()).addr()).unwrap_or(u64::MAX))
+}
+
+/// `Placed.dropped_at?(addr)`: whether a drop ran at `addr`.
+fn placed_dropped_at(_: &Ruby, addr: Value) -> Result<bool, Error> {
+    let addr = integer_arg(addr)?.to_u64()?;
+    Ok(PLACED_DROPS
+        .iter()
+        .any(|a| u64::try_from(a.load(core::sync::atomic::Ordering::Relaxed)) == Ok(addr)))
+}
+
 /* ---- a wrapped object keeping a hidden table ---- */
 
 /// A payload with nothing of its own; its one slot keeps a hidden table.
@@ -743,6 +802,12 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     holder.define_singleton_method("new", function!(holder_new, 1))?;
     holder.define_method("held", method!(holder_held, 0))?;
     holder.define_method("bump", method!(holder_bump, 0))?;
+
+    let placed = m.define_data_class(ruby, "Placed", None)?;
+    PLACED_CLASS.set(placed)?;
+    placed.define_singleton_method("new", function!(placed_new, 0))?;
+    placed.define_singleton_method("dropped_at?", function!(placed_dropped_at, 1))?;
+    placed.define_method("addr", method!(placed_addr, 0))?;
 
     m.define_module_function("echo", function!(echo, 1))?;
     m.define_module_function("wording_of", function!(wording_of, 0))?;
