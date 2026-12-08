@@ -186,6 +186,7 @@ raising! {
     fn rb_funcallv_public(recv: Value, mid: ID, argc: core::ffi::c_int, argv: *const Value) -> Value;
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_aset(hash: Value, key: Value, val: Value) -> Value;
+    fn rb_hash_bulk_insert(argc: core::ffi::c_long, argv: *const Value, hash: Value);
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_hash_lookup2(hash: Value, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
@@ -200,6 +201,7 @@ raising! {
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
     fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
     fn rb_respond_to(obj: Value, mid: ID) -> core::ffi::c_int;
+    fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
     fn rb_str_dup(str_: Value) -> Value;
     fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;

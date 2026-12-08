@@ -235,6 +235,24 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
     Ok(r != 0)
 }
 
+/// `rb_ractor_make_shareable` of `v`, frozen already, every value it
+/// reaches marked shareable already: so the call only marks `v` itself, and
+/// calls no `#freeze` - which on anything not frozen would be the caller's
+/// Ruby. The one caller, a shareable wrapped type's birth
+/// (`typed::TypedType::share`), holds both. Raises `NoMemoryError`.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "v is frozen and all it reaches is marked shareable: no #freeze is called"
+    )
+)]
+pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
+    let v = v.as_sys();
+    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ractor_make_shareable(inside, v) })
+        .map(|_| ())
+}
+
 /// `recv.name(*args)` (`rb_funcallv`): the caller's Ruby, which is why each
 /// call of it is allowed where it is made (`rake dylint`'s
 /// `runs_callers_ruby`), with the reason it may run there.

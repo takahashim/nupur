@@ -14,6 +14,12 @@
 /// The payload that holds one answers its [`reported`](Self::reported) from
 /// [`Payload::reported_external`](super::Payload::reported_external), whose
 /// default (0) would leave every report standing after the object is gone.
+///
+/// The figure is updated by a load and a store, not a compare-and-swap: a
+/// shareable payload ([`TypedType::shareable`](super::TypedType::shareable))
+/// reports while only the Ractor that made it holds it, since two Ractors
+/// reporting at once may miscount the figure - the GC's count, never
+/// memory.
 #[derive(Default)]
 pub struct External(core::sync::atomic::AtomicUsize);
 

@@ -305,6 +305,56 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "a wrapped object shared between Ractors" do
+    it "is frozen and shareable from birth, keeping a value already shareable" do
+      held = Ractor.make_shareable(+"slot")
+      o = NupurTest::Shared.new(7, held)
+      expect(o).to be_frozen
+      expect(Ractor.shareable?(o)).to be(true)
+      expect(o.held).to equal(held)
+    end
+
+    it "refuses a slot value not already shareable, freezing nothing of the caller's" do
+      held = +"slot"
+      expect { NupurTest::Shared.new(1, held) }.to raise_error(TypeError, /already shareable/)
+      expect(held).not_to be_frozen
+      expect { NupurTest::Shared.hidden_new(1, 1, +"extra") }.to raise_error(TypeError, /already shareable/)
+    end
+
+    it "refuses to keep a hidden table, which no Ractor may share" do
+      expect { NupurTest::Shared.with_table }.to raise_error(TypeError, /already shareable/)
+    end
+
+    it "is frozen by Ruby's C, never through a #freeze its class redefines" do
+      leaked = []
+      NupurTest::Shared.class_eval { define_method(:freeze) { leaked << self; super() } }
+      begin
+        made = [NupurTest::Shared.new(3, 1), NupurTest::Shared.hidden_new(4, :y, "z".freeze)]
+      ensure
+        NupurTest::Shared.class_eval { remove_method(:freeze) }
+      end
+      expect(leaked).to be_empty
+      expect(made).to all(be_frozen)
+      expect(made.map { |o| Ractor.shareable?(o) }).to eq([true, true])
+      expect(made.last.extra).to eq("z")
+    end
+
+    it "is read from other Ractors without a copy" do
+      o = NupurTest::Shared.new(42, nil)
+      rs = 3.times.map { Ractor.new(o) { |shared| [shared.n, shared.object_id] } }
+      results = rs.map { |r| r.respond_to?(:value) ? r.value : r.take }
+      expect(results).to all(eq([42, o.object_id]))
+    end
+
+    it "is shareable when its type derives from a shareable one, keeping a shareable object" do
+      inner = NupurTest::Shared.new(1, nil)
+      obj = NupurTest::SharedDerived.new(3, inner)
+      expect(Ractor.shareable?(obj)).to be(true)
+      expect(obj.n).to eq(3)
+      expect(obj.held).to equal(inner)
+    end
+  end
+
   describe "a wrapped object made hidden, and one of a derived type" do
     it "is made hidden with ivars, and shown whole" do
       held = +"held"
@@ -324,7 +374,7 @@ RSpec.describe "nupur" do
       expect([obj.n, obj.held]).to eq([3, "x"])
     end
 
-    it "is never shareable" do
+    it "is not shareable when its type does not ask to be" do
       expect(Ractor.shareable?(NupurTest::Holder.new(1))).to be(false)
       expect { Ractor.make_shareable(NupurTest::Holder.new(1)) }.to raise_error(Ractor::Error)
     end
@@ -601,6 +651,20 @@ RSpec.describe "nupur" do
       expect { NupurTest.frozen_check("x".freeze) }
         .to raise_error(FrozenError, %(can't modify frozen String: "x")) { |e| expect(e.receiver).to eq("x") }
       expect { NupurTest.frozen_check(:sym) }.to raise_error(FrozenError, "can't modify frozen Symbol: :sym")
+    end
+
+    it "fills a Hash hidden, in batches and a pair at a time, then shows it" do
+      seen = nil
+      pairs = ["a", 1, :b, 2, "a", 3, :c, 4, :d, 5]
+      h = NupurTest.hash_filled(pairs, 2) do |held|
+        seen = held
+        expect(ObjectSpace.each_object(Hash).none? { |x| x.key?(:last) && x.key?(:c) }).to be(true)
+      end
+      expect(h).to eq({ "a" => 3, b: 2, c: 4, d: 5, last: true })
+      expect(seen).to eq(5)
+      expect(h.keys.first).to be_frozen
+      expect { NupurTest.hash_filled([Object.new, 1], 1) }.to raise_error(TypeError)
+      expect { NupurTest.hash_filled([:odd], 1) }.to raise_error(ArgumentError)
     end
 
     it "refuses a frozen value without calling its inspect, the caller's Ruby" do
