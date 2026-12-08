@@ -73,6 +73,22 @@ pub trait ReprValue: Copy {
         non_raising::special_const_p(v) || unsafe { non_raising::frozen_p(v) }
     }
 
+    /// Whether this is the same object (or immediate) as `other`: Ruby's
+    /// `equal?`, which no method can redefine here.
+    #[inline]
+    fn is(self, other: impl ReprValue) -> bool {
+        self.as_value().0.is(other.as_value().0)
+    }
+
+    /// A hash of which object this is, for a cache keyed by identity
+    /// ([`is`](Self::is)): the same for the same object as long as it stays
+    /// where it is - which a value on the stack does, the GC's stack scan
+    /// pinning it - so the cache's keys are kept on the stack too.
+    #[inline]
+    fn identity_hash(self) -> u64 {
+        self.as_value().0.identity_hash()
+    }
+
     /// Whether this value's class is `class` itself, as its header holds
     /// it - what `RBASIC_CLASS(v) == class` reads in C. An instance of a
     /// subclass is not, nor one with a singleton class (a `def s.to_json`

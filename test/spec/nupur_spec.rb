@@ -687,6 +687,14 @@ RSpec.describe "nupur" do
       expect { NupurTest.hash_filled([:odd], 1) }.to raise_error(ArgumentError)
     end
 
+    it "tells the same object by identity, as equal? does" do
+      s = +"x"
+      expect(NupurTest.same_object(s, s)).to eq([true, true])
+      expect(NupurTest.same_object(s, s.dup)[0]).to be(false)
+      expect(NupurTest.same_object(:a, :a)).to eq([true, true])
+      expect(NupurTest.same_object(1, 2)[0]).to be(false)
+    end
+
     it "makes several UTF-8 Strings in one call" do
       made = NupurTest.strs_made(["a", "café", ""])
       expect(made).to eq(["a", "café", ""])

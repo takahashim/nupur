@@ -9,6 +9,8 @@ Breaking - what an extension must change:
 
 Added:
 
+- `ReprValue::is` (Ruby's `equal?`) and `ReprValue::identity_hash`: a
+  cache keyed by which object a value is, whose keys it keeps on the stack.
 - `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one
   protected call, into the caller's array on the stack - for a parser that
   makes its strings a container at a time.

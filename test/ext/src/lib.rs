@@ -962,6 +962,16 @@ fn strs_made(ruby: &Ruby, texts: Value) -> Result<Value, Error> {
     Ok(nupur::build::ary_from(ruby, made.get(..n).unwrap_or_default())?.as_value())
 }
 
+/// `[a.is(b), a.identity_hash == b.identity_hash]`: Ruby's `equal?`, and
+/// whether the identity hashes agree.
+fn same_object(ruby: &Ruby, a: Value, b: Value) -> Result<Value, Error> {
+    let pair = [
+        ruby.boolean(a.is(b)),
+        ruby.boolean(a.identity_hash() == b.identity_hash()),
+    ];
+    Ok(nupur::build::ary_from(ruby, &pair)?.as_value())
+}
+
 /// A Hash of `pairs` (a flat Array of at most 16 pairs) made whole by
 /// `HashFill::finish_with`, with no batch before it.
 fn hash_whole(ruby: &Ruby, pairs: Value) -> Result<Value, Error> {
@@ -1084,6 +1094,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
     m.define_module_function("hash_whole", function!(hash_whole, 1))?;
     m.define_module_function("strs_made", function!(strs_made, 1))?;
+    m.define_module_function("same_object", function!(same_object, 2))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
