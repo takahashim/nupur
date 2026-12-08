@@ -238,7 +238,9 @@ impl<'r, const N: usize> Machine<'r, N> {
     pub fn new(ruby: &'r Ruby) -> Machine<'r, N> {
         Machine {
             ruby,
-            stack: [ruby.qnil(); N],
+            /* `false`, whose word is zero: the stack is cleared in place,
+             * not filled with a pattern. No slot past `top` is read. */
+            stack: [ruby.qfalse(); N],
             top: 0,
             opens: [0; OPEN_MAX],
             nopen: 0,
