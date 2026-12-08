@@ -153,6 +153,7 @@ cargo test -p nupur -p nupur_sys
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake unsafe:boundaries
+bundle exec rake oom
 ```
 
 `rake nupur:spec` はテスト用拡張機能（リポジトリの `test/ext`、このレイヤ上にわずかなメソッドを載せただけのもの）をビルドし、その隣にあるスペック（`test/spec`）を実行します。テストの対象は、メソッド内、GVL 解放処理の下、および Hash 走査中のパニック、ブロックからの脱出、GC とコンパクション下でのスロット、検証済み String の読み込みなどです。CI では Linux と macOS 上で実行されます。
@@ -160,3 +161,5 @@ bundle exec rake unsafe:boundaries
 `nupur_sys` の compile-fail ドキュメントテストは、そのトークンや値をクレート外で生成できないことを示します。各テストが指定するエラーを検査できるのは nightly 版の rustdoc のみであるため、`rake rust:compile_fail` が nightly 環境でこれらを実行します。
 
 `rake no_unwind` は `--cfg nupur_no_unwind` を付けてテスト用拡張機能をリリースビルドし、どの `no_unwind` サイトもアンワインドできないこと、さらに比較対象となるコントロールサイトが引き続き検出されることを確認します。サイトが証明されるのは拡張機能がそのサイトをリンクしている場合のみであるため、開発ビルドでまず、レイヤが宣言するすべてのサイトをリンクしているかを確認します。`rake unsafe:boundaries` は各ファイルの `unsafe` の出現回数と `#![forbid(unsafe_code)]` の有無を、`script/check_unsafe_boundaries.rb` 内のテーブルと照合します（`rake unsafe:fix` でテーブルを書き換えます）。これらはいずれも CI 上の Linux で実行されます。
+
+`rake oom` はレイヤの OOM 掃引です。`alloc-inject` を付けたテスト用拡張機能を専用のビルドディレクトリに作り、レイヤのメモリを確保する C 呼び出しと、失敗しうる String のヒープコピーを、1 つずつ順に失敗させます。値の構築、String の読み取りと生成、オブジェクトのラップ、Hash の走査、yield、エラーメッセージの組み立て、メソッド呼び出しのシナリオを使います（`script/check_oom.rb`）。失敗はすべて `NoMemoryError` として現れ（ただしエラーメッセージの組み立てはエラー処理の途中で動くため raise できず、代わりに `"error"` を返します）、Ruby から届くオブジェクトはすべて動作し、同じシナリオを再実行すれば元の結果になる必要があります。失敗させるのは、ウォームアップの実行後の定常状態での呼び出しです。初回の実行だけが行う呼び出し（ID のインターン、定数の検索など）は失敗させません。拡張機能は同じフック（`inject::install`）で自分のコードを掃引できます。`test/ext/src/oom.rs` が例です。

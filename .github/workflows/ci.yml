@@ -64,6 +64,28 @@ jobs:
       - name: rake lint
         run: bundle exec rake lint
 
+  # What the layer does when memory runs out: the test extension built with the
+  # OOM-injection hooks, every allocating call and fallible heap copy failed
+  # in turn (script/check_oom.rb).
+  oom:
+    name: OOM sweep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: rake oom
+        run: bundle exec rake oom
+
   # What the compiler and the counts hold beyond the types: no `extern "C"`
   # function or GC-run Drop can unwind (the optimizer proves it on a release
   # build of the test extension), each file's `unsafe` is as recorded, and the

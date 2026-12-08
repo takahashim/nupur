@@ -44,6 +44,7 @@ The README names where each is enforced; these are the rules alone.
 bundle install
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
+bundle exec rake oom                # build with alloc-inject, fail each allocation in turn
 bundle exec rake unsafe:boundaries
 bundle exec rake rust:compile_fail   # nightly
 cargo test --workspace
