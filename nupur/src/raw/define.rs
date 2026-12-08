@@ -2,60 +2,83 @@
 
 use super::*;
 
+/// A name `rb_define_*` takes: those intern it with `rb_intern`, as
+/// US-ASCII, so a name past ASCII would define a method or constant no Ruby
+/// source can name. Refused here, with the reason.
+fn ascii_name(name: &core::ffi::CStr) -> Result<*const c_char, Error> {
+    if !name.to_bytes().is_ascii() {
+        return Err(crate::rb::error::arg_error(
+            "a name to define is ASCII: Ruby's C interns it as US-ASCII",
+        ));
+    }
+    Ok(name.as_ptr())
+}
+
 /// `rb_define_class_under`, its superclass `sup`: raises `TypeError` when
 /// `name` is bound to something else, or to a class with another
-/// superclass.
+/// superclass, and `NoMemoryError`. A name past ASCII and a frozen `outer`
+/// are refused before the call.
 pub(crate) fn define_class_under(
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
     sup: RClass,
 ) -> Result<RClass, Error> {
-    let (outer, name, sup) = (outer.as_sys(), name.as_ptr(), sup.as_sys());
-    let v = call(|inside| unsafe {
+    check_frozen(outer.as_value())?;
+    let (outer, name, sup) = (outer.as_sys(), ascii_name(name)?, sup.as_sys());
+    let v = call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_define_class_under(inside, outer, name, sup)
     })?;
     typed(v, RClass::from_value, "a C call made no Class")
 }
 
 /// `rb_define_module_under`: raises `TypeError` when `name` is bound to
-/// something that is not a module.
+/// something that is not a module, and `NoMemoryError`; refuses as
+/// [`define_class_under`].
 pub(crate) fn define_module_under(
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
 ) -> Result<RModule, Error> {
-    let (outer, name) = (outer.as_sys(), name.as_ptr());
-    let v =
-        call(|inside| unsafe { nupur_sys::raising::rb_define_module_under(inside, outer, name) })?;
+    check_frozen(outer.as_value())?;
+    let (outer, name) = (outer.as_sys(), ascii_name(name)?);
+    let v = call_allocating(|inside| unsafe {
+        nupur_sys::raising::rb_define_module_under(inside, outer, name)
+    })?;
     typed(v, RModule::from_value, "a C call made no Module")
 }
 
 /// `rb_define_module`: a top-level module; raises as `define_module_under`.
 pub(crate) fn define_module(_: &Ruby, name: &core::ffi::CStr) -> Result<RModule, Error> {
-    let name = name.as_ptr();
-    let v = call(|inside| unsafe { nupur_sys::raising::rb_define_module(inside, name) })?;
+    let name = ascii_name(name)?;
+    let v =
+        call_allocating(|inside| unsafe { nupur_sys::raising::rb_define_module(inside, name) })?;
     typed(v, RModule::from_value, "a C call made no Module")
 }
 
-/// `rb_const_set`: raises `FrozenError` on a frozen namespace.
+/// `rb_const_set`: raises `NoMemoryError`. A frozen namespace is refused
+/// before the call, whose `FrozenError` would be worded with its `#to_s`.
 pub(crate) fn const_set(
     ruby: &Ruby,
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
     v: Value,
 ) -> Result<(), Error> {
+    check_frozen(outer.as_value())?;
     let id = intern_cstr(ruby, name)?.as_raw();
     let (outer, v) = (outer.as_sys(), v.as_sys());
-    call(|inside| unsafe { nupur_sys::raising::rb_const_set(inside, outer, id, v) })
+    call_allocating(|inside| unsafe { nupur_sys::raising::rb_const_set(inside, outer, id, v) })
 }
 
-/// `rb_include_module`: raises `ArgumentError` for a cyclic include,
-/// `FrozenError` on a frozen class.
+/// `rb_include_module`: raises `ArgumentError` for a cyclic include, and
+/// `NoMemoryError`; a frozen class is refused before the call.
 pub(crate) fn include_module(
     klass: impl crate::rb::class::Module,
     module: RModule,
 ) -> Result<(), Error> {
+    check_frozen(klass.as_value())?;
     let (klass, module) = (klass.as_sys(), module.as_sys());
-    call(|inside| unsafe { nupur_sys::raising::rb_include_module(inside, klass, module) })
+    call_allocating(|inside| unsafe {
+        nupur_sys::raising::rb_include_module(inside, klass, module)
+    })
 }
 
 /// `rb_undef_alloc_func`: raises `TypeError` for a singleton class, which
@@ -83,8 +106,9 @@ pub(crate) fn obj_reveal(obj: Value, klass: Value) -> Result<(), Error> {
 }
 
 /// `rb_define_method` / `_private_method` / `_module_function`: raise
-/// `FrozenError` on a frozen target. The target is a class or module by its
-/// type, as the C reads its method table unchecked.
+/// `NoMemoryError`; a frozen target and a name past ASCII are refused before
+/// the call. The target is a class or module by its type, as the C reads its
+/// method table unchecked.
 pub(crate) fn define_method(
     target: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
@@ -92,30 +116,40 @@ pub(crate) fn define_method(
     visibility: crate::rb::class::Visibility,
 ) -> Result<(), Error> {
     use crate::rb::class::Visibility;
-    let (target, name, ptr, arity) = (target.as_sys(), name.as_ptr(), Some(func.ptr), func.arity);
+    check_frozen(target.as_value())?;
+    let (target, name, ptr, arity) = (
+        target.as_sys(),
+        ascii_name(name)?,
+        Some(func.ptr),
+        func.arity,
+    );
     match visibility {
-        Visibility::Public => call(|inside| unsafe {
+        Visibility::Public => call_allocating(|inside| unsafe {
             nupur_sys::raising::rb_define_method(inside, target, name, ptr, arity)
         }),
-        Visibility::Private => call(|inside| unsafe {
+        Visibility::Private => call_allocating(|inside| unsafe {
             nupur_sys::raising::rb_define_private_method(inside, target, name, ptr, arity)
         }),
-        Visibility::ModuleFunction => call(|inside| unsafe {
+        Visibility::ModuleFunction => call_allocating(|inside| unsafe {
             nupur_sys::raising::rb_define_module_function(inside, target, name, ptr, arity)
         }),
     }
 }
 
 /// `rb_define_singleton_method` on any object: raises `TypeError` for one
-/// that can have no singleton class (an immediate), and `FrozenError` for a
-/// frozen one.
+/// that can have no singleton class (an immediate), and `NoMemoryError`; a
+/// frozen object and a name past ASCII are refused before the call.
 pub(crate) fn define_singleton_method(
     obj: Value,
     name: &core::ffi::CStr,
     func: crate::rb::method::Func,
 ) -> Result<(), Error> {
-    let (obj, name, ptr, arity) = (obj.as_sys(), name.as_ptr(), Some(func.ptr), func.arity);
-    call(|inside| unsafe {
+    /* An immediate is the C's `TypeError`, not a frozen object's. */
+    if !crate::rb::object::is_immediate(obj) {
+        check_frozen(obj)?;
+    }
+    let (obj, name, ptr, arity) = (obj.as_sys(), ascii_name(name)?, Some(func.ptr), func.arity);
+    call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_define_singleton_method(inside, obj, name, ptr, arity)
     })
 }
@@ -128,8 +162,8 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
 }
 
 /// The constant `name` of `outer` (`rb_const_get`): raises `NameError` for
-/// none, and an autoload runs Ruby code - for a class the extension's own
-/// Ruby defines.
+/// none, and runs Ruby code - an autoload's `require`, a `const_missing` -
+/// so it is named among those that run the caller's Ruby.
 pub(crate) fn const_get(
     ruby: &Ruby,
     outer: impl crate::rb::class::Module,
@@ -222,8 +256,9 @@ pub(crate) fn call_method(
     let recv = recv.as_sys();
     /* `Value` is transparent over `VALUE`, so the slice is the C array. */
     let argv = args.as_ptr().cast::<nupur_sys::value::Value>();
-    let v =
-        call(|inside| unsafe { nupur_sys::raising::rb_funcallv(inside, recv, id, argc, argv) })?;
+    let v = call_allocating(|inside| unsafe {
+        nupur_sys::raising::rb_funcallv(inside, recv, id, argc, argv)
+    })?;
     Ok(Value::from_sys(v))
 }
 

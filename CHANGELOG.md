@@ -10,8 +10,22 @@ Breaking - what an extension must change:
 - `build::hash_insert_pairs` is removed. Its C call (`rb_hash_bulk_insert`)
   checks neither a frozen Hash nor one under iteration, so it wrote into
   both. Insert each pair with `build::aset`.
+- `runs_callers_ruby` reports `Module::const_get`, which runs an autoload or
+  a `const_missing`: allow each call where it is made, with its reason.
+- A class, module or method is defined only by an ASCII name
+  (`ArgumentError` for another): Ruby's C interns it as US-ASCII, so no Ruby
+  source could name it.
+
 Fixed:
 
+- A frozen value is refused without calling its `#inspect`: the
+  `FrozenError` (`check_frozen`, and every mutator of the layer's) names the
+  value without a call, and its `#receiver` is set.
+- `rb::object::ivar_get` answers `nil` for an object of Ruby's own hidden
+  under the name (a Struct class's `__members__`), which crashed whoever
+  read its class.
+- `Id::intern`, `HiddenId::intern` and `Module::const_get` intern a name
+  past ASCII as UTF-8, the name Ruby source spells.
 - A wrapped object's payload is dropped where it lived, not as a copy on
   the collector's stack.
 - `TypedType::is` / `EmbeddedType::is` answer `false` for an object whose

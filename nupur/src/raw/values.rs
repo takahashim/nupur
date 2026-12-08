@@ -10,19 +10,21 @@ pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
     typed(v, RArray::from_value, "a C call made no Array")
 }
 
-/// `rb_ary_push`: raises `NoMemoryError`, and `FrozenError` for a frozen
-/// Array.
+/// `rb_ary_push`: raises `NoMemoryError`; a frozen Array is
+/// [`check_frozen`]'s `FrozenError`, before the call.
 #[inline]
 pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
+    check_frozen(a.as_value())?;
     let (a, v) = (a.as_sys(), v.as_sys());
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_push(inside, a, v) }).map(|_| ())
 }
 
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
-/// see it): raises `FrozenError` for a frozen object and
-/// `NoMemoryError`.
+/// see it): raises `NoMemoryError`; a frozen object (an immediate is one)
+/// is [`check_frozen`]'s `FrozenError`, before the call.
 #[inline]
 pub(crate) fn ivar_set(obj: Value, id: crate::rb::HiddenId, v: Value) -> Result<(), Error> {
+    check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ivar_set(inside, o, id, v) })
         .map(|_| ())
@@ -103,10 +105,11 @@ pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error>
     typed(v, RArray::from_value, "a C call made no Array")
 }
 
-/// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`,
-/// and `FrozenError` for a frozen Array.
+/// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`;
+/// a frozen Array is refused as [`ary_push`] refuses it.
 #[inline]
 pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
+    check_frozen(a.as_value())?;
     let n = c_len(vals.len(), "too many values for one Array")?;
     let (a, p) = (a.as_sys(), vals.as_ptr().cast::<nupur_sys::value::Value>());
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_cat(inside, a, p, n) }).map(|_| ())
@@ -115,10 +118,11 @@ pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
 /// `rb_hash_aset` for a Symbol or String key, whose hash Ruby computes
 /// itself ([`crate::rb::value::plain_key`]): any other key - an instance of a
 /// String subclass included - would have its `#hash` and `#eql?` called, so
-/// it is a `TypeError` here. Raises `NoMemoryError`, and `FrozenError` for a
-/// frozen Hash.
+/// it is a `TypeError` here. Raises `NoMemoryError`; a frozen Hash is
+/// refused as [`ary_push`] refuses a frozen Array.
 #[inline]
 pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
+    check_frozen(h.as_value())?;
     plain_key_or_refuse(k)?;
     let (h, k, v) = (h.as_sys(), k.as_sys(), v.as_sys());
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_aset(inside, h, k, v) })

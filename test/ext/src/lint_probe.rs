@@ -105,6 +105,7 @@ fn lent_bytes(s: RString) -> usize {
 #[rustfmt::skip] // keeps each marker on the line reported
 fn callers_ruby(ruby: &Ruby, m: RModule) {
     let _ = nupur::rb::call::call_method(ruby, m, "new", &[]); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::const_get(m, ruby, "X"); //~ discarded_ruby_error runs_callers_ruby
     let _ = nupur::rb::method::yield_value(ruby, ruby.qnil()); //~ discarded_ruby_error runs_callers_ruby
     let _ = nupur::rb::method::yield_values(ruby, [ruby.qnil()]); //~ discarded_ruby_error runs_callers_ruby
     static TO_S: nupur::rb::call::IdConst = nupur::rb::call::IdConst::new(c"to_s");
