@@ -241,10 +241,6 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     /// (`rb_obj_freeze`), never through a `#freeze` its class could
     /// redefine, and only then marked - so no Ruby code is handed it
     /// half-made.
-    ///
-    /// Report an [`External`] figure while only the Ractor that made the
-    /// object holds it: two Ractors reporting at once may miscount it
-    /// (never unsafely).
     pub const fn shareable(name: &'static CStr) -> TypedType<T, N>
     where
         T: Sync,

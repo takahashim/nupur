@@ -14,12 +14,6 @@
 /// The payload that holds one answers its [`reported`](Self::reported) from
 /// [`Payload::reported_external`](super::Payload::reported_external), whose
 /// default (0) would leave every report standing after the object is gone.
-///
-/// The figure is updated by a load and a store, not a compare-and-swap: a
-/// shareable payload ([`TypedType::shareable`](super::TypedType::shareable))
-/// reports while only the Ractor that made it holds it, since two Ractors
-/// reporting at once may miscount the figure - the GC's count, never
-/// memory.
 #[derive(Default)]
 pub struct External(core::sync::atomic::AtomicUsize);
 
@@ -57,25 +51,30 @@ impl External {
 
     /// Record `to(then)` in place of `then` and report the difference.
     ///
-    /// A plain load and store: a report takes its Ractor's GVL (`&Ruby`),
-    /// so no two of one Ractor run at once. Only a shareable payload's
-    /// object reaches another Ractor, and its reports are the type's note
-    /// above. The figure is atomic so that a payload holding it stays
-    /// `Sync`, for a GVL-released body to borrow.
+    /// A shareable payload ([`TypedType::shareable`](super::TypedType::shareable))
+    /// is reached from several Ractors at once, each holding its own lock
+    /// and not a process-wide one, so the figure is swapped by
+    /// compare-and-exchange: the delta reported is always from the figure it
+    /// replaced, and two reports never count one change twice.
     fn move_to(&self, ruby: &crate::rb::Ruby, to: impl Fn(usize) -> usize) {
         use core::sync::atomic::Ordering::Relaxed;
-        let then = self.0.load(Relaxed);
-        let bytes = to(then);
-        let delta = if bytes >= then {
-            nupur_sys::ssize_t::try_from(bytes - then)
-        } else {
-            nupur_sys::ssize_t::try_from(then - bytes).map(|d| -d)
+        let mut then = self.0.load(Relaxed);
+        let delta = loop {
+            let bytes = to(then);
+            let delta = if bytes >= then {
+                nupur_sys::ssize_t::try_from(bytes - then)
+            } else {
+                nupur_sys::ssize_t::try_from(then - bytes).map(|d| -d)
+            };
+            let Ok(delta) = delta else { return };
+            if delta == 0 {
+                return;
+            }
+            match self.0.compare_exchange_weak(then, bytes, Relaxed, Relaxed) {
+                Ok(_) => break delta,
+                Err(now) => then = now,
+            }
         };
-        let Ok(delta) = delta else { return };
-        if delta == 0 {
-            return;
-        }
-        self.0.store(bytes, Relaxed);
         // SAFETY: a plain counter adjustment, with the GVL held (`&Ruby`).
         unsafe { nupur_sys::non_raising::rb_gc_adjust_memory_usage(ruby.sys(), delta) };
     }
