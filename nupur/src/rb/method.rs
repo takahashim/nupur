@@ -21,6 +21,7 @@
 #![allow(unsafe_code)]
 
 use core::ffi::c_int;
+use core::mem::MaybeUninit;
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -87,14 +88,40 @@ pub unsafe fn finish(f: impl FnOnce(&Ruby) -> Result<Value, Error>) -> Value {
             // SAFETY: the trampoline's last act; nothing is owned on the way.
             unsafe { raise(crate::rb::error::internal_error(UNFINISHED_MSG), &ruby) }
         }
-        let e = match std::panic::catch_unwind(AssertUnwindSafe(|| f(&ruby))) {
+        /* The body's result is taken apart where it lands: the value it
+         * answers leaves in a register, its error in `err`, and the memory
+         * it landed in is cleared. Ruby's GC scans the machine stack word
+         * by word, and the next call made from where this one was has this
+         * frame's memory for its own: a result left in it - one the caller
+         * has dropped since - would stay marked, all it holds with it,
+         * through every GC of that next call, until its own result is
+         * written over it. */
+        let mut err = MaybeUninit::<Error>::uninit();
+        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut landed = MaybeUninit::new(f(&ruby));
+            // SAFETY: written on the line above, and read this once: what
+            // it held is `v`'s or `err`'s from here.
+            let v = match unsafe { landed.assume_init_read() } {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    err.write(e);
+                    None
+                }
+            };
+            // SAFETY: read out above.
+            unsafe { clear_landed(&mut landed) };
+            v
+        }));
+        let e = match ran {
             /* An exit the method caught and dropped is resumed, not lost:
              * a `throw`'s catcher is waiting, a killed thread must end. */
-            Ok(Ok(v)) => match crate::raw::pending_exit() {
+            Ok(Some(v)) => match crate::raw::pending_exit() {
                 None => return v,
                 Some(exit) => exit,
             },
-            Ok(Err(e)) => e,
+            // SAFETY: the body answered an error, which the closure wrote
+            // to `err`; read once.
+            Ok(None) => unsafe { err.assume_init_read() },
             Err(payload) => crate::rb::error::internal_error(crate::caught::panic_message(payload)),
         };
         // SAFETY: the trampoline's last act; nothing is owned on the way.
@@ -388,6 +415,39 @@ macro_rules! __trampoline {
         }
         $crate::rb::method::Func::$new(anon)
     }};
+}
+
+/// Clear what a method's result left where it landed, by stores the
+/// compiler must make though nothing reads them after: the value's word,
+/// or every word of an error (which may hold an exception).
+///
+/// Never inlined: handed to a call, the result's memory stays one piece of
+/// the frame, the one the body wrote its result to. Inlined, the compiler
+/// takes it apart into words of its own, and what is cleared is those -
+/// not where the result landed.
+///
+/// # Safety
+///
+/// `landed` holds a result that has been read out of it (so it is not
+/// dropped here, nor used after).
+#[inline(never)]
+unsafe fn clear_landed(landed: &mut MaybeUninit<Result<Value, Error>>) {
+    const _: () = assert!(size_of::<Value>() == size_of::<usize>());
+    const _: () = assert!(align_of::<Result<Value, Error>>() >= align_of::<usize>());
+    // SAFETY: the caller's: `landed` still holds the result's bits, read
+    // here only for which variant it is and where.
+    if let Ok(v) = unsafe { landed.assume_init_mut() } {
+        // SAFETY: the value's own word, which is `Copy`: nothing to drop.
+        unsafe { core::ptr::write_volatile(core::ptr::from_mut(v).cast::<usize>(), 0) };
+        return;
+    }
+    let words = landed.as_mut_ptr().cast::<MaybeUninit<usize>>();
+    for i in 0..size_of::<Result<Value, Error>>() / size_of::<usize>() {
+        // SAFETY: the `i`th whole word of `landed`'s memory, aligned for it
+        // (the assertion above); it is `MaybeUninit`, and what it held was
+        // read out, so nothing in it is dropped or read after.
+        unsafe { core::ptr::write_volatile(words.add(i), MaybeUninit::zeroed()) };
+    }
 }
 
 /// `rb_ext_ractor_safe(true)`: every method the running `Init_` defines from

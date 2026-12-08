@@ -49,6 +49,10 @@ RSpec.describe "nupur" do
       expect { NupurTest.panic_in(2, { a: 1 }) }.to raise_error(NupurTest::InternalError, /Hash walk/)
     end
 
+    it "at a several-Hash walk's end is latched, not unwound into C" do
+      expect { NupurTest.panic_in(3, { a: 1 }) }.to raise_error(NupurTest::InternalError, /walk's end/)
+    end
+
     it "leaves the process usable" do
       3.times { expect { NupurTest.panic_in(0, nil) }.to raise_error(NupurTest::InternalError) }
       expect(NupurTest.echo(1)).to eq(1)
@@ -617,6 +621,41 @@ RSpec.describe "nupur" do
       expect(NupurTest.pairs({ a: 1, "b" => 2 })).to eq([[:a, 1], ["b", 2]])
     end
 
+    it "walks several Hashes in one call, each begun and ended around its pairs" do
+      steps = []
+      n = NupurTest.walk_seq([{ a: 1 }, {}, { "b" => 2, c: 3 }]) { |*st| steps << st }
+      expect(n).to eq(3)
+      expect(steps).to eq([[0, 0, nil], [1, :a, 1], [2, 0, nil], [0, 1, nil], [2, 1, nil],
+                           [0, 2, nil], [1, "b", 2], [1, :c, 3], [2, 2, nil]])
+    end
+
+    it "stops a several-Hash walk where it is told, counting the Hashes walked whole" do
+      hs = [{ a: 1 }, { b: 2, c: 3 }, { d: 4 }]
+      expect(NupurTest.walk_seq(hs) { |t, i| !(t == 0 && i == 1) }).to eq(1)
+      expect(NupurTest.walk_seq(hs) { |t, k| !(t == 1 && k == :b) }).to eq(1)
+      expect(NupurTest.walk_seq(hs) { |t, i| !(t == 2 && i == 2) }).to eq(2)
+    end
+
+    it "lets a several-Hash walk's begin change the Hash it walks next" do
+      hs = [{ a: 1 }, { b: 2 }]
+      keys = []
+      NupurTest.walk_seq(hs) do |t, k|
+        hs[1][:z] = 0 if t == 0 && k == 1
+        keys << k if t == 1
+        true
+      end
+      expect(keys).to eq(%i[a b z])
+    end
+
+    it "raises what a several-Hash walk's step raised, and Ruby's error for a key added in a walk" do
+      hs = [{ a: 1 }, { b: 2 }]
+      expect { NupurTest.walk_seq(hs) { |t, k| t == 1 && k == :b ? raise("at b") : true } }
+        .to raise_error(RuntimeError, "at b")
+      expect { NupurTest.walk_seq(hs) { |t, k| t == 1 && k == :b ? hs[1][:new] = 1 : true } }
+        .to raise_error(RuntimeError, /can't add a new key into hash during iteration/)
+      expect(NupurTest.walk_seq(hs) { |t, k| break :out if t == 1 && k == :b; true }).to eq(:out)
+    end
+
     it "stops a cancellable body that a Timeout interrupts, and raises the Timeout" do
       require "timeout"
       expect(NupurTest.spin_cancellable(10)).to eq(1)
@@ -720,7 +759,7 @@ RSpec.describe "nupur" do
       expect(stops).to eq([nil, 4])
     end
 
-    it "refuses a program that takes what the stack does not hold, running none of it" do
+    it "refuses a step that takes what the stack does not hold, the steps before it done" do
       expect { NupurTest.machine_run([[["value", 1], ["array", 2]]]) }.to raise_error(ArgumentError, /does not hold/)
       expect { NupurTest.machine_run([[["value", 1], ["hash_extend", 0, false]]]) }.to raise_error(ArgumentError, /no open Hash/)
       expect { NupurTest.machine_run([[["str", "a"], ["value", 1], ["hash_open", 1, false]]]) }
@@ -731,6 +770,22 @@ RSpec.describe "nupur" do
         .to raise_error(TypeError, /not an Array/)
       expect { NupurTest.machine_run([Array.new(16) { ["value", 1] }, [["value", 1]]]) }
         .to raise_error(ArgumentError, /past the stack/)
+    end
+
+    it "stops a recursion at the stack's margin, asking Ruby only as it goes deeper" do
+      [64, 1024, 8192].each do |frame|
+        main = NupurTest.stack_guard_depth(frame)
+        expect(main).to be > 0
+        expect(Thread.new { NupurTest.stack_guard_depth(frame) }.value).to be_between(1, main)
+        expect(Fiber.new { NupurTest.stack_guard_depth(frame) }.resume).to be_between(1, main)
+      end
+    end
+
+    it "clears the stack below a call no further than Ruby's margin" do
+      expect(NupurTest.stack_clear_deep(64 * 1024)).to be > 0
+      expect(NupurTest.stack_clear_deep(1 << 30)).to be > 0
+      expect(Thread.new { NupurTest.stack_clear_deep(1 << 30) }.value).to be > 0
+      expect(Fiber.new { NupurTest.stack_clear_deep(1 << 30) }.resume).to be > 0
     end
 
     it "tells the same object by identity, as equal? does" do

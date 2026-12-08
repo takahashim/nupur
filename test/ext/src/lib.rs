@@ -279,16 +279,25 @@ fn arg_error(_: &Ruby) -> Result<(), Error> {
     ))
 }
 
-/// A panic in the method's body (0), in a GVL-released body (1), or in a
-/// Hash walk's callback (2, over `h`).
+/// A panic in the method's body (0), in a GVL-released body (1), in a
+/// Hash walk's callback (2, over `h`), or at the end of a several-Hash
+/// walk's second Hash (3, `h` twice) - outside any `rb_hash_foreach`.
 #[allow(clippy::panic)]
 fn panic_in(ruby: &Ruby, kind: Value, h: Value) -> Result<(), Error> {
     match integer_arg(kind)?.to_i64()? {
         0 => panic!("nupur_test: panic in a method"),
         1 => nupur::gvl::without_gvl(ruby, || panic!("nupur_test: panic without the GVL")),
-        _ => {
+        2 => {
             let h = RHash::from_value(h).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
             nupur::hash::hash_foreach(h, |_, _| panic!("nupur_test: panic in a Hash walk"))
+        }
+        _ => {
+            let h = RHash::from_value(h).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
+            nupur::hash::foreach_seq(ruby, &[h, h], |step| match step {
+                nupur::hash::Step::End(1) => panic!("nupur_test: panic at a walk's end"),
+                _ => Ok(true),
+            })
+            .map(|_| ())
         }
     }
 }
@@ -471,6 +480,33 @@ fn kw_undeclared(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
 fn shape(ruby: &Ruby, args: &[Value]) -> Result<i64, Error> {
     let a = nupur::args::scan(ruby, args, Shape::positional(1, 1))?;
     Ok(if a.optional(0).is_some() { 2 } else { 1 })
+}
+
+/// The Hashes of `hashes` (at most 8) walked in one `foreach_seq`, each
+/// step yielded as `(0, i, nil)` at a Hash's begin, `(1, k, v)` for a pair
+/// and `(2, i, nil)` at its end; a falsy answer stops the walk. How many
+/// Hashes it walked whole.
+fn walk_seq(ruby: &Ruby, hashes: Value) -> Result<usize, Error> {
+    let a = RArray::from_value(hashes).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    /* On the stack, where the GC sees them. */
+    let mut run = [nupur::build::hash(ruby)?; 8];
+    let n = a.len().min(run.len());
+    for (i, slot) in run.iter_mut().enumerate().take(n) {
+        *slot =
+            RHash::from_value(a.entry(i)).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
+    }
+    let int = |i: usize| -> Result<Value, Error> {
+        let i = i64::try_from(i).map_err(|_| nupur::rb::error::type_error("an index"))?;
+        Ok(nupur::build::int(ruby, i)?.as_value())
+    };
+    nupur::hash::foreach_seq(ruby, &run[..n], |step| {
+        let vals = match step {
+            nupur::hash::Step::Begin(i) => [int(0)?, int(i)?, ruby.qnil()],
+            nupur::hash::Step::Pair(k, v) => [int(1)?, k, v],
+            nupur::hash::Step::End(i) => [int(2)?, int(i)?, ruby.qnil()],
+        };
+        Ok(nupur::rb::method::yield_values(ruby, vals)?.to_bool())
+    })
 }
 
 /// `h`'s pairs, as an Array of `[k, v]`.
@@ -972,6 +1008,57 @@ fn same_object(ruby: &Ruby, a: Value, b: Value) -> Result<Value, Error> {
     Ok(nupur::build::ary_from(ruby, &pair)?.as_value())
 }
 
+/// How deep a Rust recursion of `frame`-byte frames goes before a
+/// `stack::StackGuard` answers "low": it stops there, rather than overflow.
+fn stack_guard_depth(ruby: &Ruby, frame: Value) -> Result<Value, Error> {
+    fn down<const B: usize>(g: &mut nupur::stack::StackGuard, depth: u64) -> u64 {
+        let pad = core::hint::black_box([0u8; B]);
+        if g.low() || depth >= 10_000_000 {
+            return depth;
+        }
+        let d = down::<B>(g, depth + 1);
+        core::hint::black_box(&pad);
+        d
+    }
+    let mut g = nupur::stack::StackGuard::new(ruby);
+    let depth = match integer_arg(frame)?.to_i64()? {
+        64 => down::<64>(&mut g, 0),
+        1024 => down::<1024>(&mut g, 0),
+        _ => down::<8192>(&mut g, 0),
+    };
+    Ok(nupur::build::int(ruby, i64::try_from(depth).unwrap_or(-1))?.as_value())
+}
+
+/// `stack::clear_below` asked for `bytes` near the end of the stack: 40
+/// frames of 1KB above the depth where a `StackGuard` answers "low", so
+/// the clearing goes down to Ruby's margin and must stop there, rather than
+/// run the stack out. Answers the depth it was asked at.
+fn stack_clear_deep(ruby: &Ruby, bytes: Value) -> Result<Value, Error> {
+    fn down(g: &mut nupur::stack::StackGuard, depth: u64) -> u64 {
+        let pad = core::hint::black_box([0u8; 1024]);
+        if g.low() || depth >= 10_000_000 {
+            return depth;
+        }
+        let d = down(g, depth + 1);
+        core::hint::black_box(&pad);
+        d
+    }
+    fn to(ruby: &Ruby, at: u64, bytes: usize, depth: u64) {
+        let pad = core::hint::black_box([0u8; 1024]);
+        if depth >= at {
+            nupur::stack::clear_below(ruby, bytes);
+            return;
+        }
+        to(ruby, at, bytes, depth + 1);
+        core::hint::black_box(&pad);
+    }
+    let bytes = usize::try_from(integer_arg(bytes)?.to_u64()?).unwrap_or(usize::MAX);
+    let low = down(&mut nupur::stack::StackGuard::new(ruby), 0);
+    let at = low.saturating_sub(40);
+    to(ruby, at, bytes, 0);
+    Ok(nupur::build::int(ruby, i64::try_from(at).unwrap_or(-1))?.as_value())
+}
+
 /// `programs` (an Array of programs, each an Array of steps such as
 /// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
 /// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
@@ -1190,6 +1277,9 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("strs_made", function!(strs_made, 1))?;
     m.define_module_function("same_object", function!(same_object, 2))?;
     m.define_module_function("machine_run", function!(machine_run, 1))?;
+    m.define_module_function("walk_seq", function!(walk_seq, 1))?;
+    m.define_module_function("stack_guard_depth", function!(stack_guard_depth, 1))?;
+    m.define_module_function("stack_clear_deep", function!(stack_clear_deep, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
