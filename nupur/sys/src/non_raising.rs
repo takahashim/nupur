@@ -121,16 +121,24 @@ pub fn ruby_stack_low() -> bool {
     ruby_native_thread_p() && unsafe { rb_sys::ruby_stack_check() != 0 }
 }
 
-/// `rb_ary_entry`: element `off`, `nil` past the end.
+/// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
+/// Inline, where `rb_ary_entry` would be a call into Ruby for each
+/// element; the
+/// pointer is read and used at once, with nothing between that could move
+/// the elements or change the length.
 ///
 /// # Safety
 ///
 /// `ary` is an Array.
 #[inline(always)]
-pub unsafe fn rb_ary_entry(ary: Value, off: core::ffi::c_long) -> Value {
-    // SAFETY: the contract; the read is bounds-checked by Ruby, and answers
-    // an element (live while the Array is) or `nil`.
-    unsafe { Value::from_raw(rb_sys::rb_ary_entry(ary.as_raw(), off)) }
+pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
+    // SAFETY: the contract: a live Array.
+    if i >= unsafe { rarray_len(ary) } {
+        return None;
+    }
+    // SAFETY: `i` is below the length just read, so the element at it is
+    // inside the Array's buffer, and live while the Array is.
+    Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(ary.as_raw()).add(i)) })
 }
 
 /// `rb_obj_hide`: take `obj`'s class away.
