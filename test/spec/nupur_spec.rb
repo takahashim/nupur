@@ -733,6 +733,15 @@ RSpec.describe "nupur" do
         .to raise_error(ArgumentError, /past the stack/)
     end
 
+    it "stops a recursion at the stack's margin, asking Ruby only as it goes deeper" do
+      [64, 1024, 8192].each do |frame|
+        main = NupurTest.stack_guard_depth(frame)
+        expect(main).to be > 0
+        expect(Thread.new { NupurTest.stack_guard_depth(frame) }.value).to be_between(1, main)
+        expect(Fiber.new { NupurTest.stack_guard_depth(frame) }.resume).to be_between(1, main)
+      end
+    end
+
     it "tells the same object by identity, as equal? does" do
       s = +"x"
       expect(NupurTest.same_object(s, s)).to eq([true, true])

@@ -20,6 +20,9 @@ Added:
   checked against it as it runs. A Hash still being filled stays hidden
   from Ruby until closed; a unique Hash whose key repeats stops the run
   there (`Stopped::Duplicate`).
+- `stack::StackGuard`: `stack_probe`'s check for a recursion that asks it
+  at every level, asking Ruby only as the stack goes deeper than it has
+  been - a document's many containers at one depth ask nothing.
 
 Changed:
 

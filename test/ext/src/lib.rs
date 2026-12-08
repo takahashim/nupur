@@ -972,6 +972,27 @@ fn same_object(ruby: &Ruby, a: Value, b: Value) -> Result<Value, Error> {
     Ok(nupur::build::ary_from(ruby, &pair)?.as_value())
 }
 
+/// How deep a Rust recursion of `frame`-byte frames goes before a
+/// `stack::StackGuard` answers "low": it stops there, rather than overflow.
+fn stack_guard_depth(ruby: &Ruby, frame: Value) -> Result<Value, Error> {
+    fn down<const B: usize>(g: &mut nupur::stack::StackGuard, depth: u64) -> u64 {
+        let pad = core::hint::black_box([0u8; B]);
+        if g.low() || depth >= 10_000_000 {
+            return depth;
+        }
+        let d = down::<B>(g, depth + 1);
+        core::hint::black_box(&pad);
+        d
+    }
+    let mut g = nupur::stack::StackGuard::new(ruby);
+    let depth = match integer_arg(frame)?.to_i64()? {
+        64 => down::<64>(&mut g, 0),
+        1024 => down::<1024>(&mut g, 0),
+        _ => down::<8192>(&mut g, 0),
+    };
+    Ok(nupur::build::int(ruby, i64::try_from(depth).unwrap_or(-1))?.as_value())
+}
+
 /// `programs` (an Array of programs, each an Array of steps such as
 /// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
 /// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
@@ -1190,6 +1211,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("strs_made", function!(strs_made, 1))?;
     m.define_module_function("same_object", function!(same_object, 2))?;
     m.define_module_function("machine_run", function!(machine_run, 1))?;
+    m.define_module_function("stack_guard_depth", function!(stack_guard_depth, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;

@@ -30,3 +30,66 @@ fn stack_low() -> bool {
      * left" there. */
     nupur_sys::non_raising::ruby_stack_low()
 }
+
+/// Ruby's margin: `ruby_stack_check` answers "low" this far from the end of
+/// the stack (`STACKFRAME_FOR_CALL_CFUNC`, 2048 words).
+const MARGIN: usize = 2048 * core::mem::size_of::<usize>();
+
+/// How much deeper than the deepest point Ruby answered "room" a
+/// [`StackGuard`] goes before it asks again: well inside the margin.
+const STEP: usize = MARGIN / 4;
+
+/// [`stack_probe`]'s check for a recursion that asks it at every level,
+/// asking Ruby only as the recursion goes deeper than it has been: past
+/// the deepest point where Ruby answered "room" by a quarter of the margin
+/// Ruby keeps. A frame no deeper than one Ruby approved has the room that
+/// one had, so siblings - the many containers at one depth of a document -
+/// ask nothing; asking reads thread-local state, the cost of the check.
+///
+/// The depth is measured from where the guard was made, on that thread's
+/// stack: a guard is not `Send`, and is made where the recursion starts.
+pub struct StackGuard {
+    base: usize,
+    ok: Option<usize>,
+    _thread: core::marker::PhantomData<*const ()>,
+}
+
+impl StackGuard {
+    /// A guard for a recursion that starts in this frame.
+    #[inline]
+    pub fn new(_: &Ruby) -> StackGuard {
+        StackGuard {
+            base: stack_here(),
+            ok: None,
+            _thread: core::marker::PhantomData,
+        }
+    }
+
+    /// Whether the stack is close to exhausted here, as [`stack_probe`]'s
+    /// check answers - asked of Ruby only past the deepest point it
+    /// answered "room" by a step.
+    #[inline(always)]
+    pub fn low(&mut self) -> bool {
+        let used = stack_here().abs_diff(self.base);
+        if self.ok.is_some_and(|ok| used <= ok.saturating_add(STEP)) {
+            return false;
+        }
+        self.ask(used)
+    }
+
+    #[inline(never)]
+    fn ask(&mut self, used: usize) -> bool {
+        if stack_low() {
+            return true;
+        }
+        self.ok = Some(used);
+        false
+    }
+}
+
+/// Where the stack is now: the address of a local of this frame.
+#[inline(always)]
+fn stack_here() -> usize {
+    let mark = 0u8;
+    core::ptr::addr_of!(mark).addr()
+}
