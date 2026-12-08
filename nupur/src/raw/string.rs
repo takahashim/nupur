@@ -15,6 +15,44 @@ pub(crate) fn utf8_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
     typed(v, RString::from_value, "a C call made no String")
 }
 
+/// [`utf8_str_new`] of each of `texts` into `out`, in one protected call:
+/// the String of `texts[i]` in `out[i]`. Every length is checked before the
+/// call, so the call makes Strings and nothing else; a `NoMemoryError`
+/// midway leaves the Strings made so far in `out`, for the GC. `out` is
+/// the caller's, where the GC sees what it holds (a value on the heap is
+/// `ruby_value_on_heap`'s), and as long as `texts`; another length is an
+/// internal error.
+#[inline]
+pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Result<(), Error> {
+    if texts.len() != out.len() {
+        return Err(crate::rb::error::internal_error(
+            "as many Strings as texts are made",
+        ));
+    }
+    for t in texts {
+        /* A length past a `long` would be cut to one by `capacity`. */
+        if usize::try_from(nupur_sys::int::capacity(t.len())).ok() != Some(t.len()) {
+            return Err(crate::rb::error::arg_error("string too large"));
+        }
+    }
+    let (ts, n) = (texts.as_ptr(), texts.len());
+    let dst = out.as_mut_ptr().cast::<nupur_sys::value::Value>();
+    call_allocating(|inside| {
+        for i in 0..n {
+            // SAFETY: `i < n`, the length of both `texts` and `out`, which
+            // the caller lends for the call.
+            let t = unsafe { *ts.add(i) };
+            /* Checked above: each length fits a `long`, so it is exact. */
+            let len = nupur_sys::int::capacity(t.len());
+            // SAFETY: `t` is a live slice of `len` bytes; the slot is `out`'s.
+            unsafe {
+                let v = nupur_sys::raising::rb_utf8_str_new(inside, t.as_ptr().cast(), len);
+                dst.add(i).write(v);
+            }
+        }
+    })
+}
+
 /// `rb_str_new` of `bytes`: an ASCII-8BIT String, which carries any bytes.
 /// Raises `NoMemoryError`.
 #[inline]

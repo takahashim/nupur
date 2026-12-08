@@ -687,6 +687,14 @@ RSpec.describe "nupur" do
       expect { NupurTest.hash_filled([:odd], 1) }.to raise_error(ArgumentError)
     end
 
+    it "makes several UTF-8 Strings in one call" do
+      made = NupurTest.strs_made(["a", "café", ""])
+      expect(made).to eq(["a", "café", ""])
+      expect(made.map(&:encoding)).to all(eq(Encoding::UTF_8))
+      expect(made.map(&:frozen?)).to all(be(false))
+      expect(NupurTest.strs_made([])).to eq([])
+    end
+
     it "makes a Hash filled by one batch whole, in one call" do
       h = NupurTest.hash_whole(["a", 1, :b, 2, "a", 3])
       expect(h).to eq({ "a" => 3, b: 2 })

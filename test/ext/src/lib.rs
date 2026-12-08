@@ -926,6 +926,42 @@ fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> 
     Ok(fill.finish()?.as_value())
 }
 
+/// `texts` (an Array of at most 8 Strings) made again, as UTF-8 Strings,
+/// by `string::utf8_strs_trusting`: one protected call for all of them.
+fn strs_made(ruby: &Ruby, texts: Value) -> Result<Value, Error> {
+    let texts =
+        RArray::from_value(texts).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    let n = texts.len().min(8);
+    /* Each String's bytes, copied out first: a borrow of a String's bytes
+     * cannot be held across the call that makes the others. */
+    let mut bufs = [[0u8; 16]; 8];
+    let mut lens = [0usize; 8];
+    for i in 0..n {
+        let s = nupur::rb::RString::from_value(texts.entry(i))
+            .ok_or_else(|| nupur::rb::error::type_error("a String"))?;
+        let bytes = nupur::string::read_bytes(s)?;
+        let k = bytes.len().min(16);
+        if let (Some(buf), Some(len)) = (bufs.get_mut(i), lens.get_mut(i)) {
+            buf.get_mut(..k)
+                .unwrap_or_default()
+                .copy_from_slice(bytes.get(..k).unwrap_or_default());
+            *len = k;
+        }
+    }
+    let mut views: [&[u8]; 8] = [&[]; 8];
+    for ((v, buf), &len) in views.iter_mut().zip(&bufs).zip(&lens) {
+        *v = buf.get(..len).unwrap_or_default();
+    }
+    /* On the stack, where the GC sees them. */
+    let mut made = [ruby.qnil(); 8];
+    nupur::string::utf8_strs_trusting(
+        ruby,
+        views.get(..n).unwrap_or_default(),
+        made.get_mut(..n).unwrap_or_default(),
+    )?;
+    Ok(nupur::build::ary_from(ruby, made.get(..n).unwrap_or_default())?.as_value())
+}
+
 /// A Hash of `pairs` (a flat Array of at most 16 pairs) made whole by
 /// `HashFill::finish_with`, with no batch before it.
 fn hash_whole(ruby: &Ruby, pairs: Value) -> Result<Value, Error> {
@@ -1047,6 +1083,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("push_onto", function!(push_onto, 2))?;
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
     m.define_module_function("hash_whole", function!(hash_whole, 1))?;
+    m.define_module_function("strs_made", function!(strs_made, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;

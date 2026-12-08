@@ -7,6 +7,12 @@ Breaking - what an extension must change:
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 
+Added:
+
+- `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one
+  protected call, into the caller's array on the stack - for a parser that
+  makes its strings a container at a time.
+
 Changed:
 
 - `build::HashFill` makes its Hash with the first batch, in the same
