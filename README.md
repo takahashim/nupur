@@ -34,7 +34,7 @@ bundle exec rake nupur:spec   # the test extension and its specs
 bundle exec rake lint         # clippy, rustfmt, rustdoc
 bundle exec rake dylint       # nupur_lints over the layer, and their self-test
 bundle exec rake verus        # the proofs of the C-integer conversions (needs Verus, VERUS=path)
-cargo test --workspace
+cargo test --workspace --all-features
 ```
 
 `rake dylint` needs cargo-dylint, dylint-link and the nightly pinned in

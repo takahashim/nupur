@@ -125,6 +125,7 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 | `typed` | TypedData。Rust ペイロードの Ruby オブジェクトとしてのラップ、スロットと GC コールバック、GC に報告するメモリ量 |
 | `gvl` | GVL を解放した状態での本体処理の実行（`without_gvl`）、または Ruby からスレッドを戻すよう求められたときに停止する処理（`without_gvl_cancellable`。本体処理が `Cancel` に問い合わせる）。中断を求められても何も起きなかった場合、再度本体処理を行う。 |
 | `build` | Array、Hash、数値、Symbol、UTF-8 String の生成 |
+| `machine` | それらを、手順の列（プログラム）から 1 回の保護呼び出しでまとめて生成（`Machine`、`Program`、`Op`）。データ形式のパーサー向け。不安定で、`machine` フィーチャを有効にしたときだけ使えます |
 | `string`, `encoding`, `utf8_copy` | String のコピー読み込み（UTF-8 検証済みの `read_utf8` またはバイト列の `read_bytes`）。UTF-8 String の生成（有効とされたテキストの `utf8_str`（`&str` を受け取る）または呼び出し側が UTF-8 とみなすバイト列の `utf8_str_trusting`）、および ASCII-8BIT 文字列（`binary_str`）。エンコーディング |
 | `args`, `hash` | メソッド引数の読み取り、および宣言済みキーワード引数の読み取り（`Kwargs::only`、それ以外は拒否）。Hash の走査 |
 | `describe`, `msg` | 呼び出しやメモリ確保を伴わずに Ruby の値を例外メッセージへ書き込む機能 |
@@ -146,13 +147,16 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 
 ## 機能（Features）と依存関係
 
-Nupur が依存するのは `nupur_sys` のみです。また `nupur_sys` が依存するのも `rb-sys` のみです。唯一のフィーチャである `alloc-inject` は OOM 注入フックを組み込みます。拡張機能自身の `alloc-inject` を有効にすると、このフィーチャが有効になり、`nupur_sys` の同フィーチャも有効になります。拡張機能は `rb_*` シンボルをすでに提供する Ruby プロセスにロードされるため、`rb-sys` は `link-ruby` 無効で使われます。
+Nupur が依存するのは `nupur_sys` のみです。また `nupur_sys` が依存するのも `rb-sys` のみです。拡張機能は `rb_*` シンボルをすでに提供する Ruby プロセスにロードされるため、`rb-sys` は `link-ruby` 無効で使われます。フィーチャは 2 つあり、どちらも拡張機能が指定しない限り無効です。
+
+- `alloc-inject` は OOM 注入フックを組み込みます。拡張機能自身の `alloc-inject` を有効にすると、このフィーチャが有効になり、`nupur_sys` の同フィーチャも有効になります。
+- `machine` は `machine` モジュールを組み込みます。このモジュールは不安定です。今のところ使っている拡張機能は 1 つ（JSON パーサー）だけで、その手順がどのパーサーにも通用するとはまだ言えません。そのため、パッチリリースを含むどのリリースでも変更または削除されることがあります。レイヤの検査は、このフィーチャを有効にして実行します。
 
 
 ## テスト
 
 ```bash
-cargo test -p nupur -p nupur_sys
+cargo test -p nupur -p nupur_sys --all-features
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake unsafe:boundaries

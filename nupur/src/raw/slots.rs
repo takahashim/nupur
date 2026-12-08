@@ -1,18 +1,21 @@
-//! A fixed buffer of `Copy` values filled from the front, whose slots never
-//! written stay uninitialized: one of thousands on the stack costs nothing
-//! to make, where an initialized one is cleared on every call that makes
-//! it. A [`Machine`](crate::build::Machine)'s stack and a
-//! [`Program`](crate::build::Program)'s steps.
+//! Fixed buffers of `Copy` values whose slots never written stay
+//! uninitialized: one of thousands on the stack costs nothing to make,
+//! where an initialized one is cleared on every call that makes it.
+//! [`Slots`], filled from the front - a `Machine`'s stack and a `Program`'s
+//! steps (the `machine` feature) - and [`Sparse`], written in any order: a
+//! [`Table`](crate::stack::Table).
 
 use core::mem::MaybeUninit;
 
 /// `N` slots, every one below `init` written.
+#[cfg(feature = "machine")]
 pub(crate) struct Slots<T: Copy, const N: usize> {
     buf: [MaybeUninit<T>; N],
     /// The slots written: every one below it, never past `N`.
     init: usize,
 }
 
+#[cfg(feature = "machine")]
 impl<T: Copy, const N: usize> Slots<T, N> {
     #[inline(always)]
     pub(crate) const fn new() -> Self {
@@ -135,6 +138,7 @@ impl<T: Copy, const N: usize> Sparse<T, N> {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "machine")]
     #[test]
     fn slots_read_only_what_was_written() {
         let mut s: Slots<u32, 4> = Slots::new();

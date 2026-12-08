@@ -21,8 +21,9 @@ task :lint do
 end
 
 DYLINT_LIBS = %w[cargo dylint --path lints --pattern nupur_lints --no-deps --].freeze
-# `alloc-inject` on, so the raise hook's armed path is linted too.
-DYLINT_NUPUR = [*DYLINT_LIBS, "-p", "nupur", "--features", "alloc-inject"].freeze
+# `alloc-inject` on, so the raise hook's armed path is linted too, and
+# `machine`, so the program machine is.
+DYLINT_NUPUR = [*DYLINT_LIBS, "-p", "nupur", "--features", "alloc-inject,machine"].freeze
 DYLINT_NUPUR_SYS = [*DYLINT_LIBS, "-p", "nupur_sys", "--features", "alloc-inject"].freeze
 # The test extension: the lints' extension-side rules, its own workspace.
 DYLINT_EXT = %w[cargo dylint --path ../../lints --pattern nupur_lints --no-deps --].freeze

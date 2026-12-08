@@ -93,6 +93,7 @@ mod data;
 mod define;
 mod exception;
 mod iterate;
+#[cfg(feature = "machine")]
 mod machine;
 mod slots;
 mod string;
@@ -103,8 +104,11 @@ pub(crate) use data::*;
 pub(crate) use define::*;
 pub(crate) use exception::*;
 pub(crate) use iterate::*;
+#[cfg(feature = "machine")]
 pub(crate) use machine::*;
-pub(crate) use slots::{Slots, Sparse};
+#[cfg(feature = "machine")]
+pub(crate) use slots::Slots;
+pub(crate) use slots::Sparse;
 pub(crate) use string::*;
 pub(crate) use symbol::*;
 pub(crate) use values::*;

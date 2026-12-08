@@ -1061,12 +1061,12 @@ fn stack_clear_deep(ruby: &Ruby, bytes: Value) -> Result<Value, Error> {
 
 /// `programs` (an Array of programs, each an Array of steps such as
 /// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
-/// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
+/// `machine::Machine`: `[values, stops]`, the values left on its stack, bottom
 /// first, and each run's stop (`nil`, or the step a duplicate stopped at).
 fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
     let programs =
         RArray::from_value(programs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
-    let mut m: nupur::build::Machine<'_, 16> = nupur::build::Machine::new(ruby);
+    let mut m: nupur::machine::Machine<'_, 16> = nupur::machine::Machine::new(ruby);
     let stops = nupur::build::ary(ruby, 0)?;
     for p in 0..programs.len() {
         let prog = RArray::from_value(programs.entry(p))
@@ -1088,7 +1088,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             texts.push(text);
         }
         /* A program of at most 16 steps, its buffer not cleared. */
-        let mut ops: nupur::build::Program<'_, 16, 16> = nupur::build::Program::new();
+        let mut ops: nupur::machine::Program<'_, 16, 16> = nupur::machine::Program::new();
         for (i, (name, text)) in names.iter().zip(&texts).enumerate() {
             let step = RArray::from_value(prog.entry(i))
                 .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
@@ -1098,7 +1098,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                     .map_err(|_| nupur::rb::error::arg_error("a count past u32"))
             };
             let unique = step.entry(2).to_bool();
-            use nupur::build::Op;
+            use nupur::machine::Op;
             let op = match name.as_slice() {
                 b"value" => Op::Value(arg),
                 /* A value that is no step: kept by the program, in order. */
@@ -1142,7 +1142,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
         let stopped = m.run(&ops)?;
         let stop = match stopped {
             None => ruby.qnil(),
-            Some(nupur::build::Stopped::Duplicate { op }) => {
+            Some(nupur::machine::Stopped::Duplicate { op }) => {
                 nupur::build::int(ruby, i64::try_from(op).unwrap_or(-1))?.as_value()
             }
         };

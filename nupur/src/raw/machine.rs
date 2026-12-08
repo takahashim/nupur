@@ -1,8 +1,8 @@
-//! A [`Machine`](crate::build::Machine)'s program run: every step in one
+//! A [`Machine`](crate::machine::Machine)'s program run: every step in one
 //! protected call, each checked against the stack as it runs.
 
 use super::*;
-use crate::build::{Op, OPEN_MAX};
+use crate::machine::{Op, OPEN_MAX};
 
 /// Why a run stopped before its last step.
 #[derive(Clone, Copy)]
