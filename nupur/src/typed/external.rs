@@ -10,6 +10,10 @@
 ///
 /// Memory Ruby does not allocate is otherwise invisible to it and never
 /// triggers a collection. A cell, so a payload read through `&T` reports.
+///
+/// The payload that holds one answers its [`reported`](Self::reported) from
+/// [`Payload::reported_external`](super::Payload::reported_external), whose
+/// default (0) would leave every report standing after the object is gone.
 #[derive(Default)]
 pub struct External(core::sync::atomic::AtomicUsize);
 
