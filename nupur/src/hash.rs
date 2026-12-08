@@ -26,6 +26,11 @@ pub fn hash_foreach(
             false
         }
     })?;
+    /* Asked first, so a walk that did not fail moves no `Error`: one is a
+     * few hundred bytes, and the move a `memcpy` a Hash. */
+    if failed.is_none() {
+        return Ok(());
+    }
     failed.map_or(Ok(()), Err)
 }
 
