@@ -112,26 +112,6 @@ pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_cat(inside, a, p, n) }).map(|_| ())
 }
 
-/// `rb_hash_bulk_insert`: `pairs` (key, value, key, value, ...) into `h`,
-/// in one call, a later key's value replacing an earlier one's. Every key
-/// must be one Ruby hashes in C, as [`hash_aset`] requires - anything else,
-/// or an odd count, is refused before the call. Raises `NoMemoryError`, and
-/// `FrozenError` for a frozen Hash.
-#[inline]
-pub(crate) fn hash_bulk_insert(h: RHash, pairs: &[Value]) -> Result<(), Error> {
-    if !pairs.len().is_multiple_of(2) {
-        return Err(crate::rb::error::arg_error(
-            "an odd number of keys and values",
-        ));
-    }
-    for k in pairs.iter().step_by(2) {
-        plain_key_or_refuse(*k)?;
-    }
-    let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
-    let (h, p) = (h.as_sys(), pairs.as_ptr().cast::<nupur_sys::value::Value>());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h) })
-}
-
 /// `rb_hash_aset` for a Symbol or String key, whose hash Ruby computes
 /// itself ([`crate::rb::value::plain_key`]): any other key - an instance of a
 /// String subclass included - would have its `#hash` and `#eql?` called, so

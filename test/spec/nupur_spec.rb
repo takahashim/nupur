@@ -415,17 +415,6 @@ RSpec.describe "nupur" do
       expect(NupurTest.ary_bulk(1, "b", :c, nil, 2.5)).to eq([1, "b", :c, nil, 2.5])
       expect(NupurTest.ary_bulk).to eq([])
     end
-
-    it "inserts several pairs in one call, a later key winning" do
-      expect(NupurTest.hash_bulk("a", 1, :b, 2, "a", 3)).to eq({ "a" => 3, b: 2 })
-      expect(NupurTest.hash_bulk).to eq({})
-    end
-
-    it "refuses a key Ruby would hash with a method call, and an odd count" do
-      expect { NupurTest.hash_bulk([1], 2) }.to raise_error(TypeError)
-      expect { NupurTest.hash_bulk(Class.new(String).new("k"), 2) }.to raise_error(TypeError)
-      expect { NupurTest.hash_bulk("a", 1, "b") }.to raise_error(ArgumentError, /odd/)
-    end
   end
 
   describe "a method called" do
