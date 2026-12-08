@@ -229,33 +229,46 @@ pub(crate) fn range_values(r: Range) -> Result<(Value, Value, bool), Error> {
     Ok((Value::from_sys(beg), Value::from_sys(end), excl != 0))
 }
 
-/// `rb_big2ll`: raises `RangeError` past an `i64`. For a Bignum only - the C
-/// reads a Bignum's header unchecked - so it has one caller,
-/// `Integer::to_i64`, which answers a Fixnum itself.
+/// `n` for one of the `big2*` calls, which read a Bignum's header
+/// unchecked, so a Fixnum (an immediate, no header at all) would be read as
+/// memory: the internal error instead. Their callers answer a Fixnum
+/// themselves, so this is the check the C does not make, not a branch any
+/// value takes.
+fn bignum_or_refuse(n: Integer) -> Result<nupur_sys::value::Value, Error> {
+    if n.is_fixnum() {
+        return Err(crate::rb::error::internal_error(
+            "a Fixnum handed to a call that reads a Bignum",
+        ));
+    }
+    Ok(n.as_sys())
+}
+
+/// `rb_big2ll`: raises `RangeError` past an `i64`. For a Bignum only (a
+/// Fixnum is refused, [`bignum_or_refuse`]); `Integer::to_i64` answers a
+/// Fixnum itself.
 pub(crate) fn big2ll(n: Integer) -> Result<i64, Error> {
-    let n = n.as_sys();
+    let n = bignum_or_refuse(n)?;
     Ok(i64::from(call(|inside| unsafe {
         nupur_sys::raising::rb_big2ll(inside, n)
     })?))
 }
 
 /// `rb_big2ull`: raises `RangeError` past a `u64`. For a non-negative Bignum
-/// only (a negative one would wrap), so it has one caller,
-/// `Integer::to_u64`, which refuses a negative value and answers a Fixnum
-/// itself.
+/// only: a Fixnum is refused ([`bignum_or_refuse`]), and a negative one
+/// would wrap, which `Integer::to_u64`, its one caller, refuses first; it
+/// answers a Fixnum itself.
 pub(crate) fn big2ull(n: Integer) -> Result<u64, Error> {
-    let n = n.as_sys();
+    let n = bignum_or_refuse(n)?;
     Ok(u64::from(call(|inside| unsafe {
         nupur_sys::raising::rb_big2ull(inside, n)
     })?))
 }
 
 /// `rb_big2str(n, 10)`: a Bignum's decimal digits, as a new US-ASCII String.
-/// Raises `NoMemoryError`. For a Bignum only (the C reads a Bignum's digits
-/// unchecked), so it has one caller, `Integer::to_decimal`,
-/// which writes a Fixnum itself.
+/// Raises `NoMemoryError`. For a Bignum only (a Fixnum is refused,
+/// [`bignum_or_refuse`]); `Integer::to_decimal` writes a Fixnum itself.
 pub(crate) fn big2str(n: Integer) -> Result<RString, Error> {
-    let n = n.as_sys();
+    let n = bignum_or_refuse(n)?;
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_big2str(inside, n, 10) })?;
     typed(v, RString::from_value, "a C call made no String")
 }
