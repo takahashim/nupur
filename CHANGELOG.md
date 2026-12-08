@@ -14,6 +14,12 @@ Added:
 - `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one
   protected call, into the caller's array on the stack - for a parser that
   makes its strings a container at a time.
+- `build::Machine`: a program of `build::Op`s - Strings, Symbols, numbers,
+  Arrays and Hashes made of the values beneath them - run in one protected
+  call over a stack the machine keeps on the caller's stack, each step
+  checked against it as it runs. A Hash still being filled stays hidden
+  from Ruby until closed; a unique Hash whose key repeats stops the run
+  there (`Stopped::Duplicate`).
 
 Changed:
 

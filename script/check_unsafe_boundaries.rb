@@ -56,6 +56,7 @@ UNSAFE_ISLANDS = {
   "nupur/raw/define.rs" => 22,
   "nupur/raw/exception.rs" => 7,
   "nupur/raw/iterate.rs" => 5,
+  "nupur/raw/machine.rs" => 6,
   "nupur/raw/protect.rs" => 9,
   "nupur/raw/string.rs" => 17,
   "nupur/raw/symbol.rs" => 2,

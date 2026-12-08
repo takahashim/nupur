@@ -1,0 +1,237 @@
+//! A [`Machine`](crate::build::Machine)'s program run: every step in one
+//! protected call, each checked against the stack as it runs.
+
+use super::*;
+use crate::build::{Op, OPEN_MAX};
+
+/// Why a run stopped before its last step.
+#[derive(Clone, Copy)]
+pub(crate) enum Halt {
+    /// A unique Hash came out with fewer keys than pairs: a key repeated.
+    Duplicate,
+    /// A Hash's key was not one Ruby hashes in C ([`plain_key_or_refuse`]).
+    NotPlainKey,
+    /// `ArrayExtend` found no Array beneath its values.
+    NotArray,
+    /// A step the stack does not allow: `"a machine step that {_}"`.
+    Refused(&'static str),
+}
+
+/// The machine's stack: its height and the slots of its open Hashes,
+/// innermost last. A run takes it and answers it as the steps left it.
+#[derive(Clone, Copy)]
+pub(crate) struct Shape {
+    pub(crate) top: usize,
+    pub(crate) opens: [usize; OPEN_MAX],
+    pub(crate) nopen: usize,
+}
+
+/// Where a run left the stack, and the step it stopped at, if it stopped.
+#[derive(Clone, Copy)]
+pub(crate) struct Ran {
+    pub(crate) shape: Shape,
+    pub(crate) halted: Option<(usize, Halt)>,
+}
+
+/// Run `ops` over `stack`, shaped as `shape` says, in one protected call:
+/// each step pushes a value it makes or makes one of values it pops, as
+/// [`Op`] says. Each is checked before it is taken - its values are on the
+/// stack above the innermost open Hash, it pushes no value past the stack,
+/// an open Hash is only extended or closed, a text's length fits a `long` -
+/// and one that fails stops the run there, the steps before it done.
+///
+/// No Ruby code runs: every step is a C call that allocates and calls no
+/// method (a key that would have its `#hash` called stops the run first).
+/// `stack` is the caller's, on its stack, where the GC sees every value it
+/// holds, those made by the run included.
+pub(crate) fn run_ops(
+    _: &Ruby,
+    hash_class: Value,
+    ops: &[Op<'_>],
+    stack: &mut [Value],
+    shape: Shape,
+) -> Result<Ran, Error> {
+    use nupur_sys::int::capacity;
+    use nupur_sys::raising as c;
+    use nupur_sys::value::Value as Sys;
+    let (code, n_ops) = (ops.as_ptr(), ops.len());
+    let (base, cap) = (stack.as_mut_ptr(), stack.len());
+    let hash_class = hash_class.as_sys();
+    call_allocating(|inside| {
+        // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
+        let utf8 = unsafe { nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()) };
+        let Shape {
+            mut top,
+            mut opens,
+            mut nopen,
+        } = shape;
+        const NOT_HELD: Halt = Halt::Refused("takes values the stack does not hold");
+        /* The stack's value at `i`: bounds checked, never past. */
+        let at = |top: usize, i: usize| -> Result<Sys, Halt> {
+            if i >= cap || i >= top {
+                return Err(NOT_HELD);
+            }
+            // SAFETY: `i < cap`, inside `stack`, lent for the call.
+            Ok(unsafe { (*base.add(i)).as_sys() })
+        };
+        /* The values a step may take start above the innermost open Hash. */
+        let floor = |opens: &[usize; OPEN_MAX], nopen: usize| {
+            nopen
+                .checked_sub(1)
+                .and_then(|i| opens.get(i))
+                .map_or(0, |&o| o + 1)
+        };
+        /* The first of the `n` values on top, above `floor`. */
+        let take = |top: usize, n: u32, floor: usize| -> Result<(usize, usize), Halt> {
+            let n = usize::try_from(n).map_err(|_| NOT_HELD)?;
+            match top.checked_sub(n) {
+                Some(from) if from >= floor => Ok((from, n)),
+                _ => Err(NOT_HELD),
+            }
+        };
+        let pairs_at = |top: usize, pairs: u32, floor: usize| -> Result<(usize, usize), Halt> {
+            let (from, n) = take(top, pairs.checked_mul(2).ok_or(NOT_HELD)?, floor)?;
+            for k in (from..top).step_by(2) {
+                if !crate::rb::value::plain_key(Value::from_sys(at(top, k)?)) {
+                    return Err(Halt::NotPlainKey);
+                }
+            }
+            Ok((from, n))
+        };
+        /* The text, refused unless its length is a `long`. */
+        let fits = |t: &[u8]| -> Result<(), Halt> {
+            match usize::try_from(capacity(t.len())) {
+                Ok(back) if back == t.len() => Ok(()),
+                _ => Err(Halt::Refused("makes a string too large")),
+            }
+        };
+        /* The values from `from` on, as the C array the calls take. */
+        // SAFETY (each use): `from <= top <= cap`, inside `stack`.
+        let ptr = |from: usize| unsafe { base.add(from).cast::<Sys>().cast_const() };
+        for i in 0..n_ops {
+            // SAFETY: `i < n_ops`, the length of `ops`, lent for the call.
+            let op = unsafe { *code.add(i) };
+            let fl = floor(&opens, nopen);
+            /* What the step makes to push, or `None`, having changed the
+             * stack in place. */
+            // SAFETY: each call is one of the C API's, inside the protection,
+            // on values the stack holds, texts whose lengths fit a `long`,
+            // and pointers to `n` values below `top`.
+            let stepped: Result<Option<Sys>, Halt> = (|| unsafe {
+                Ok(match op {
+                    Op::Value(v) => Some(v.as_sys()),
+                    Op::Str(t) => {
+                        fits(t)?;
+                        Some(c::rb_utf8_str_new(
+                            inside,
+                            t.as_ptr().cast(),
+                            capacity(t.len()),
+                        ))
+                    }
+                    Op::Interned(t) => {
+                        fits(t)?;
+                        let (p, l) = (t.as_ptr().cast(), capacity(t.len()));
+                        Some(c::rb_enc_interned_str(inside, p, l, utf8))
+                    }
+                    Op::Symbol(t) => {
+                        fits(t)?;
+                        let id = c::rb_intern3(inside, t.as_ptr().cast(), capacity(t.len()), utf8);
+                        Some(c::rb_id2sym(inside, id))
+                    }
+                    Op::Int(n) => Some(c::rb_ll2inum(inside, n)),
+                    Op::Float(f) => Some(c::rb_float_new(inside, f)),
+                    Op::Array(n) => {
+                        let (from, n) = take(top, n, fl)?;
+                        let a = c::rb_ary_new_from_values(inside, capacity(n), ptr(from));
+                        top = from;
+                        Some(a)
+                    }
+                    Op::ArrayExtend(n) => {
+                        let (from, n) = take(top, n, fl + 1)?;
+                        let a = at(top, from - 1)?;
+                        if crate::rb::RArray::from_value(Value::from_sys(a)).is_none() {
+                            return Err(Halt::NotArray);
+                        }
+                        c::rb_ary_cat(inside, a, ptr(from), capacity(n));
+                        top = from;
+                        None
+                    }
+                    Op::Hash { pairs, unique } | Op::HashOpen { pairs, unique } => {
+                        let open = matches!(op, Op::HashOpen { .. });
+                        if open && nopen >= OPEN_MAX {
+                            return Err(Halt::Refused("opens more Hashes than a machine keeps"));
+                        }
+                        let (from, n) = pairs_at(top, pairs, fl)?;
+                        let h = c::rb_hash_new_capa(inside, capacity(n / 2));
+                        c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
+                        // SAFETY: `from < cap`: the slot of a value it held.
+                        base.add(from).write(Value::from_sys(h));
+                        top = from + 1;
+                        if open {
+                            nupur_sys::non_raising::rb_obj_hide(h);
+                            if let Some(slot) = opens.get_mut(nopen) {
+                                *slot = from;
+                                nopen += 1;
+                            }
+                        }
+                        if unique && nupur_sys::non_raising::rhash_size(h) != n / 2 {
+                            return Err(Halt::Duplicate);
+                        }
+                        None
+                    }
+                    Op::HashExtend { pairs, unique } => {
+                        if nopen == 0 || top < fl {
+                            return Err(Halt::Refused("extends no open Hash"));
+                        }
+                        let (from, n) = pairs_at(top, pairs, fl)?;
+                        if from != fl {
+                            return Err(Halt::Refused("extends no open Hash"));
+                        }
+                        let h = at(top, fl - 1)?;
+                        let before = nupur_sys::non_raising::rhash_size(h);
+                        c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
+                        top = from;
+                        if unique && nupur_sys::non_raising::rhash_size(h) != before + n / 2 {
+                            return Err(Halt::Duplicate);
+                        }
+                        None
+                    }
+                    Op::HashClose => {
+                        if nopen == 0 || top != fl {
+                            return Err(Halt::Refused("closes no open Hash"));
+                        }
+                        c::rb_obj_reveal(inside, at(top, fl - 1)?, hash_class);
+                        nopen -= 1;
+                        None
+                    }
+                    Op::Freeze => {
+                        if top <= fl {
+                            return Err(Halt::Refused("freezes no value"));
+                        }
+                        c::rb_obj_freeze(inside, at(top, top - 1)?);
+                        None
+                    }
+                })
+            })();
+            let halt = match stepped {
+                Ok(None) => continue,
+                Ok(Some(v)) if top < cap => {
+                    // SAFETY: `top < cap`, inside `stack`.
+                    unsafe { base.add(top).write(Value::from_sys(v)) };
+                    top += 1;
+                    continue;
+                }
+                Ok(Some(_)) => Halt::Refused("pushes past the stack"),
+                Err(h) => h,
+            };
+            return Ran {
+                shape: Shape { top, opens, nopen },
+                halted: Some((i, halt)),
+            };
+        }
+        Ran {
+            shape: Shape { top, opens, nopen },
+            halted: None,
+        }
+    })
+}
