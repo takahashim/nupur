@@ -39,7 +39,7 @@ impl<T: Payload + Copy, const N: usize> EmbeddedType<T, N> {
     }
 
     /// A base type whose objects are shared between Ractors, as
-    /// [`TypedType::shareable`]'s are: its slots keep only values marked
+    /// [`TypedType::shareable`]'s are: its slots keep only values
     /// shareable already.
     pub const fn shareable(name: &'static CStr) -> EmbeddedType<T, N>
     where

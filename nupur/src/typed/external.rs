@@ -57,10 +57,11 @@ impl External {
 
     /// Record `to(then)` in place of `then` and report the difference.
     ///
-    /// A plain load and store: a wrapped object never leaves its Ractor, and
-    /// a report takes that Ractor's GVL (`&Ruby`), so no two run at once.
-    /// The figure is atomic only so that a payload holding it stays `Sync`,
-    /// for a GVL-released body to borrow.
+    /// A plain load and store: a report takes its Ractor's GVL (`&Ruby`),
+    /// so no two of one Ractor run at once. Only a shareable payload's
+    /// object reaches another Ractor, and its reports are the type's note
+    /// above. The figure is atomic so that a payload holding it stays
+    /// `Sync`, for a GVL-released body to borrow.
     fn move_to(&self, ruby: &crate::rb::Ruby, to: impl Fn(usize) -> usize) {
         use core::sync::atomic::Ordering::Relaxed;
         let then = self.0.load(Relaxed);

@@ -321,6 +321,26 @@ RSpec.describe "nupur" do
       expect { NupurTest::Shared.hidden_new(1, 1, +"extra") }.to raise_error(TypeError, /already shareable/)
     end
 
+    it "keeps a frozen value Ruby has not yet marked shareable, and refuses one reaching a mutable value" do
+      big = 2**100 + rand(10)
+      ary = [1, "a".freeze, big].freeze
+      o = NupurTest::Shared.new(1, ary)
+      expect(o.held).to equal(ary)
+      expect(Ractor.shareable?(o)).to be(true)
+      mutable = +"m"
+      expect { NupurTest::Shared.new(1, [mutable].freeze) }.to raise_error(TypeError, /already shareable/)
+      expect(mutable).not_to be_frozen
+    end
+
+    it "is frozen and shareable when its type is embedded, and read from another Ractor" do
+      p = NupurTest::SharedPoint.new(1, 2, :held)
+      expect(p).to be_frozen
+      expect(Ractor.shareable?(p)).to be(true)
+      r = Ractor.new(p) { |shared| shared.to_a }
+      expect(r.respond_to?(:value) ? r.value : r.take).to eq([1, 2, :held])
+      expect { NupurTest::SharedPoint.new(1, 2, +"m") }.to raise_error(TypeError, /already shareable/)
+    end
+
     it "refuses to keep a hidden table, which no Ractor may share" do
       expect { NupurTest::Shared.with_table }.to raise_error(TypeError, /already shareable/)
     end

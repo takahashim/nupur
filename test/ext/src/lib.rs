@@ -225,6 +225,34 @@ fn point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
     Ok(out.as_value())
 }
 
+static SHARED_POINT: EmbeddedType<Point, 1> = EmbeddedType::shareable(c"NupurTest::SharedPoint");
+static SHARED_POINT_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `SharedPoint.new(x, y, v)`: as `Point.new`, of an embedded shareable type.
+fn shared_point_new(ruby: &Ruby, x: Value, y: Value, v: Value) -> Result<Value, Error> {
+    SHARED_POINT.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_POINT_CLASS.defined(ruby)?,
+            data: Point {
+                x: integer_arg(x)?.to_i64()?,
+                y: integer_arg(y)?.to_i64()?,
+            },
+            roots: [v],
+        },
+    )
+}
+
+/// `#to_a`: `[x, y, held]`, read by copy.
+fn shared_point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let (p, [held]) = SHARED_POINT.read(this)?;
+    let out: RArray = nupur::build::ary(ruby, 3)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.x)?)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.y)?)?;
+    nupur::build::push(out, held)?;
+    Ok(out.as_value())
+}
+
 /* ---- errors, panics, exits ---- */
 
 /// `wording_of { raise ... }`: the block's `RuntimeError`, rescued, as the
@@ -956,6 +984,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     POINT_CLASS.set(point)?;
     point.define_singleton_method("new", function!(point_new, 3))?;
     point.define_method("to_a", method!(point_to_a, 0))?;
+    let shared_point = m.define_data_class(ruby, "SharedPoint", None)?;
+    SHARED_POINT_CLASS.set(shared_point)?;
+    shared_point.define_singleton_method("new", function!(shared_point_new, 3))?;
+    shared_point.define_method("to_a", method!(shared_point_to_a, 0))?;
 
     let holder = m.define_data_class(ruby, "Holder", None)?;
     HOLDER_CLASS.set(holder)?;

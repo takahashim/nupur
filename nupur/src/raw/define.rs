@@ -253,6 +253,19 @@ pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
         .map(|_| ())
 }
 
+/// Whether `v`, an object not marked shareable, is shareable between
+/// Ractors all the same: the walk `rb_ractor_shareable_p` falls back on,
+/// which marks it and all it reaches when it is, and runs no Ruby (no
+/// `#freeze`; an unfrozen object stops it). Its table is a Hash:
+/// `NoMemoryError`.
+#[inline]
+pub(crate) fn shareable_walk(v: Value) -> Result<bool, Error> {
+    let v = v.as_sys();
+    call_allocating(|inside| unsafe {
+        nupur_sys::raising::rb_ractor_shareable_p_continue(inside, v)
+    })
+}
+
 /// `recv.name(*args)` (`rb_funcallv`): the caller's Ruby, which is why each
 /// call of it is allowed where it is made (`rake dylint`'s
 /// `runs_callers_ruby`), with the reason it may run there.

@@ -230,9 +230,11 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     /// any Ractor may read it at once - which the payload's `Sync` bound
     /// makes sound; nothing of the layer mutates a payload.
     ///
-    /// What its slots keep must be marked shareable already - an immediate,
-    /// a frozen literal, a value `Ractor.make_shareable` made, an object of
-    /// a shareable type - or the wrap is a `TypeError`: the layer freezes
+    /// What its slots keep must be shareable already (`Ractor.shareable?`:
+    /// an immediate, a frozen String or Bignum, a frozen Array of such, a
+    /// value `Ractor.make_shareable` made, an object of a shareable type),
+    /// or the wrap is a `TypeError`. One Ruby has not marked yet is walked
+    /// by Ruby's C, which runs no Ruby code. The layer freezes
     /// nothing of the caller's (that would call `#freeze`, the caller's
     /// Ruby). A hidden [`IntTable`](crate::table::IntTable), which no Ractor
     /// may share, is refused so. The object itself is frozen by Ruby's C
@@ -339,9 +341,12 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     }
 
     /// For a shareable type, `v` - a slot's value, a hidden ivar's - refused
-    /// unless it is marked shareable already.
+    /// unless it is shareable already (`Ractor.shareable?`).
     fn shareable_or_refuse(&'static self, v: Value) -> Result<(), Error> {
-        if self.shareable && !nupur_sys::non_raising::marked_shareable_p(v.as_sys()) {
+        if self.shareable
+            && !nupur_sys::non_raising::marked_shareable_p(v.as_sys())
+            && !crate::raw::shareable_walk(v)?
+        {
             return Err(crate::rb::error::type_error(
                 "a shareable object keeps only values already shareable (Ractor.make_shareable)",
             ));

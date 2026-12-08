@@ -9,7 +9,8 @@ Breaking - what an extension must change:
   to Ruby's C as a class.
 - `build::hash_insert_pairs` is removed. Its C call (`rb_hash_bulk_insert`)
   checks neither a frozen Hash nor one under iteration, so it wrote into
-  both. Insert each pair with `build::aset`.
+  both. Fill a Hash being built with `build::HashFill`, and insert into
+  one that exists with `build::aset`.
 - `runs_callers_ruby` reports `Module::const_get`, which runs an autoload or
   a `const_missing`: allow each call where it is made, with its reason.
 - A class, module or method is defined only by an ASCII name
@@ -20,7 +21,8 @@ Added:
 
 - `TypedType::shareable` / `EmbeddedType::shareable` are back, narrowed:
   what a slot or a hidden ivar keeps must be shareable already
-  (`Ractor.make_shareable` it first), or the wrap is a `TypeError` - the
+  (`Ractor.shareable?`; `Ractor.make_shareable` it first), or the wrap is a
+  `TypeError` - the
   layer freezes nothing of the caller's. The object is frozen and marked
   shareable as it is made, as before.
 - `build::HashFill`: a Hash filled hidden from Ruby, with a batch of pairs
