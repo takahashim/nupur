@@ -36,7 +36,7 @@ pub use embedded::{EmbeddedType, EMBED_ALIGN, EMBED_MAX};
 pub use external::External;
 
 use callbacks::{free_cb, free_embedded_cb, mark_cb, memsize_cb};
-use data_type::{data_pointer, typed_data, typed_data_known, wrap_built, DataType};
+use data_type::{data_pointer, is_whole, typed_data, typed_data_known, wrap_built, DataType};
 use nupur_sys::data_type::DataFlags;
 
 use core::ffi::CStr;
@@ -96,6 +96,10 @@ pub trait Payload: Sized {
     /// [`External`]'s [`reported`](External::reported): the free callback
     /// gives exactly these back after the `Drop`. Read in the collector, so
     /// it must be a plain read.
+    ///
+    /// A payload that holds an [`External`] MUST answer it here: the default
+    /// answers 0, and nothing else ties the two, so what it reported would
+    /// never be given back, and Ruby would count it as allocated for good.
     fn reported_external(&self) -> usize {
         0
     }
@@ -220,11 +224,12 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
         Self::with_flags(name, Some(&parent.raw), false)
     }
 
-    /// Whether `v` is an object of this type or one deriving from it. Never
-    /// raises.
+    /// Whether `v` is an object of this type or one deriving from it, with
+    /// its data - what [`check`](Self::check) accepts, so [`known`](Self::known)
+    /// may follow a `true`. Never raises.
     #[inline]
     pub fn is(&'static self, v: Value) -> bool {
-        nupur_sys::non_raising::rb_typeddata_is_kind_of(v.as_sys(), &self.raw)
+        is_whole(v, &self.raw)
     }
 
     /// `Ok` for an object of this type (or one deriving from it), else Ruby's
