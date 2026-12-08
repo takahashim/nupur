@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `rb::class::Module` is sealed: only the layer's class and module handles
+  are one. An extension's own type wrapping any value could hand a String
+  to Ruby's C as a class.
 - `build::hash_insert_pairs` is removed. Its C call (`rb_hash_bulk_insert`)
   checks neither a frozen Hash nor one under iteration, so it wrote into
   both. Insert each pair with `build::aset`.
