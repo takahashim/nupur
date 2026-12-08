@@ -720,7 +720,7 @@ RSpec.describe "nupur" do
       expect(stops).to eq([nil, 4])
     end
 
-    it "refuses a program that takes what the stack does not hold, running none of it" do
+    it "refuses a step that takes what the stack does not hold, the steps before it done" do
       expect { NupurTest.machine_run([[["value", 1], ["array", 2]]]) }.to raise_error(ArgumentError, /does not hold/)
       expect { NupurTest.machine_run([[["value", 1], ["hash_extend", 0, false]]]) }.to raise_error(ArgumentError, /no open Hash/)
       expect { NupurTest.machine_run([[["str", "a"], ["value", 1], ["hash_open", 1, false]]]) }
