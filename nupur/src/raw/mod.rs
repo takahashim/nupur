@@ -104,7 +104,7 @@ pub(crate) use define::*;
 pub(crate) use exception::*;
 pub(crate) use iterate::*;
 pub(crate) use machine::*;
-pub(crate) use slots::Slots;
+pub(crate) use slots::{Slots, Sparse};
 pub(crate) use string::*;
 pub(crate) use symbol::*;
 pub(crate) use values::*;
