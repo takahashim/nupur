@@ -426,8 +426,9 @@ pub enum Kind {
 }
 
 impl Value {
-    /// This value's [`Kind`]: one read of its type, no call.
-    #[inline]
+    /// This value's [`Kind`]: one read of its type, no call - nor a call of
+    /// this, which a writer asks of every value it writes.
+    #[inline(always)]
     pub fn kind(self) -> Kind {
         use ruby_value_type as T;
         match non_raising::rb_type(self.0) {
