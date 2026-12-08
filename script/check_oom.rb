@@ -43,9 +43,9 @@ LATIN1 = ("caf\xE9 " * 30).dup.force_encoding("ISO-8859-1").freeze
 # wrapped objects it makes go into `made` as soon as they exist, so a run that
 # raised midway is still checked.
 SCENARIOS = {
-  # Arrays, Hashes, numbers, Symbols and the booleans, built.
+  # Arrays, a Hash, numbers, Symbols and the booleans, built.
   "build" => lambda do |_|
-    [NupurTest.ary_bulk(1, 2, 3, 4, 5), NupurTest.hash_bulk(:a, 1, "b", 2),
+    [NupurTest.ary_bulk(1, 2, 3, 4, 5), NupurTest.yield_hash_last { |*a| a },
      NupurTest.int_of(7), NupurTest.int_of(2**62), NupurTest.decimal_of(2**100),
      NupurTest.int_from_decimal("9" * 30), NupurTest.float_of_bits(0x3ff0000000000000),
      NupurTest.float_of_bits(0x7fefffffffffffff), NupurTest.symbol_name(:abc), NupurTest.booleans,

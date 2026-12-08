@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Breaking - what an extension must change:
+
+- `build::hash_insert_pairs` is removed. Its C call (`rb_hash_bulk_insert`)
+  checks neither a frozen Hash nor one under iteration, so it wrote into
+  both. Insert each pair with `build::aset`.
+
 ## v0.19.0 (2026-12-08)
 
 Breaking - what an extension must change:

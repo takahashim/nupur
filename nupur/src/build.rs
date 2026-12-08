@@ -33,13 +33,6 @@ pub fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
     raw::ary_cat(a, vals)
 }
 
-/// `pairs` - key, value, key, value - into `h`, in one protected call, a
-/// later key's value replacing an earlier one's. A key must be a String or
-/// a Symbol, as for [`aset`].
-pub fn hash_insert_pairs(h: RHash, pairs: &[Value]) -> Result<(), Error> {
-    raw::hash_bulk_insert(h, pairs)
-}
-
 /// An empty Hash.
 pub fn hash(ruby: &Ruby) -> Result<RHash, Error> {
     raw::hash_new(ruby)

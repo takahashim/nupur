@@ -579,13 +579,6 @@ fn ary_bulk(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     Ok(a.as_value())
 }
 
-/// A Hash of `pairs` (key, value, ...) through `build::hash_insert_pairs`.
-fn hash_bulk(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
-    let h = nupur::build::hash(ruby)?;
-    nupur::build::hash_insert_pairs(h, args)?;
-    Ok(h.as_value())
-}
-
 /* ---- reading a String in place, and a value's kind ---- */
 
 /// The byte sum of `s`, read through `with_bytes`.
@@ -793,7 +786,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("knows_utf8", function!(knows_utf8, 1))?;
     m.define_module_function("kind_of", function!(kind_of, 1))?;
     m.define_module_function("ary_bulk", function!(ary_bulk, -1))?;
-    m.define_module_function("hash_bulk", function!(hash_bulk, -1))?;
     m.define_module_function("responds_to_s", function!(responds_to_s, 1))?;
     m.define_module_function("object_const_defined", function!(object_const_defined, 1))?;
     m.define_module_function("object_data_class", function!(object_data_class, 1))?;
