@@ -490,6 +490,41 @@ fn frozen_check(_: &Ruby, v: Value) -> Result<(), Error> {
     v.check_frozen()
 }
 
+/// `ary << v`, through `build::push`: a frozen Array is refused.
+fn push_onto(_: &Ruby, ary: Value, v: Value) -> Result<(), Error> {
+    let a = RArray::from_value(ary).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    nupur::build::push(a, v)
+}
+
+/// The hidden ivar `__members__` of `obj`: a Struct class's is Ruby's own
+/// hidden Array, which `ivar_get` answers as nil.
+fn struct_members_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"__members__")?;
+    Ok(nupur::rb::object::ivar_get(obj, id))
+}
+
+/// `m::name`, by `Module::const_get`, for a name past ASCII.
+fn const_of(ruby: &Ruby, m: Value, name: Value) -> Result<Value, Error> {
+    let m = nupur::rb::RModule::from_value(m)
+        .ok_or_else(|| nupur::rb::error::type_error("a Module"))?;
+    let name =
+        nupur::string::read_utf8(ruby, string_arg(name)?, |_| None::<()>).map_err(read_error)?;
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(runs_callers_ruby, reason = "the spec's own module, its constant set")
+    )]
+    m.const_get(ruby, name.as_str())
+}
+
+/// Define a module function `name` on `m`: a name past ASCII is refused.
+fn define_named(ruby: &Ruby, m: Value, name: Value) -> Result<(), Error> {
+    let m = nupur::rb::RModule::from_value(m)
+        .ok_or_else(|| nupur::rb::error::type_error("a Module"))?;
+    let name =
+        nupur::string::read_utf8(ruby, string_arg(name)?, |_| None::<()>).map_err(read_error)?;
+    m.define_module_function(name.as_str(), function!(booleans, 0))
+}
+
 /* ---- immediates and numbers ---- */
 
 /// `[true, false]`, from `Ruby::qtrue` and `Ruby::qfalse`.
@@ -835,6 +870,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("spin_cancellable", function!(spin_cancellable, 1))?;
     m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
+    m.define_module_function("push_onto", function!(push_onto, 2))?;
+    m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
+    m.define_module_function("const_of", function!(const_of, 2))?;
+    m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;
     m.define_module_function("usize_of", function!(usize_of, 1))?;
     m.define_module_function("f64_bits_of", function!(f64_bits_of, 1))?;

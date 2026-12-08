@@ -160,7 +160,7 @@ raising! {
     fn rb_big2ll(arg1: Value) -> core::ffi::c_longlong;
     fn rb_big2str(x: Value, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Value) -> core::ffi::c_ulonglong;
-    fn rb_check_frozen(obj: Value);
+    fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
     fn rb_autoload_p(space: Value, name: ID) -> Value;
     fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
     fn rb_const_defined_at(space: Value, name: ID) -> core::ffi::c_int;
@@ -191,7 +191,6 @@ raising! {
     fn rb_hash_new() -> Value;
     fn rb_id2sym(id: ID) -> Value;
     fn rb_include_module(klass: Value, module: Value);
-    fn rb_intern(name: *const core::ffi::c_char) -> ID;
     fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> ID;
     fn rb_ivar_set(obj: Value, name: ID, val: Value) -> Value;
     fn rb_ll2inum(num: core::ffi::c_longlong) -> Value;

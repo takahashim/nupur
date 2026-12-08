@@ -113,7 +113,17 @@ pub trait Module: ReprValue + sealed::Sealed {
         crate::raw::define_method(self, &c_name(name)?, func, Visibility::ModuleFunction)
     }
 
-    /// The constant `name`, which the extension's own Ruby defines.
+    /// The constant `name`, which the extension's own Ruby defines. Ruby
+    /// code may run: an autoload's `require`, a `const_missing` for a name
+    /// not there - so a call is allowed where it is made (`rake dylint`'s
+    /// `runs_callers_ruby`), with the reason it may run there.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "rb_const_get: this method is, and its callers allow it"
+        )
+    )]
     fn const_get(self, ruby: &Ruby, name: &str) -> Result<Value, Error> {
         crate::raw::const_get(ruby, self, &c_name(name)?)
     }

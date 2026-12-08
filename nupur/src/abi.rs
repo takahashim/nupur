@@ -85,6 +85,15 @@ pub fn check_undefined(ruby: &crate::rb::Ruby, path: &[&str]) -> Result<(), crat
         if !crate::raw::const_defined_at(at, id)? || crate::raw::autoload_pending(at, id)? {
             return Ok(());
         }
+        /* Defined and loaded, checked above: a plain read, but for a
+         * deprecated constant's warning, which `Warning.warn` writes. */
+        #[cfg_attr(
+            dylint_lib = "nupur_lints",
+            expect(
+                runs_callers_ruby,
+                reason = "a constant checked defined and loaded: no autoload, no const_missing"
+            )
+        )]
         let v = crate::raw::const_get(ruby, at, &crate::rb::class::c_name(name)?)?;
         let Some(next) = Namespace::from_value(v) else {
             /* `init` would define under it and stop there, half-way. */

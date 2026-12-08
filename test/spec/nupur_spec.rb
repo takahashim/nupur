@@ -596,9 +596,32 @@ RSpec.describe "nupur" do
       end
     end
 
-    it "answers a frozen value with Ruby's own FrozenError" do
+    it "answers a frozen value with a FrozenError naming it, its receiver set" do
       expect(NupurTest.frozen_check(+"x")).to be_nil
-      expect { NupurTest.frozen_check("x".freeze) }.to raise_error(FrozenError)
+      expect { NupurTest.frozen_check("x".freeze) }
+        .to raise_error(FrozenError, %(can't modify frozen String: "x")) { |e| expect(e.receiver).to eq("x") }
+      expect { NupurTest.frozen_check(:sym) }.to raise_error(FrozenError, "can't modify frozen Symbol: :sym")
+    end
+
+    it "refuses a frozen value without calling its inspect, the caller's Ruby" do
+      loud = Class.new(Array) { def inspect = throw(:ran) }
+      a = loud.new([1]).freeze
+      expect { NupurTest.push_onto(a, 2) }
+        .to raise_error(FrozenError, /\Acan't modify frozen #<Class:/) { |e| expect(e.receiver).to equal(a) }
+      expect { NupurTest.frozen_check(a) }.to raise_error(FrozenError)
+    end
+
+    it "answers a hidden object of Ruby's own, kept as an ivar, as nil" do
+      expect(NupurTest.struct_members_ivar(Struct.new(:a))).to be_nil
+    end
+
+    it "reads a constant whose name is past ASCII, and refuses to define a method by one" do
+      m = Module.new
+      m.const_set(:Café, 1)
+      expect(NupurTest.const_of(m, "Café")).to eq(1)
+      expect { NupurTest.define_named(m, "café") }.to raise_error(ArgumentError, /ASCII/)
+      NupurTest.define_named(m, "cafe")
+      expect(m.cafe).to eq([true, false])
     end
   end
 
