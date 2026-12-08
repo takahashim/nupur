@@ -202,6 +202,72 @@ pub enum Op<'a> {
     Freeze,
 }
 
+/// A program for a [`Machine`]: up to `N` steps, gathered to be run at
+/// once ([`steps`](Self::steps)). Like the machine's stack, its buffer is
+/// not cleared as it is made: a step is read only once written.
+pub struct Program<'a, const N: usize> {
+    ops: raw::Slots<Op<'a>, N>,
+    len: usize,
+}
+
+impl<'a, const N: usize> Program<'a, N> {
+    #[inline(always)]
+    pub const fn new() -> Program<'a, N> {
+        Program {
+            ops: raw::Slots::new(),
+            len: 0,
+        }
+    }
+
+    /// Add `op` at the end: `false`, and nothing added, when the program
+    /// holds `N` steps already.
+    #[inline]
+    pub fn push(&mut self, op: Op<'a>) -> bool {
+        if self.ops.set(self.len, op) {
+            self.len += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The steps, in the order they were added.
+    #[inline]
+    pub fn steps(&self) -> &[Op<'a>] {
+        self.ops.prefix(self.len).unwrap_or_default()
+    }
+
+    /// How many steps the program holds.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether it holds none.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether it holds `N`, as many as it can.
+    #[inline]
+    pub fn is_full(&self) -> bool {
+        self.len >= N
+    }
+
+    /// Drop every step, for the next program.
+    #[inline]
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+
+impl<const N: usize> Default for Program<'_, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Why [`Machine::run`] stopped before its program's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stopped {
@@ -218,7 +284,10 @@ pub(crate) const OPEN_MAX: usize = 64;
 /// for a parser, which writes its document as steps and runs them a buffer
 /// at a time. Its stack of `N` values is inside it, so a `Machine` is a
 /// local of the caller's, on the stack, where the GC sees every value it
-/// holds (`ruby_value_on_heap` reports one anywhere else).
+/// holds (`ruby_value_on_heap` reports one anywhere else). The stack is
+/// not cleared as the machine is made, so a large one costs a call that
+/// uses little of it nothing: a slot is read only once a step has written
+/// it.
 ///
 /// Each step is checked against the stack as it runs: one that would take
 /// values the stack does not hold, push past `N`, take an open Hash's
@@ -227,7 +296,8 @@ pub(crate) const OPEN_MAX: usize = 64;
 /// key not a String or Symbol - leaves the steps before it done.
 pub struct Machine<'r, const N: usize> {
     ruby: &'r Ruby,
-    stack: [Value; N],
+    /// Below `top`, the values; above it, slots left as they were.
+    stack: raw::Slots<Value, N>,
     top: usize,
     /// The slots of the Hashes open, innermost last.
     opens: [usize; OPEN_MAX],
@@ -238,9 +308,8 @@ impl<'r, const N: usize> Machine<'r, N> {
     pub fn new(ruby: &'r Ruby) -> Machine<'r, N> {
         Machine {
             ruby,
-            /* `false`, whose word is zero: the stack is cleared in place,
-             * not filled with a pattern. No slot past `top` is read. */
-            stack: [ruby.qfalse(); N],
+            /* Not cleared: a slot is read only once written. */
+            stack: raw::Slots::new(),
             top: 0,
             opens: [0; OPEN_MAX],
             nopen: 0,
@@ -294,11 +363,7 @@ impl<'r, const N: usize> Machine<'r, N> {
         if self.nopen > 0 && self.opens.get(self.nopen - 1) == Some(&at) {
             return Err(crate::rb::error::arg_error("pop of a Hash still open"));
         }
-        let v = self
-            .stack
-            .get(at)
-            .copied()
-            .unwrap_or_else(|| self.ruby.qnil());
+        let v = self.stack.get(at).unwrap_or_else(|| self.ruby.qnil());
         self.top = at;
         Ok(v)
     }

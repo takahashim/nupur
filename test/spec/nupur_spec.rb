@@ -772,6 +772,13 @@ RSpec.describe "nupur" do
         .to raise_error(ArgumentError, /past the stack/)
     end
 
+    it "holds a program of as many steps as it has room for, and refuses one more" do
+      values, = NupurTest.machine_run([Array.new(15) { ["value", 1] } + [["array", 15]]])
+      expect(values).to eq([[1] * 15])
+      expect { NupurTest.machine_run([Array.new(17) { ["value", 1] }]) }
+        .to raise_error(ArgumentError, /past 16 steps/)
+    end
+
     it "stops a recursion at the stack's margin, asking Ruby only as it goes deeper" do
       [64, 1024, 8192].each do |frame|
         main = NupurTest.stack_guard_depth(frame)

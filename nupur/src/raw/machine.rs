@@ -44,18 +44,43 @@ pub(crate) struct Ran {
 /// method (a key that would have its `#hash` called stops the run first).
 /// `stack` is the caller's, on its stack, where the GC sees every value it
 /// holds, those made by the run included.
-pub(crate) fn run_ops(
+pub(crate) fn run_ops<const N: usize>(
+    ruby: &Ruby,
+    hash_class: Value,
+    ops: &[Op<'_>],
+    stack: &mut Slots<Value, N>,
+    shape: Shape,
+) -> Result<Ran, Error> {
+    let (buf, init) = stack.parts_mut();
+    /* A stack shaped past what was written: refused, never read. */
+    if shape.top > init {
+        return Ok(Ran {
+            shape,
+            halted: Some((0, Halt::Refused("takes values the stack does not hold"))),
+        });
+    }
+    let ran = run_in(ruby, hash_class, ops, buf, shape)?;
+    // SAFETY: every slot below the top a run leaves is written: those below
+    // the top it started from were, and it writes each slot it pushes to.
+    unsafe { stack.set_init(ran.shape.top) };
+    Ok(ran)
+}
+
+/// [`run_ops`] over the stack's slots, every one below `shape.top` written.
+fn run_in(
     _: &Ruby,
     hash_class: Value,
     ops: &[Op<'_>],
-    stack: &mut [Value],
+    stack: &mut [core::mem::MaybeUninit<Value>],
     shape: Shape,
 ) -> Result<Ran, Error> {
     use nupur_sys::int::capacity;
     use nupur_sys::raising as c;
     use nupur_sys::value::Value as Sys;
     let (code, n_ops) = (ops.as_ptr(), ops.len());
-    let (base, cap) = (stack.as_mut_ptr(), stack.len());
+    /* A `MaybeUninit<Value>` is laid out as a `Value`; only the slots below
+     * the top, every one written, are read. */
+    let (base, cap) = (stack.as_mut_ptr().cast::<Value>(), stack.len());
     let hash_class = hash_class.as_sys();
     call_allocating(|inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.

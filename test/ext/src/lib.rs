@@ -1071,7 +1071,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
     for p in 0..programs.len() {
         let prog = RArray::from_value(programs.entry(p))
             .ok_or_else(|| nupur::rb::error::type_error("a program"))?;
-        let n = prog.len().min(16);
+        let n = prog.len();
         /* Each step's name and text, read first: owned bytes, no values. */
         let mut names: Vec<Vec<u8>> = Vec::new();
         let mut texts: Vec<Vec<u8>> = Vec::new();
@@ -1087,13 +1087,9 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             };
             texts.push(text);
         }
-        let mut ops = [nupur::build::Op::Value(ruby.qnil()); 16];
-        for (i, (op, (name, text))) in ops
-            .iter_mut()
-            .zip(names.iter().zip(&texts))
-            .take(n)
-            .enumerate()
-        {
+        /* A program of at most 16 steps, its buffer not cleared. */
+        let mut ops: nupur::build::Program<'_, 16> = nupur::build::Program::new();
+        for (i, (name, text)) in names.iter().zip(&texts).enumerate() {
             let step = RArray::from_value(prog.entry(i))
                 .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
             let arg = step.entry(1);
@@ -1103,7 +1099,7 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             };
             let unique = step.entry(2).to_bool();
             use nupur::build::Op;
-            *op = match name.as_slice() {
+            let op = match name.as_slice() {
                 b"value" => Op::Value(arg),
                 b"str" => Op::Str(text),
                 b"interned" => Op::Interned(text),
@@ -1132,8 +1128,11 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                 b"freeze" => Op::Freeze,
                 _ => return Err(nupur::rb::error::arg_error("an unknown step")),
             };
+            if !ops.push(op) {
+                return Err(nupur::rb::error::arg_error("a program past 16 steps"));
+            }
         }
-        let stopped = m.run(ops.get(..n).unwrap_or_default())?;
+        let stopped = m.run(ops.steps())?;
         let stop = match stopped {
             None => ruby.qnil(),
             Some(nupur::build::Stopped::Duplicate { op }) => {

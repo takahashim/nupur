@@ -20,6 +20,9 @@ Added:
   checked against it as it runs. A Hash still being filled stays hidden
   from Ruby until closed; a unique Hash whose key repeats stops the run
   there (`Stopped::Duplicate`).
+- `build::Program`: a `build::Machine` program of up to `N` steps,
+  gathered for one run; its buffer, as the machine's stack, is not cleared
+  as it is made, so a large one costs a small document nothing.
 - `hash::foreach_seq`: several Hashes walked in turn, each as
   `hash_foreach` walks one, in one protected call - for a writer of an
   Array of small Hashes, which pays that call for each. Its callback is
