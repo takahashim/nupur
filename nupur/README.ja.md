@@ -6,7 +6,7 @@ Nupurを使った拡張ライブラリでは、RustからRubyのC APIを安全�
 
 Ruby と連携するすべての `unsafe` コードは、ただ一つの例外（`Init_`）を除いて Nupur またはその配下のクレートに実装されています。なお拡張ライブラリの `Init_` は定義を `run_init` に渡します。
 
-## レイヤー構成（上から順に）：
+### レイヤー構成（上から順に）：
 
 ```
 extension   拡張ライブラリ: 拡張に含まれる Ruby メソッド
@@ -120,7 +120,7 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 | --- | --- |
 | `rb` | `Value` とクラス検査済みハンドル、`Error`、`method!` / `function!` トランポリン、クラスやモジュールの定義。任意のオブジェクトの公開メソッドを呼び出す `rb::call` |
 | `typed` | TypedData。Rust ペイロードの Ruby オブジェクトとしてのラップ、スロットと GC コールバック、GC に報告するメモリ量 |
-| `gvl` | GVL を解放した状態での本体処理の実行（`without_gvl`）、または Ruby からスレッドを戻すよう求められたときに停止する処理（`without_gvl_cancellable`。本体処理が `Cancel` に問い合わせる） |
+| `gvl` | GVL を解放した状態での本体処理の実行（`without_gvl`）、または Ruby からスレッドを戻すよう求められたときに停止する処理（`without_gvl_cancellable`。本体処理が `Cancel` に問い合わせる）。中断を求められても何も起きなかった場合、再度本体処理を行う。 |
 | `build` | Array、Hash、数値、Symbol、UTF-8 String の生成 |
 | `string`, `encoding`, `utf8_copy` | String のコピー読み込み（UTF-8 検証済みの `read_utf8` またはバイト列の `read_bytes`）。UTF-8 String の生成（有効とされたテキストの `utf8_str`（`&str` を受け取る）または呼び出し側が UTF-8 とみなすバイト列の `utf8_str_trusting`）、および ASCII-8BIT 文字列（`binary_str`）。エンコーディング |
 | `args`, `hash` | メソッド引数の読み取り、および宣言済みキーワード引数の読み取り（`Kwargs::only`、それ以外は拒否）。Hash の走査 |

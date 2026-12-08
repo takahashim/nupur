@@ -7,7 +7,7 @@ for every C call that can raise. Every `unsafe` that talks to Ruby is in
 Nupur or in the crate under it, but one: the extension's `Init_`, which hands
 its definitions to `run_init`.
 
-The layers, from the top:
+### The layers, from the top:
 
 ```
 extension   the extension's own Ruby methods
