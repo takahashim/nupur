@@ -910,7 +910,7 @@ fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> 
         * 2;
     /* On the stack, where the GC sees it: a batch at a time. */
     let mut buf = [ruby.qnil(); 32];
-    let mut fill = nupur::build::HashFill::new(ruby)?;
+    let mut fill = nupur::build::HashFill::new(ruby);
     let mut i = 0;
     while i < pairs.len() {
         let n = batch.min(pairs.len() - i);
@@ -923,7 +923,24 @@ fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> 
     fill.aset(nupur::build::symbol(ruby, "last")?, ruby.qtrue())?;
     let held = nupur::build::int(ruby, i64::try_from(fill.len()).unwrap_or(-1))?;
     nupur::rb::method::yield_value(ruby, held.as_value())?;
-    Ok(fill.finish(ruby)?.as_value())
+    Ok(fill.finish()?.as_value())
+}
+
+/// A Hash of `pairs` (a flat Array of at most 16 pairs) made whole by
+/// `HashFill::finish_with`, with no batch before it.
+fn hash_whole(ruby: &Ruby, pairs: Value) -> Result<Value, Error> {
+    let pairs =
+        RArray::from_value(pairs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    /* On the stack, where the GC sees it. */
+    let mut buf = [ruby.qnil(); 32];
+    let n = pairs.len().min(buf.len());
+    for (j, slot) in buf.iter_mut().take(n).enumerate() {
+        *slot = pairs.entry(j);
+    }
+    let fill = nupur::build::HashFill::new(ruby);
+    Ok(fill
+        .finish_with(buf.get(..n).unwrap_or_default())?
+        .as_value())
 }
 
 /* ---- Init ---- */
@@ -1029,6 +1046,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
     m.define_module_function("push_onto", function!(push_onto, 2))?;
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
+    m.define_module_function("hash_whole", function!(hash_whole, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;

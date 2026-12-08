@@ -190,6 +190,7 @@ raising! {
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_hash_lookup2(hash: Value, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
+    fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_id2sym(id: ID) -> Value;
     fn rb_include_module(klass: Value, module: Value);
     fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> ID;

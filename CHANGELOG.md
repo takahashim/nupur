@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Breaking - what an extension must change:
+
+- `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
+  answers the fill itself (no `?`), and `finish()` takes no argument.
+
+Changed:
+
+- `build::HashFill` makes its Hash with the first batch, in the same
+  protected call, and `finish_with(pairs)` puts a last batch in as the Hash
+  is shown: a Hash filled by one batch costs one protected call, not three.
+
 ## v0.20.0 (2026-12-08)
 
 Breaking - what an extension must change:

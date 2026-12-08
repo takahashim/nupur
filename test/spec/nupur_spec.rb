@@ -687,6 +687,16 @@ RSpec.describe "nupur" do
       expect { NupurTest.hash_filled([:odd], 1) }.to raise_error(ArgumentError)
     end
 
+    it "makes a Hash filled by one batch whole, in one call" do
+      h = NupurTest.hash_whole(["a", 1, :b, 2, "a", 3])
+      expect(h).to eq({ "a" => 3, b: 2 })
+      expect(h.keys.first).to be_frozen
+      expect(NupurTest.hash_whole([])).to eq({})
+      expect(NupurTest.hash_filled([], 1) { |_| nil }).to eq({ last: true })
+      expect { NupurTest.hash_whole([Object.new, 1]) }.to raise_error(TypeError)
+      expect { NupurTest.hash_whole([:odd]) }.to raise_error(ArgumentError)
+    end
+
     it "refuses a frozen value without calling its inspect, the caller's Ruby" do
       loud = Class.new(Array) { def inspect = throw(:ran) }
       a = loud.new([1]).freeze

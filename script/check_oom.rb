@@ -47,6 +47,7 @@ SCENARIOS = {
   "build" => lambda do |_|
     [NupurTest.ary_bulk(1, 2, 3, 4, 5), NupurTest.yield_hash_last { |*a| a },
      NupurTest.hash_filled(["a", 1, :b, 2, "c", 3], 2) { |_| nil },
+     NupurTest.hash_whole(["a", 1, :b, 2]),
      NupurTest.int_of(7), NupurTest.int_of(2**62), NupurTest.decimal_of(2**100),
      NupurTest.int_from_decimal("9" * 30), NupurTest.float_of_bits(0x3ff0000000000000),
      NupurTest.float_of_bits(0x7fefffffffffffff), NupurTest.symbol_name(:abc), NupurTest.booleans,
