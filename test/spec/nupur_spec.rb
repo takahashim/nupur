@@ -781,6 +781,13 @@ RSpec.describe "nupur" do
       end
     end
 
+    it "clears the stack below a call no further than Ruby's margin" do
+      expect(NupurTest.stack_clear_deep(64 * 1024)).to be > 0
+      expect(NupurTest.stack_clear_deep(1 << 30)).to be > 0
+      expect(Thread.new { NupurTest.stack_clear_deep(1 << 30) }.value).to be > 0
+      expect(Fiber.new { NupurTest.stack_clear_deep(1 << 30) }.resume).to be > 0
+    end
+
     it "tells the same object by identity, as equal? does" do
       s = +"x"
       expect(NupurTest.same_object(s, s)).to eq([true, true])

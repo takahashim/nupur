@@ -1029,6 +1029,36 @@ fn stack_guard_depth(ruby: &Ruby, frame: Value) -> Result<Value, Error> {
     Ok(nupur::build::int(ruby, i64::try_from(depth).unwrap_or(-1))?.as_value())
 }
 
+/// `stack::clear_below` asked for `bytes` near the end of the stack: 40
+/// frames of 1KB above the depth where a `StackGuard` answers "low", so
+/// the clearing goes down to Ruby's margin and must stop there, rather than
+/// run the stack out. Answers the depth it was asked at.
+fn stack_clear_deep(ruby: &Ruby, bytes: Value) -> Result<Value, Error> {
+    fn down(g: &mut nupur::stack::StackGuard, depth: u64) -> u64 {
+        let pad = core::hint::black_box([0u8; 1024]);
+        if g.low() || depth >= 10_000_000 {
+            return depth;
+        }
+        let d = down(g, depth + 1);
+        core::hint::black_box(&pad);
+        d
+    }
+    fn to(ruby: &Ruby, at: u64, bytes: usize, depth: u64) {
+        let pad = core::hint::black_box([0u8; 1024]);
+        if depth >= at {
+            nupur::stack::clear_below(ruby, bytes);
+            return;
+        }
+        to(ruby, at, bytes, depth + 1);
+        core::hint::black_box(&pad);
+    }
+    let bytes = usize::try_from(integer_arg(bytes)?.to_u64()?).unwrap_or(usize::MAX);
+    let low = down(&mut nupur::stack::StackGuard::new(ruby), 0);
+    let at = low.saturating_sub(40);
+    to(ruby, at, bytes, 0);
+    Ok(nupur::build::int(ruby, i64::try_from(at).unwrap_or(-1))?.as_value())
+}
+
 /// `programs` (an Array of programs, each an Array of steps such as
 /// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
 /// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
@@ -1249,6 +1279,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("machine_run", function!(machine_run, 1))?;
     m.define_module_function("walk_seq", function!(walk_seq, 1))?;
     m.define_module_function("stack_guard_depth", function!(stack_guard_depth, 1))?;
+    m.define_module_function("stack_clear_deep", function!(stack_clear_deep, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;

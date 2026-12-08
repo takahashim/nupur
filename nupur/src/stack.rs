@@ -1,5 +1,7 @@
 //! The native-stack check an engine's recursion counters ask
-//! (`ruby_stack_check`), handed out for a token.
+//! (`ruby_stack_check`), handed out for a token; and clearing the stack
+//! below a call, for one whose last run's values would otherwise stay
+//! marked there.
 
 #![forbid(unsafe_code)]
 
@@ -85,6 +87,44 @@ impl StackGuard {
         self.ok = Some(used);
         false
     }
+}
+
+/// Zero up to `bytes` of the machine stack below the caller, stopping
+/// where the stack is close to exhausted ([`stack_probe`]'s check).
+///
+/// Ruby's GC scans the machine stack conservatively: every word between
+/// where it stands and the stack's base that looks like an object's
+/// address keeps that object. A method that builds a large graph of
+/// objects - a parser's document - leaves addresses of it in memory below
+/// its frame, in spills and spare slots, and the next call's frames reach
+/// that memory without writing every word. Until they do, each GC of that
+/// call keeps the last graph whole, though its caller dropped it. Called
+/// first, before building its frames there, such a method finds nothing of
+/// the last graph below it. Clearing costs about what writing the memory
+/// does (some 1us for 64KB): worth it where a run allocates enough to
+/// start a GC.
+///
+/// It goes down a chunk at a time, asking Ruby's check before each, and
+/// stops where the check answers "low": a chunk is well inside the margin
+/// that check keeps, so the clearing never runs the stack out.
+pub fn clear_below(_: &Ruby, bytes: usize) {
+    clear_chunks(bytes.div_ceil(CHUNK));
+}
+
+/// What [`clear_below`] zeroes per step: a quarter of Ruby's margin.
+const CHUNK: usize = MARGIN / 4;
+
+#[inline(never)]
+fn clear_chunks(n: usize) {
+    if n == 0 || stack_low() {
+        return;
+    }
+    let mut chunk = [0u8; CHUNK];
+    core::hint::black_box(&mut chunk);
+    clear_chunks(n - 1);
+    /* Kept alive past the call, so the call is not made in this frame's
+     * place: the next chunk is below this one. */
+    core::hint::black_box(&chunk);
 }
 
 /// Where the stack is now: the address of a local of this frame.

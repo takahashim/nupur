@@ -28,6 +28,9 @@ Added:
 - `stack::StackGuard`: `stack_probe`'s check for a recursion that asks it
   at every level, asking Ruby only as the stack goes deeper than it has
   been - a document's many containers at one depth ask nothing.
+- `stack::clear_below`: the machine stack below the caller zeroed, down to
+  Ruby's margin at most - for a method that builds a large graph, called
+  first, so its GCs do not find the last call's graph there and keep it.
 
 Changed:
 
