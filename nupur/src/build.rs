@@ -292,8 +292,9 @@ pub(crate) const OPEN_MAX: usize = 64;
 /// Each step is checked against the stack as it runs: one that would take
 /// values the stack does not hold, push past `N`, take an open Hash's
 /// values or extend what is not the open Hash, is refused
-/// (`ArgumentError`). A run that fails midway - that, `NoMemoryError`, a
-/// key not a String or Symbol - leaves the steps before it done.
+/// (`ArgumentError`). A run that fails midway - that, or a key not a String
+/// or Symbol - leaves the steps before it done; one that raises
+/// (`NoMemoryError`) leaves the machine empty, its values dropped.
 pub struct Machine<'r, const N: usize> {
     ruby: &'r Ruby,
     /// Below `top`, the values; above it, slots left as they were.
@@ -332,12 +333,26 @@ impl<'r, const N: usize> Machine<'r, N> {
         let hash_class = self.ruby.class_hash().as_value();
         let shape = raw::Shape {
             top: self.top,
-            opens: self.opens,
             nopen: self.nopen,
         };
-        let ran = raw::run_ops(self.ruby, hash_class, ops, &mut self.stack, shape)?;
+        let ran = match raw::run_ops(
+            self.ruby,
+            hash_class,
+            ops,
+            &mut self.stack,
+            &mut self.opens,
+            shape,
+        ) {
+            Ok(ran) => ran,
+            Err(e) => {
+                /* Raised partway, with the open Hashes' slots as they stood
+                 * then: the machine drops every value, as `truncate(0)`. */
+                self.top = 0;
+                self.nopen = 0;
+                return Err(e);
+            }
+        };
         self.top = ran.shape.top;
-        self.opens = ran.shape.opens;
         self.nopen = ran.shape.nopen;
         match ran.halted {
             None => Ok(None),

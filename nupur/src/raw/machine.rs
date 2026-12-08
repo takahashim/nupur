@@ -17,12 +17,13 @@ pub(crate) enum Halt {
     Refused(&'static str),
 }
 
-/// The machine's stack: its height and the slots of its open Hashes,
-/// innermost last. A run takes it and answers it as the steps left it.
+/// The machine's stack: its height and how many Hashes are open. A run
+/// takes it and answers it as the steps left it. The open Hashes' slots,
+/// innermost last, are the machine's, lent to the run and changed in
+/// place: a run that raises partway leaves them as they stood then.
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
     pub(crate) top: usize,
-    pub(crate) opens: [usize; OPEN_MAX],
     pub(crate) nopen: usize,
 }
 
@@ -49,6 +50,7 @@ pub(crate) fn run_ops<const N: usize>(
     hash_class: Value,
     ops: &[Op<'_>],
     stack: &mut Slots<Value, N>,
+    opens: &mut [usize; OPEN_MAX],
     shape: Shape,
 ) -> Result<Ran, Error> {
     let (buf, init) = stack.parts_mut();
@@ -59,7 +61,7 @@ pub(crate) fn run_ops<const N: usize>(
             halted: Some((0, Halt::Refused("takes values the stack does not hold"))),
         });
     }
-    let ran = run_in(ruby, hash_class, ops, buf, shape)?;
+    let ran = run_in(ruby, hash_class, ops, buf, opens, shape)?;
     // SAFETY: every slot below the top a run leaves is written: those below
     // the top it started from were, and it writes each slot it pushes to.
     unsafe { stack.set_init(ran.shape.top) };
@@ -72,6 +74,7 @@ fn run_in(
     hash_class: Value,
     ops: &[Op<'_>],
     stack: &mut [core::mem::MaybeUninit<Value>],
+    opens: &mut [usize; OPEN_MAX],
     shape: Shape,
 ) -> Result<Ran, Error> {
     use nupur_sys::int::capacity;
@@ -82,14 +85,15 @@ fn run_in(
      * the top, every one written, are read. */
     let (base, cap) = (stack.as_mut_ptr().cast::<Value>(), stack.len());
     let hash_class = hash_class.as_sys();
+    /* A pointer, as the closure must be `Copy`. */
+    let opens = core::ptr::from_mut(opens);
     call_allocating(|inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
         let utf8 = unsafe { nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()) };
-        let Shape {
-            mut top,
-            mut opens,
-            mut nopen,
-        } = shape;
+        // SAFETY: the machine's, lent for the call; nothing else reaches it
+        // while the run goes.
+        let opens = unsafe { &mut *opens };
+        let Shape { mut top, mut nopen } = shape;
         const NOT_HELD: Halt = Halt::Refused("takes values the stack does not hold");
         /* The stack's value at `i`: bounds checked, never past. */
         let at = |top: usize, i: usize| -> Result<Sys, Halt> {
@@ -136,7 +140,7 @@ fn run_in(
         for i in 0..n_ops {
             // SAFETY: `i < n_ops`, the length of `ops`, lent for the call.
             let op = unsafe { *code.add(i) };
-            let fl = floor(&opens, nopen);
+            let fl = floor(opens, nopen);
             /* What the step makes to push, or `None`, having changed the
              * stack in place. */
             // SAFETY: each call is one of the C API's, inside the protection,
@@ -250,12 +254,12 @@ fn run_in(
                 Err(h) => h,
             };
             return Ran {
-                shape: Shape { top, opens, nopen },
+                shape: Shape { top, nopen },
                 halted: Some((i, halt)),
             };
         }
         Ran {
-            shape: Shape { top, opens, nopen },
+            shape: Shape { top, nopen },
             halted: None,
         }
     })
