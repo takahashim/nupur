@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.20.0 (2026-12-08)
+
 Breaking - what an extension must change:
 
 - `rb::class::Module` is sealed: only the layer's class and module handles
@@ -22,9 +24,8 @@ Added:
 - `TypedType::shareable` / `EmbeddedType::shareable` are back, narrowed:
   what a slot or a hidden ivar keeps must be shareable already
   (`Ractor.shareable?`; `Ractor.make_shareable` it first), or the wrap is a
-  `TypeError` - the
-  layer freezes nothing of the caller's. The object is frozen and marked
-  shareable as it is made, as before.
+  `TypeError` - the layer freezes nothing of the caller's. The object is
+  frozen and marked shareable as it is made, as before.
 - `build::HashFill`: a Hash filled hidden from Ruby, with a batch of pairs
   in one protected call (`insert_pairs`), and shown once whole (`finish`).
   It replaces `build::hash_insert_pairs` for a Hash being built.
