@@ -687,6 +687,78 @@ RSpec.describe "nupur" do
       expect { NupurTest.hash_filled([:odd], 1) }.to raise_error(ArgumentError)
     end
 
+    it "builds values from a machine program, a run in one call" do
+      values, stops = NupurTest.machine_run([[
+        ["str", "a"], ["int", 2**62], ["float", 1.0e300], ["array", 3],
+        ["interned", "k"], ["value", 1], ["symbol", "s"], ["value", nil], ["hash", 2, true],
+        ["value", :x], ["freeze"]
+      ]])
+      expect(values).to eq([["a", 2**62, 1.0e300], { "k" => 1, s: nil }, :x])
+      expect(values[1].keys.first).to be_frozen
+      expect(stops).to eq([nil])
+      frozen, = NupurTest.machine_run([[["value", 1], ["array", 1], ["freeze"]]])
+      expect(frozen.first).to be_frozen
+    end
+
+    it "extends an Array, and a Hash kept hidden until it is closed, across runs" do
+      values, stops = NupurTest.machine_run([
+        [["value", 1], ["array", 1], ["value", 2], ["value", 3], ["array_extend", 2]],
+        [["str", "a"], ["value", 1], ["hash_open", 1, true]],
+        [["str", "b"], ["value", 2], ["hash_extend", 1, true]],
+        [["hash_close"]]
+      ])
+      expect(values).to eq([[1, 2, 3], { "a" => 1, "b" => 2 }])
+      expect(stops).to eq([nil, nil, nil, nil])
+    end
+
+    it "stops at a duplicate key when asked, and keeps the last value otherwise" do
+      values, stops = NupurTest.machine_run([
+        [["str", "a"], ["value", 1], ["str", "a"], ["value", 2], ["hash", 2, false]],
+        [["str", "a"], ["value", 1], ["str", "a"], ["value", 2], ["hash", 2, true], ["value", 9]]
+      ])
+      expect(values).to eq([{ "a" => 2 }, { "a" => 2 }])
+      expect(stops).to eq([nil, 4])
+    end
+
+    it "refuses a program that takes what the stack does not hold, running none of it" do
+      expect { NupurTest.machine_run([[["value", 1], ["array", 2]]]) }.to raise_error(ArgumentError, /does not hold/)
+      expect { NupurTest.machine_run([[["value", 1], ["hash_extend", 0, false]]]) }.to raise_error(ArgumentError, /no open Hash/)
+      expect { NupurTest.machine_run([[["str", "a"], ["value", 1], ["hash_open", 1, false]]]) }
+        .to raise_error(ArgumentError, /still open/)
+      expect { NupurTest.machine_run([[["value", Object.new], ["value", 1], ["hash", 1, false]]]) }
+        .to raise_error(TypeError, /Symbol or a String/)
+      expect { NupurTest.machine_run([[["value", 1], ["value", 2], ["array_extend", 1]]]) }
+        .to raise_error(TypeError, /not an Array/)
+      expect { NupurTest.machine_run([Array.new(16) { ["value", 1] }, [["value", 1]]]) }
+        .to raise_error(ArgumentError, /past the stack/)
+    end
+
+    it "tells the same object by identity, as equal? does" do
+      s = +"x"
+      expect(NupurTest.same_object(s, s)).to eq([true, true])
+      expect(NupurTest.same_object(s, s.dup)[0]).to be(false)
+      expect(NupurTest.same_object(:a, :a)).to eq([true, true])
+      expect(NupurTest.same_object(1, 2)[0]).to be(false)
+    end
+
+    it "makes several UTF-8 Strings in one call" do
+      made = NupurTest.strs_made(["a", "café", ""])
+      expect(made).to eq(["a", "café", ""])
+      expect(made.map(&:encoding)).to all(eq(Encoding::UTF_8))
+      expect(made.map(&:frozen?)).to all(be(false))
+      expect(NupurTest.strs_made([])).to eq([])
+    end
+
+    it "makes a Hash filled by one batch whole, in one call" do
+      h = NupurTest.hash_whole(["a", 1, :b, 2, "a", 3])
+      expect(h).to eq({ "a" => 3, b: 2 })
+      expect(h.keys.first).to be_frozen
+      expect(NupurTest.hash_whole([])).to eq({})
+      expect(NupurTest.hash_filled([], 1) { |_| nil }).to eq({ last: true })
+      expect { NupurTest.hash_whole([Object.new, 1]) }.to raise_error(TypeError)
+      expect { NupurTest.hash_whole([:odd]) }.to raise_error(ArgumentError)
+    end
+
     it "refuses a frozen value without calling its inspect, the caller's Ruby" do
       loud = Class.new(Array) { def inspect = throw(:ran) }
       a = loud.new([1]).freeze

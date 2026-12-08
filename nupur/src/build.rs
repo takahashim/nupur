@@ -50,14 +50,22 @@ pub fn aset(h: RHash, k: impl ReprValue, v: impl ReprValue) -> Result<(), Error>
 /// pairs goes in with one protected call ([`insert_pairs`]) rather than one
 /// a pair. Dropped unfinished, it is left hidden, for the GC.
 ///
+/// The Hash is made by the first batch, in the same protected call, and a
+/// Hash filled by one batch alone ([`finish_with`]) is made whole in one
+/// call and never hidden: a fill costs one protected call a batch.
+///
 /// [`finish`]: HashFill::finish
+/// [`finish_with`]: HashFill::finish_with
 /// [`insert_pairs`]: HashFill::insert_pairs
-pub struct HashFill(raw::HiddenHash);
+pub struct HashFill<'r> {
+    ruby: &'r Ruby,
+    hash: Option<raw::HiddenHash>,
+}
 
-impl HashFill {
-    /// An empty Hash, hidden.
-    pub fn new(ruby: &Ruby) -> Result<HashFill, Error> {
-        raw::HiddenHash::new(ruby).map(HashFill)
+impl<'r> HashFill<'r> {
+    /// A fill with nothing in it yet: no Hash is made until a pair is.
+    pub fn new(ruby: &'r Ruby) -> HashFill<'r> {
+        HashFill { ruby, hash: None }
     }
 
     /// `pairs` - key, value, key, value - in one protected call, a later
@@ -65,18 +73,24 @@ impl HashFill {
     /// must be a String or a Symbol, as for [`aset`]; an odd count is an
     /// `ArgumentError`.
     pub fn insert_pairs(&mut self, pairs: &[Value]) -> Result<(), Error> {
-        self.0.bulk_insert(pairs)
+        match &self.hash {
+            Some(h) => h.bulk_insert(pairs),
+            None => {
+                self.hash = Some(raw::HiddenHash::of_pairs(self.ruby, pairs)?);
+                Ok(())
+            }
+        }
     }
 
-    /// `h[k] = v`, as [`aset`].
+    /// `h[k] = v`, as [`aset`]: a batch of one pair.
     pub fn aset(&mut self, k: impl ReprValue, v: impl ReprValue) -> Result<(), Error> {
-        self.0.aset(k.as_value(), v.as_value())
+        self.insert_pairs(&[k.as_value(), v.as_value()])
     }
 
     /// How many keys it holds: fewer than the pairs put in where a key
     /// repeated.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.hash.as_ref().map_or(0, raw::HiddenHash::len)
     }
 
     /// Whether it holds no key.
@@ -85,8 +99,17 @@ impl HashFill {
     }
 
     /// The Hash, shown: Ruby code may find it from here on.
-    pub fn finish(self, ruby: &Ruby) -> Result<RHash, Error> {
-        self.0.show(ruby)
+    pub fn finish(self) -> Result<RHash, Error> {
+        self.finish_with(&[])
+    }
+
+    /// [`insert_pairs`](Self::insert_pairs) of a last batch, then
+    /// [`finish`](Self::finish), in one protected call.
+    pub fn finish_with(self, pairs: &[Value]) -> Result<RHash, Error> {
+        match self.hash {
+            Some(h) => h.show_with(self.ruby, pairs),
+            None => raw::hash_of_pairs(self.ruby, pairs),
+        }
     }
 }
 
@@ -137,4 +160,160 @@ pub fn enumerator(ruby: &Ruby, obj: Value, meth: &str) -> Result<Value, Error> {
 /// The Symbol named by the UTF-8 `name`.
 pub fn symbol(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
     raw::sym(ruby, name)
+}
+
+/// One step of a [`Machine`]'s program.
+#[derive(Clone, Copy)]
+pub enum Op<'a> {
+    /// Push `v`.
+    Value(Value),
+    /// Push a UTF-8 String of the bytes, held UTF-8 by the caller and not
+    /// checked, as [`string::utf8_str_trusting`](crate::string::utf8_str_trusting).
+    Str(&'a [u8]),
+    /// Push the frozen, deduplicated UTF-8 String of the bytes (unchecked
+    /// as `Str`), as [`string::interned_utf8_trusting`](crate::string::interned_utf8_trusting).
+    Interned(&'a [u8]),
+    /// Push the Symbol of the UTF-8 bytes (unchecked as `Str`).
+    Symbol(&'a [u8]),
+    /// Push the Integer (a Fixnum needs no call: push it as a `Value`).
+    Int(i64),
+    /// Push the Float (a flonum needs no call: push it as a `Value`).
+    Float(f64),
+    /// Pop `n` values, push an Array of them.
+    Array(u32),
+    /// Pop `n` values and append them to the Array beneath them.
+    ArrayExtend(u32),
+    /// Pop `pairs` keys and values (key, value, key, ...), push a Hash of
+    /// them, a later key's value replacing an earlier one's. A key is a
+    /// String or a Symbol, as for [`aset`]. `unique`: stop the run with the
+    /// Hash pushed ([`Stopped::Duplicate`]) when a key repeated.
+    Hash { pairs: u32, unique: bool },
+    /// As `Hash`, the Hash pushed hidden, to be extended: no Ruby code can
+    /// find it until `HashClose`, and none is handed it ([`Machine::pop`]
+    /// refuses it).
+    HashOpen { pairs: u32, unique: bool },
+    /// Pop `pairs` keys and values into the open Hash beneath them.
+    /// `unique`: stop the run when a key repeated, one held before included.
+    HashExtend { pairs: u32, unique: bool },
+    /// Show the open Hash on top.
+    HashClose,
+    /// Freeze the value on top (Ruby's C, `rb_obj_freeze`: no `#freeze` is
+    /// called).
+    Freeze,
+}
+
+/// Why [`Machine::run`] stopped before its program's end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// The step at this index made a Hash, `unique`, that has fewer keys
+    /// than the pairs it took: one repeated. The steps after it did not run.
+    Duplicate { op: usize },
+}
+
+/// The most Hashes open at once in a [`Machine`].
+pub(crate) const OPEN_MAX: usize = 64;
+
+/// A stack machine that builds Ruby values from a program of [`Op`]s,
+/// running a whole program in one protected call rather than one a value:
+/// for a parser, which writes its document as steps and runs them a buffer
+/// at a time. Its stack of `N` values is inside it, so a `Machine` is a
+/// local of the caller's, on the stack, where the GC sees every value it
+/// holds (`ruby_value_on_heap` reports one anywhere else).
+///
+/// Each step is checked against the stack as it runs: one that would take
+/// values the stack does not hold, push past `N`, take an open Hash's
+/// values or extend what is not the open Hash, is refused
+/// (`ArgumentError`). A run that fails midway - that, `NoMemoryError`, a
+/// key not a String or Symbol - leaves the steps before it done.
+pub struct Machine<'r, const N: usize> {
+    ruby: &'r Ruby,
+    stack: [Value; N],
+    top: usize,
+    /// The slots of the Hashes open, innermost last.
+    opens: [usize; OPEN_MAX],
+    nopen: usize,
+}
+
+impl<'r, const N: usize> Machine<'r, N> {
+    pub fn new(ruby: &'r Ruby) -> Machine<'r, N> {
+        Machine {
+            ruby,
+            stack: [ruby.qnil(); N],
+            top: 0,
+            opens: [0; OPEN_MAX],
+            nopen: 0,
+        }
+    }
+
+    /// How many values the stack holds.
+    pub fn len(&self) -> usize {
+        self.top
+    }
+
+    /// Whether the stack is empty.
+    pub fn is_empty(&self) -> bool {
+        self.top == 0
+    }
+
+    /// Run `ops`, in one protected call: `Ok(None)` when every step ran,
+    /// `Ok(Some(_))` when one stopped the run.
+    pub fn run(&mut self, ops: &[Op<'_>]) -> Result<Option<Stopped>, Error> {
+        let hash_class = self.ruby.class_hash().as_value();
+        let shape = raw::Shape {
+            top: self.top,
+            opens: self.opens,
+            nopen: self.nopen,
+        };
+        let ran = raw::run_ops(self.ruby, hash_class, ops, &mut self.stack, shape)?;
+        self.top = ran.shape.top;
+        self.opens = ran.shape.opens;
+        self.nopen = ran.shape.nopen;
+        match ran.halted {
+            None => Ok(None),
+            Some((op, raw::Halt::Duplicate)) => Ok(Some(Stopped::Duplicate { op })),
+            Some((_, raw::Halt::NotPlainKey)) => Err(crate::rb::error::type_error(
+                "a Hash key must be a Symbol or a String (not a subclass's)",
+            )),
+            Some((_, raw::Halt::NotArray)) => Err(crate::rb::error::type_error(
+                "ArrayExtend onto what is not an Array",
+            )),
+            Some((_, raw::Halt::Refused(what))) => Err(crate::rb::error::arg_error(format_args!(
+                "a machine step that {what}"
+            ))),
+        }
+    }
+
+    /// The value on top, popped: an open Hash is refused (`ArgumentError`),
+    /// as is an empty stack.
+    pub fn pop(&mut self) -> Result<Value, Error> {
+        let Some(at) = self.top.checked_sub(1) else {
+            return Err(crate::rb::error::arg_error("pop from an empty machine"));
+        };
+        if self.nopen > 0 && self.opens.get(self.nopen - 1) == Some(&at) {
+            return Err(crate::rb::error::arg_error("pop of a Hash still open"));
+        }
+        let v = self
+            .stack
+            .get(at)
+            .copied()
+            .unwrap_or_else(|| self.ruby.qnil());
+        self.top = at;
+        Ok(v)
+    }
+
+    /// Drop the values from `len` on, open Hashes among them (left hidden,
+    /// for the GC).
+    pub fn truncate(&mut self, len: usize) {
+        if len < self.top {
+            self.top = len;
+        }
+        while self.nopen > 0
+            && self
+                .opens
+                .get(self.nopen - 1)
+                .is_some_and(|&o| o >= self.top)
+        {
+            self.nopen -= 1;
+        }
+    }
 }

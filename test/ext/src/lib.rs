@@ -910,7 +910,7 @@ fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> 
         * 2;
     /* On the stack, where the GC sees it: a batch at a time. */
     let mut buf = [ruby.qnil(); 32];
-    let mut fill = nupur::build::HashFill::new(ruby)?;
+    let mut fill = nupur::build::HashFill::new(ruby);
     let mut i = 0;
     while i < pairs.len() {
         let n = batch.min(pairs.len() - i);
@@ -923,7 +923,164 @@ fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> 
     fill.aset(nupur::build::symbol(ruby, "last")?, ruby.qtrue())?;
     let held = nupur::build::int(ruby, i64::try_from(fill.len()).unwrap_or(-1))?;
     nupur::rb::method::yield_value(ruby, held.as_value())?;
-    Ok(fill.finish(ruby)?.as_value())
+    Ok(fill.finish()?.as_value())
+}
+
+/// `texts` (an Array of at most 8 Strings) made again, as UTF-8 Strings,
+/// by `string::utf8_strs_trusting`: one protected call for all of them.
+fn strs_made(ruby: &Ruby, texts: Value) -> Result<Value, Error> {
+    let texts =
+        RArray::from_value(texts).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    let n = texts.len().min(8);
+    /* Each String's bytes, copied out first: a borrow of a String's bytes
+     * cannot be held across the call that makes the others. */
+    let mut bufs = [[0u8; 16]; 8];
+    let mut lens = [0usize; 8];
+    for i in 0..n {
+        let s = nupur::rb::RString::from_value(texts.entry(i))
+            .ok_or_else(|| nupur::rb::error::type_error("a String"))?;
+        let bytes = nupur::string::read_bytes(s)?;
+        let k = bytes.len().min(16);
+        if let (Some(buf), Some(len)) = (bufs.get_mut(i), lens.get_mut(i)) {
+            buf.get_mut(..k)
+                .unwrap_or_default()
+                .copy_from_slice(bytes.get(..k).unwrap_or_default());
+            *len = k;
+        }
+    }
+    let mut views: [&[u8]; 8] = [&[]; 8];
+    for ((v, buf), &len) in views.iter_mut().zip(&bufs).zip(&lens) {
+        *v = buf.get(..len).unwrap_or_default();
+    }
+    /* On the stack, where the GC sees them. */
+    let mut made = [ruby.qnil(); 8];
+    nupur::string::utf8_strs_trusting(
+        ruby,
+        views.get(..n).unwrap_or_default(),
+        made.get_mut(..n).unwrap_or_default(),
+    )?;
+    Ok(nupur::build::ary_from(ruby, made.get(..n).unwrap_or_default())?.as_value())
+}
+
+/// `[a.is(b), a.identity_hash == b.identity_hash]`: Ruby's `equal?`, and
+/// whether the identity hashes agree.
+fn same_object(ruby: &Ruby, a: Value, b: Value) -> Result<Value, Error> {
+    let pair = [
+        ruby.boolean(a.is(b)),
+        ruby.boolean(a.identity_hash() == b.identity_hash()),
+    ];
+    Ok(nupur::build::ary_from(ruby, &pair)?.as_value())
+}
+
+/// `programs` (an Array of programs, each an Array of steps such as
+/// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
+/// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
+/// first, and each run's stop (`nil`, or the step a duplicate stopped at).
+fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
+    let programs =
+        RArray::from_value(programs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    let mut m: nupur::build::Machine<'_, 16> = nupur::build::Machine::new(ruby);
+    let stops = nupur::build::ary(ruby, 0)?;
+    for p in 0..programs.len() {
+        let prog = RArray::from_value(programs.entry(p))
+            .ok_or_else(|| nupur::rb::error::type_error("a program"))?;
+        let n = prog.len().min(16);
+        /* Each step's name and text, read first: owned bytes, no values. */
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        let mut texts: Vec<Vec<u8>> = Vec::new();
+        for i in 0..n {
+            let step = RArray::from_value(prog.entry(i))
+                .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
+            let name = nupur::rb::RString::from_value(step.entry(0))
+                .ok_or_else(|| nupur::rb::error::type_error("a step name"))?;
+            names.push(nupur::string::read_bytes(name)?);
+            let text = match nupur::rb::RString::from_value(step.entry(1)) {
+                Some(t) => nupur::string::read_bytes(t)?,
+                None => Vec::new(),
+            };
+            texts.push(text);
+        }
+        let mut ops = [nupur::build::Op::Value(ruby.qnil()); 16];
+        for (i, (op, (name, text))) in ops
+            .iter_mut()
+            .zip(names.iter().zip(&texts))
+            .take(n)
+            .enumerate()
+        {
+            let step = RArray::from_value(prog.entry(i))
+                .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
+            let arg = step.entry(1);
+            let count = || -> Result<u32, Error> {
+                u32::try_from(integer_arg(arg)?.to_u64()?)
+                    .map_err(|_| nupur::rb::error::arg_error("a count past u32"))
+            };
+            let unique = step.entry(2).to_bool();
+            use nupur::build::Op;
+            *op = match name.as_slice() {
+                b"value" => Op::Value(arg),
+                b"str" => Op::Str(text),
+                b"interned" => Op::Interned(text),
+                b"symbol" => Op::Symbol(text),
+                b"int" => Op::Int(integer_arg(arg)?.to_i64()?),
+                b"float" => Op::Float(
+                    Float::from_value(arg)
+                        .ok_or_else(|| nupur::rb::error::type_error("a Float"))?
+                        .to_f64(),
+                ),
+                b"array" => Op::Array(count()?),
+                b"array_extend" => Op::ArrayExtend(count()?),
+                b"hash" => Op::Hash {
+                    pairs: count()?,
+                    unique,
+                },
+                b"hash_open" => Op::HashOpen {
+                    pairs: count()?,
+                    unique,
+                },
+                b"hash_extend" => Op::HashExtend {
+                    pairs: count()?,
+                    unique,
+                },
+                b"hash_close" => Op::HashClose,
+                b"freeze" => Op::Freeze,
+                _ => return Err(nupur::rb::error::arg_error("an unknown step")),
+            };
+        }
+        let stopped = m.run(ops.get(..n).unwrap_or_default())?;
+        let stop = match stopped {
+            None => ruby.qnil(),
+            Some(nupur::build::Stopped::Duplicate { op }) => {
+                nupur::build::int(ruby, i64::try_from(op).unwrap_or(-1))?.as_value()
+            }
+        };
+        nupur::build::push(stops, stop)?;
+    }
+    /* Popped top first, into a stack array, then reversed. */
+    let mut held = [ruby.qnil(); 16];
+    let k = m.len().min(16);
+    for slot in held.iter_mut().take(k) {
+        *slot = m.pop()?;
+    }
+    held.get_mut(..k).unwrap_or_default().reverse();
+    let values = nupur::build::ary_from(ruby, held.get(..k).unwrap_or_default())?;
+    Ok(nupur::build::ary_from(ruby, &[values.as_value(), stops.as_value()])?.as_value())
+}
+
+/// A Hash of `pairs` (a flat Array of at most 16 pairs) made whole by
+/// `HashFill::finish_with`, with no batch before it.
+fn hash_whole(ruby: &Ruby, pairs: Value) -> Result<Value, Error> {
+    let pairs =
+        RArray::from_value(pairs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    /* On the stack, where the GC sees it. */
+    let mut buf = [ruby.qnil(); 32];
+    let n = pairs.len().min(buf.len());
+    for (j, slot) in buf.iter_mut().take(n).enumerate() {
+        *slot = pairs.entry(j);
+    }
+    let fill = nupur::build::HashFill::new(ruby);
+    Ok(fill
+        .finish_with(buf.get(..n).unwrap_or_default())?
+        .as_value())
 }
 
 /* ---- Init ---- */
@@ -1029,6 +1186,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
     m.define_module_function("push_onto", function!(push_onto, 2))?;
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
+    m.define_module_function("hash_whole", function!(hash_whole, 1))?;
+    m.define_module_function("strs_made", function!(strs_made, 1))?;
+    m.define_module_function("same_object", function!(same_object, 2))?;
+    m.define_module_function("machine_run", function!(machine_run, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;

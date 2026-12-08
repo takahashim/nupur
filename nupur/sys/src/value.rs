@@ -56,6 +56,15 @@ impl Value {
         self.0 == other.0
     }
 
+    /// A hash of which object (or immediate) this is - its word, mixed - for
+    /// a cache keyed by identity, as `is` compares. The same for the same
+    /// object while it does not move: a value the GC's stack scan sees is
+    /// pinned, so a cache holding its keys on the stack keeps them right.
+    #[inline(always)]
+    pub fn identity_hash(self) -> u64 {
+        crate::int::wide(crate::int::word(self.0)).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+
     /// `nil`?
     #[inline(always)]
     pub fn is_nil(self) -> bool {

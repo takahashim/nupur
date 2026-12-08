@@ -7,7 +7,7 @@
 #![allow(unsafe_code)]
 
 use crate::rb::value::AsSys;
-use crate::rb::{Error, RString, Ruby};
+use crate::rb::{Error, RString, Ruby, Value};
 
 /// A UTF-8 String holding a copy of `text`; a failed allocation is `Err`
 /// (`NoMemoryError`).
@@ -37,6 +37,16 @@ pub fn utf8_str(ruby: &Ruby, text: &str) -> Result<RString, Error> {
 /// error and never a String marked valid that is not.
 pub fn utf8_str_trusting(ruby: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
     crate::raw::utf8_str_new(ruby, bytes)
+}
+
+/// [`utf8_str_trusting`] of each of `texts`, the String of `texts[i]` into
+/// `out[i]`, in one protected call rather than one a String - for a
+/// parser's values, made a container at a time. `out` must be as long as
+/// `texts` (an internal error otherwise) and on the stack, where the GC
+/// sees it. A failed allocation is `Err` (`NoMemoryError`), with what `out`
+/// holds then left to the GC.
+pub fn utf8_strs_trusting(ruby: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Result<(), Error> {
+    crate::raw::utf8_strs_new(ruby, texts, out)
 }
 
 /// An ASCII-8BIT String holding a copy of `bytes` - a hash, a key, bytes

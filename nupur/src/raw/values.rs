@@ -92,22 +92,19 @@ pub(crate) fn hidden_hash_new(ruby: &Ruby) -> Result<RHash, Error> {
     Ok(h)
 }
 
-/// A Hash being filled, hidden ([`hidden_hash_new`]) until [`show`]: no
-/// Ruby code can find it, so nothing freezes it, walks it or writes into it
-/// meanwhile - which is what lets [`bulk_insert`] use
-/// `rb_hash_bulk_insert`, Ruby's own fill of a Hash it has just made, which
-/// checks neither a frozen Hash nor one under iteration.
+/// A Hash being filled, hidden from its first batch ([`of_pairs`]) until
+/// it is shown ([`show_with`]): no Ruby code can find it, so nothing
+/// freezes it, walks it or writes into it meanwhile - which is what lets
+/// [`bulk_insert`] use `rb_hash_bulk_insert`, Ruby's own fill of a Hash it
+/// has just made, which checks neither a frozen Hash nor one under
+/// iteration.
 ///
-/// [`show`]: HiddenHash::show
+/// [`of_pairs`]: HiddenHash::of_pairs
+/// [`show_with`]: HiddenHash::show_with
 /// [`bulk_insert`]: HiddenHash::bulk_insert
 pub(crate) struct HiddenHash(RHash);
 
 impl HiddenHash {
-    #[inline]
-    pub(crate) fn new(ruby: &Ruby) -> Result<HiddenHash, Error> {
-        hidden_hash_new(ruby).map(HiddenHash)
-    }
-
     /// `pairs` - key, value, key, value - in one call (`rb_hash_bulk_insert`),
     /// a later key's value replacing an earlier one's; a String key is
     /// frozen as `rb_hash_aset` freezes one. A key must be one Ruby hashes
@@ -115,21 +112,36 @@ impl HiddenHash {
     /// refused before the call. Raises `NoMemoryError`.
     #[inline]
     pub(crate) fn bulk_insert(&self, pairs: &[Value]) -> Result<(), Error> {
-        if !pairs.len().is_multiple_of(2) {
-            return Err(crate::rb::error::arg_error(
-                "an odd number of keys and values",
-            ));
-        }
-        for k in pairs.iter().step_by(2) {
-            plain_key_or_refuse(*k)?;
-        }
+        pairs_or_refuse(pairs)?;
         bulk_insert_hidden(self.0, pairs)
     }
 
-    /// One pair, as [`hash_aset`].
+    /// A hidden Hash holding `pairs`, made in one protected call
+    /// ([`hash_of_pairs`]) and hidden before any Ruby code runs.
     #[inline]
-    pub(crate) fn aset(&self, k: Value, v: Value) -> Result<(), Error> {
-        hash_aset(self.0, k, v)
+    pub(crate) fn of_pairs(ruby: &Ruby, pairs: &[Value]) -> Result<HiddenHash, Error> {
+        let h = hash_of_pairs(ruby, pairs)?;
+        // SAFETY: the Hash just made, referenced only from this frame.
+        unsafe { crate::rb::object::obj_hide(crate::rb::ReprValue::as_value(h)) };
+        Ok(HiddenHash(h))
+    }
+
+    /// [`bulk_insert`](Self::bulk_insert) of `pairs`, then
+    /// [`show`](Self::show), in one protected call.
+    #[inline]
+    pub(crate) fn show_with(self, ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
+        pairs_or_refuse(pairs)?;
+        let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
+        let (h, p) = (
+            self.0.as_sys(),
+            pairs.as_ptr().cast::<nupur_sys::value::Value>(),
+        );
+        let class = ruby.class_hash().as_value().as_sys();
+        call_allocating(|inside| unsafe {
+            nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h);
+            nupur_sys::raising::rb_obj_reveal(inside, h, class)
+        })?;
+        Ok(self.0)
     }
 
     /// How many keys it holds.
@@ -137,14 +149,39 @@ impl HiddenHash {
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }
+}
 
-    /// The Hash, shown as one (`rb_obj_reveal`): Ruby code may find it from
-    /// here on. `NoMemoryError` leaves it hidden, for the GC.
-    #[inline]
-    pub(crate) fn show(self, ruby: &Ruby) -> Result<RHash, Error> {
-        obj_reveal(self.0.as_value(), ruby.class_hash().as_value())?;
-        Ok(self.0)
+/// `pairs` as `rb_hash_bulk_insert` takes them: an even count, and every
+/// key one Ruby hashes in C ([`plain_key_or_refuse`]).
+#[inline]
+fn pairs_or_refuse(pairs: &[Value]) -> Result<(), Error> {
+    if !pairs.len().is_multiple_of(2) {
+        return Err(crate::rb::error::arg_error(
+            "an odd number of keys and values",
+        ));
     }
+    for k in pairs.iter().step_by(2) {
+        plain_key_or_refuse(*k)?;
+    }
+    Ok(())
+}
+
+/// A new Hash of `pairs`, whole: `rb_hash_new_capa` and
+/// `rb_hash_bulk_insert` in one protected call. No Ruby code runs between
+/// the two (a collection runs none, and every key is one Ruby hashes in
+/// C), so none can have the Hash before it is whole - and freeze it or walk
+/// it, which `rb_hash_bulk_insert` does not check. Raises `NoMemoryError`.
+#[inline]
+pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
+    pairs_or_refuse(pairs)?;
+    let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
+    let p = pairs.as_ptr().cast::<nupur_sys::value::Value>();
+    let v = call_allocating(|inside| unsafe {
+        let h = nupur_sys::raising::rb_hash_new_capa(inside, n / 2);
+        nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h);
+        h
+    })?;
+    typed(v, RHash::from_value, "a C call made no Hash")
 }
 
 /// `rb_hash_bulk_insert` of `pairs`, checked, into `h` - a [`HiddenHash`]'s

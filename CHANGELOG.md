@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+Breaking - what an extension must change:
+
+- `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
+  answers the fill itself (no `?`), and `finish()` takes no argument.
+
+Added:
+
+- `ReprValue::is` (Ruby's `equal?`) and `ReprValue::identity_hash`: a
+  cache keyed by which object a value is, whose keys it keeps on the stack.
+- `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one
+  protected call, into the caller's array on the stack - for a parser that
+  makes its strings a container at a time.
+- `build::Machine`: a program of `build::Op`s - Strings, Symbols, numbers,
+  Arrays and Hashes made of the values beneath them - run in one protected
+  call over a stack the machine keeps on the caller's stack, each step
+  checked against it as it runs. A Hash still being filled stays hidden
+  from Ruby until closed; a unique Hash whose key repeats stops the run
+  there (`Stopped::Duplicate`).
+
+Changed:
+
+- `build::HashFill` makes its Hash with the first batch, in the same
+  protected call, and `finish_with(pairs)` puts a last batch in as the Hash
+  is shown: a Hash filled by one batch costs one protected call, not three.
+
 ## v0.20.0 (2026-12-08)
 
 Breaking - what an extension must change:
