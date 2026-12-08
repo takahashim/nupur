@@ -46,6 +46,7 @@ SCENARIOS = {
   # Arrays, a Hash, numbers, Symbols and the booleans, built.
   "build" => lambda do |_|
     [NupurTest.ary_bulk(1, 2, 3, 4, 5), NupurTest.yield_hash_last { |*a| a },
+     NupurTest.hash_filled(["a", 1, :b, 2, "c", 3], 2) { |_| nil },
      NupurTest.int_of(7), NupurTest.int_of(2**62), NupurTest.decimal_of(2**100),
      NupurTest.int_from_decimal("9" * 30), NupurTest.float_of_bits(0x3ff0000000000000),
      NupurTest.float_of_bits(0x7fefffffffffffff), NupurTest.symbol_name(:abc), NupurTest.booleans,
@@ -67,9 +68,12 @@ SCENARIOS = {
     made << (revealed = NupurTest::Revealed.new(3, v, "extra"))
     made << (derived = NupurTest::RevealedDerived.new(4, v))
     made << (tabled = NupurTest::Tabled.new)
+    made << (shared = NupurTest::Shared.new(5, [1, "s".freeze].freeze))
+    made << (shared_hidden = NupurTest::Shared.hidden_new(6, :h, "x".freeze))
+    made << (shared_point = NupurTest::SharedPoint.new(7, 8, 2**100))
     tabled[1] = 10
     [holder.bump, holder.held.equal?(v), point.to_a[0, 2], revealed.n, revealed.extra,
-     derived.n, tabled[1], tabled[2]]
+     derived.n, tabled[1], tabled[2], shared.held, shared_hidden.extra, shared_point.to_a]
   end,
   # A Hash walked and copied into Arrays.
   "hash_walk" => lambda do |_|

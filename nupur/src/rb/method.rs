@@ -397,11 +397,14 @@ macro_rules! __trampoline {
 ///
 /// The layer's part holds already: what it keeps for the process is
 /// [`Shareable`](super::Shareable), a non-local exit is pending per thread,
-/// and no wrapped object can leave its Ractor (it is never shareable, and,
-/// its class having no allocator, cannot be copied or moved to another). The
-/// extension's part is its own: its statics, what its methods assume the GVL
-/// serialises (only one Ractor's threads now), and no Marshal hook on a
-/// class of wrapped objects, through which a Ractor would copy one.
+/// and a wrapped object leaves its Ractor only when its type is shareable
+/// (`TypedType::shareable`: frozen, its payload `Sync`); any other is never
+/// shareable and, its class having no allocator, cannot be copied or moved
+/// to another. The extension's part is its own: its statics, what its
+/// methods assume the GVL serialises (only one Ractor's threads now - and a
+/// shareable payload is read by several Ractors at once), and no Marshal
+/// hook on a class of wrapped objects, through which a Ractor would copy
+/// one.
 pub fn declare_ractor_safe(ruby: &Ruby) {
     // SAFETY: under the GVL (`&Ruby`); sets the running thread's extension
     // config.

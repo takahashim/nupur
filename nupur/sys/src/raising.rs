@@ -186,6 +186,7 @@ raising! {
     fn rb_funcallv_public(recv: Value, mid: ID, argc: core::ffi::c_int, argv: *const Value) -> Value;
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_aset(hash: Value, key: Value, val: Value) -> Value;
+    fn rb_hash_bulk_insert(argc: core::ffi::c_long, argv: *const Value, hash: Value);
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_hash_lookup2(hash: Value, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
@@ -198,6 +199,7 @@ raising! {
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_freeze(obj: Value) -> Value;
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
+    fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
     fn rb_respond_to(obj: Value, mid: ID) -> core::ffi::c_int;
     fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
@@ -251,4 +253,21 @@ impl IntoC<VALUE> for *mut c_void {
     fn into_c(self) -> VALUE {
         self as VALUE
     }
+}
+
+unsafe extern "C" {
+    /* Ruby's `rb_ractor_shareable_p` is inline in its header, and this, the
+     * walk it falls back on, is declared only inside it: rb-sys binds
+     * neither. C's `bool` is Rust's. */
+    #[link_name = "rb_ractor_shareable_p_continue"]
+    fn ractor_shareable_p_continue(obj: VALUE) -> bool;
+}
+
+/// `rb_ractor_shareable_p_continue`, inside the protection: the walk of an
+/// object not marked shareable, which marks what it finds shareable.
+#[inline(always)]
+pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool {
+    // SAFETY: the caller's (the module's contract); the token is the
+    // protection and the GVL.
+    unsafe { ractor_shareable_p_continue(obj.into_c()) }
 }

@@ -238,6 +238,18 @@ pub fn fix2long(v: Value) -> i64 {
     i64::from(get_default().fix2long(v.as_raw()))
 }
 
+/// Whether `v` is marked shareable between Ractors: an immediate, or a heap
+/// object with `RUBY_FL_SHAREABLE`. A flag read, so `false` is not "not
+/// shareable": Ruby marks a frozen object only when it is first asked, and
+/// `rb_ractor_shareable_p_continue` (which walks it, allocating) answers
+/// one not marked yet.
+#[inline(always)]
+pub fn marked_shareable_p(v: Value) -> bool {
+    const SHAREABLE: usize = rb_sys::ruby_fl_type::RUBY_FL_SHAREABLE as usize;
+    // SAFETY: a live value; a non-immediate has a header to read.
+    special_const_p(v) || unsafe { rbasic_flags(v) } & SHAREABLE != 0
+}
+
 /// `RB_OBJ_FROZEN` of a heap object.
 #[inline(always)]
 pub unsafe fn frozen_p(v: Value) -> bool {

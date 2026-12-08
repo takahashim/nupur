@@ -225,6 +225,34 @@ fn point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
     Ok(out.as_value())
 }
 
+static SHARED_POINT: EmbeddedType<Point, 1> = EmbeddedType::shareable(c"NupurTest::SharedPoint");
+static SHARED_POINT_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `SharedPoint.new(x, y, v)`: as `Point.new`, of an embedded shareable type.
+fn shared_point_new(ruby: &Ruby, x: Value, y: Value, v: Value) -> Result<Value, Error> {
+    SHARED_POINT.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_POINT_CLASS.defined(ruby)?,
+            data: Point {
+                x: integer_arg(x)?.to_i64()?,
+                y: integer_arg(y)?.to_i64()?,
+            },
+            roots: [v],
+        },
+    )
+}
+
+/// `#to_a`: `[x, y, held]`, read by copy.
+fn shared_point_to_a(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let (p, [held]) = SHARED_POINT.read(this)?;
+    let out: RArray = nupur::build::ary(ruby, 3)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.x)?)?;
+    nupur::build::push(out, nupur::build::int(ruby, p.y)?)?;
+    nupur::build::push(out, held)?;
+    Ok(out.as_value())
+}
+
 /* ---- errors, panics, exits ---- */
 
 /// `wording_of { raise ... }`: the block's `RuntimeError`, rescued, as the
@@ -785,6 +813,119 @@ fn revealed_held(_: &Ruby, this: Value) -> Result<Value, Error> {
     Ok(REVEALED.check(this)?.root::<0>())
 }
 
+/* ---- a wrapped object shared between Ractors ---- */
+
+static SHARED: TypedType<Revealed, 1> = TypedType::shareable(c"NupurTest::Shared");
+static SHARED_CLASS: RbConst<DataClass> = RbConst::new();
+static SHARED_DERIVED: TypedType<Revealed, 1> =
+    TypedType::derived(c"NupurTest::SharedDerived", &SHARED);
+static SHARED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
+
+/// `Shared.new(n, v)`: a shareable object keeping `v`, which must be
+/// shareable already.
+fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
+    let made = SHARED.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_CLASS.defined(ruby)?,
+            data: Revealed {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
+        },
+    )?;
+    Ok(made.value())
+}
+
+/// `Shared.hidden_new(n, v, extra)`: as `new`, through `wrap_hidden`, with
+/// `extra` in a hidden ivar.
+fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let made = SHARED.wrap_hidden(
+        ruby,
+        Birth {
+            klass: SHARED_CLASS.defined(ruby)?,
+            data: Revealed {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
+        },
+        &[(id, extra)],
+        |_| Ok(()),
+    )?;
+    Ok(made.value())
+}
+
+/// `Shared.with_table`: a shareable object asked to keep a hidden table,
+/// which no Ractor may share.
+fn shared_with_table(ruby: &Ruby) -> Result<Value, Error> {
+    let made = SHARED.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_CLASS.defined(ruby)?,
+            data: Revealed { n: 0 },
+            roots: [nupur::table::IntTable::new_hidden(ruby)?],
+        },
+    )?;
+    Ok(made.value())
+}
+
+/// `SharedDerived.new(n, v)`: an object of a type deriving from `Shared`.
+fn shared_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
+    let made = SHARED_DERIVED.wrap(
+        ruby,
+        Birth {
+            klass: SHARED_DERIVED_CLASS.defined(ruby)?,
+            data: Revealed {
+                n: integer_arg(n)?.to_i64()?,
+            },
+            roots: [v],
+        },
+    )?;
+    Ok(made.value())
+}
+
+fn shared_n(_: &Ruby, this: Value) -> Result<i64, Error> {
+    Ok(SHARED.check(this)?.data().n)
+}
+
+fn shared_held(_: &Ruby, this: Value) -> Result<Value, Error> {
+    Ok(SHARED.check(this)?.root::<0>())
+}
+
+fn shared_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    Ok(nupur::rb::object::ivar_get(SHARED.check(this)?.value(), id))
+}
+
+/// A Hash filled through `build::HashFill`: `pairs` (a flat Array of keys
+/// and values) in batches of `batch` pairs, then `[k, v]` alone, yielding
+/// the count held before it is shown - with nothing able to reach it.
+fn hash_filled(ruby: &Ruby, pairs: Value, batch: Value) -> Result<Value, Error> {
+    let pairs =
+        RArray::from_value(pairs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    let batch = usize::try_from(integer_arg(batch)?.to_u64()?)
+        .unwrap_or(1)
+        .clamp(1, 16)
+        * 2;
+    /* On the stack, where the GC sees it: a batch at a time. */
+    let mut buf = [ruby.qnil(); 32];
+    let mut fill = nupur::build::HashFill::new(ruby)?;
+    let mut i = 0;
+    while i < pairs.len() {
+        let n = batch.min(pairs.len() - i);
+        for (j, slot) in buf.iter_mut().take(n).enumerate() {
+            *slot = pairs.entry(i + j);
+        }
+        fill.insert_pairs(buf.get(..n).unwrap_or_default())?;
+        i += n;
+    }
+    fill.aset(nupur::build::symbol(ruby, "last")?, ruby.qtrue())?;
+    let held = nupur::build::int(ruby, i64::try_from(fill.len()).unwrap_or(-1))?;
+    nupur::rb::method::yield_value(ruby, held.as_value())?;
+    Ok(fill.finish(ruby)?.as_value())
+}
+
 /* ---- Init ---- */
 
 static INTERNAL: RbConst<ExceptionClass> = RbConst::new();
@@ -820,6 +961,18 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     REVEALED_DERIVED_CLASS.set(revealed_derived)?;
     revealed_derived.define_singleton_method("new", function!(revealed_derived_new, 2))?;
 
+    let shared = m.define_data_class(ruby, "Shared", None)?;
+    SHARED_CLASS.set(shared)?;
+    shared.define_singleton_method("new", function!(shared_new, 2))?;
+    shared.define_singleton_method("hidden_new", function!(shared_hidden_new, 3))?;
+    shared.define_singleton_method("with_table", function!(shared_with_table, 0))?;
+    shared.define_method("n", method!(shared_n, 0))?;
+    shared.define_method("held", method!(shared_held, 0))?;
+    shared.define_method("extra", method!(shared_extra, 0))?;
+    let shared_derived = m.define_data_class(ruby, "SharedDerived", Some(shared))?;
+    SHARED_DERIVED_CLASS.set(shared_derived)?;
+    shared_derived.define_singleton_method("new", function!(shared_derived_new, 2))?;
+
     let tabled = m.define_data_class(ruby, "Tabled", None)?;
     TABLED_CLASS.set(tabled)?;
     tabled.define_singleton_method("new", function!(tabled_new, 0))?;
@@ -831,6 +984,10 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     POINT_CLASS.set(point)?;
     point.define_singleton_method("new", function!(point_new, 3))?;
     point.define_method("to_a", method!(point_to_a, 0))?;
+    let shared_point = m.define_data_class(ruby, "SharedPoint", None)?;
+    SHARED_POINT_CLASS.set(shared_point)?;
+    shared_point.define_singleton_method("new", function!(shared_point_new, 3))?;
+    shared_point.define_method("to_a", method!(shared_point_to_a, 0))?;
 
     let holder = m.define_data_class(ruby, "Holder", None)?;
     HOLDER_CLASS.set(holder)?;
@@ -871,6 +1028,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
     m.define_module_function("push_onto", function!(push_onto, 2))?;
+    m.define_module_function("hash_filled", function!(hash_filled, 2))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
