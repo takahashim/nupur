@@ -20,6 +20,11 @@ Added:
   checked against it as it runs. A Hash still being filled stays hidden
   from Ruby until closed; a unique Hash whose key repeats stops the run
   there (`Stopped::Duplicate`).
+- `hash::foreach_seq`: several Hashes walked in turn, each as
+  `hash_foreach` walks one, in one protected call - for a writer of an
+  Array of small Hashes, which pays that call for each. Its callback is
+  told where each Hash begins and ends (`hash::Step`), between the walks,
+  where it may run Ruby code and stop before the next Hash.
 - `stack::StackGuard`: `stack_probe`'s check for a recursion that asks it
   at every level, asking Ruby only as the stack goes deeper than it has
   been - a document's many containers at one depth ask nothing.

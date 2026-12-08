@@ -279,16 +279,25 @@ fn arg_error(_: &Ruby) -> Result<(), Error> {
     ))
 }
 
-/// A panic in the method's body (0), in a GVL-released body (1), or in a
-/// Hash walk's callback (2, over `h`).
+/// A panic in the method's body (0), in a GVL-released body (1), in a
+/// Hash walk's callback (2, over `h`), or at the end of a several-Hash
+/// walk's second Hash (3, `h` twice) - outside any `rb_hash_foreach`.
 #[allow(clippy::panic)]
 fn panic_in(ruby: &Ruby, kind: Value, h: Value) -> Result<(), Error> {
     match integer_arg(kind)?.to_i64()? {
         0 => panic!("nupur_test: panic in a method"),
         1 => nupur::gvl::without_gvl(ruby, || panic!("nupur_test: panic without the GVL")),
-        _ => {
+        2 => {
             let h = RHash::from_value(h).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
             nupur::hash::hash_foreach(h, |_, _| panic!("nupur_test: panic in a Hash walk"))
+        }
+        _ => {
+            let h = RHash::from_value(h).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
+            nupur::hash::foreach_seq(ruby, &[h, h], |step| match step {
+                nupur::hash::Step::End(1) => panic!("nupur_test: panic at a walk's end"),
+                _ => Ok(true),
+            })
+            .map(|_| ())
         }
     }
 }
@@ -471,6 +480,33 @@ fn kw_undeclared(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
 fn shape(ruby: &Ruby, args: &[Value]) -> Result<i64, Error> {
     let a = nupur::args::scan(ruby, args, Shape::positional(1, 1))?;
     Ok(if a.optional(0).is_some() { 2 } else { 1 })
+}
+
+/// The Hashes of `hashes` (at most 8) walked in one `foreach_seq`, each
+/// step yielded as `(0, i, nil)` at a Hash's begin, `(1, k, v)` for a pair
+/// and `(2, i, nil)` at its end; a falsy answer stops the walk. How many
+/// Hashes it walked whole.
+fn walk_seq(ruby: &Ruby, hashes: Value) -> Result<usize, Error> {
+    let a = RArray::from_value(hashes).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
+    /* On the stack, where the GC sees them. */
+    let mut run = [nupur::build::hash(ruby)?; 8];
+    let n = a.len().min(run.len());
+    for (i, slot) in run.iter_mut().enumerate().take(n) {
+        *slot =
+            RHash::from_value(a.entry(i)).ok_or_else(|| nupur::rb::error::type_error("a Hash"))?;
+    }
+    let int = |i: usize| -> Result<Value, Error> {
+        let i = i64::try_from(i).map_err(|_| nupur::rb::error::type_error("an index"))?;
+        Ok(nupur::build::int(ruby, i)?.as_value())
+    };
+    nupur::hash::foreach_seq(ruby, &run[..n], |step| {
+        let vals = match step {
+            nupur::hash::Step::Begin(i) => [int(0)?, int(i)?, ruby.qnil()],
+            nupur::hash::Step::Pair(k, v) => [int(1)?, k, v],
+            nupur::hash::Step::End(i) => [int(2)?, int(i)?, ruby.qnil()],
+        };
+        Ok(nupur::rb::method::yield_values(ruby, vals)?.to_bool())
+    })
 }
 
 /// `h`'s pairs, as an Array of `[k, v]`.
@@ -1211,6 +1247,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("strs_made", function!(strs_made, 1))?;
     m.define_module_function("same_object", function!(same_object, 2))?;
     m.define_module_function("machine_run", function!(machine_run, 1))?;
+    m.define_module_function("walk_seq", function!(walk_seq, 1))?;
     m.define_module_function("stack_guard_depth", function!(stack_guard_depth, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;

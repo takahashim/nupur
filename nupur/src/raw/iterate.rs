@@ -113,3 +113,91 @@ pub(crate) fn hash_foreach(
     walk.latch.resume();
     walked.map(|_| ())
 }
+
+/// `rb_hash_foreach` over each of `hashes` in turn, in one protected call:
+/// `visit` is told where each begins and ends (`Step::Begin`, `Step::End`)
+/// and given its pairs, and answers whether to go on - `false` at a
+/// `Begin` stops before that Hash. The Hashes walked whole, in order.
+///
+/// The begins and ends are visited from the walk's own loop, between the
+/// `rb_hash_foreach` calls, never inside one; a raise (as `hash_foreach`'s:
+/// the Hash changed under the walk, the walk nested past what Ruby counts)
+/// comes from inside a call, after the pair callback returned, so it leaves
+/// over the C frames and that loop's frame alone, which holds nothing to
+/// drop. A panic in `visit` is latched, as `hash_foreach` latches one, and
+/// resumed once the C frames are gone.
+pub(crate) fn hashes_foreach(
+    _: &Ruby,
+    hashes: &[RHash],
+    visit: &mut dyn FnMut(crate::hash::Step) -> bool,
+) -> Result<usize, Error> {
+    use crate::hash::Step;
+    struct Walk<'a> {
+        visit: &'a mut dyn FnMut(Step) -> bool,
+        latch: crate::caught::PanicLatch,
+        stopped: bool,
+    }
+    unsafe extern "C" fn each(
+        k: nupur_sys::value::Value,
+        v: nupur_sys::value::Value,
+        arg: *mut c_void,
+    ) -> c_int {
+        const CONTINUE: c_int = nupur_sys::st_retval::ST_CONTINUE as c_int;
+        const STOP: c_int = nupur_sys::st_retval::ST_STOP as c_int;
+        crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
+            // SAFETY: `arg` is the `Walk` the loop passed, live for the walk,
+            // which the loop does not touch until `rb_hash_foreach` returns;
+            // `k` and `v` are the Hash's, live while it is walked.
+            let walk = unsafe { &mut *arg.cast::<Walk<'_>>() };
+            let (k, v) = (Value::from_sys(k), Value::from_sys(v));
+            let Walk { visit, latch, .. } = walk;
+            if latch.guard(false, || visit(Step::Pair(k, v))) {
+                CONTINUE
+            } else {
+                walk.stopped = true;
+                STOP
+            }
+        })
+    }
+    let mut walk = Walk {
+        visit,
+        latch: crate::caught::PanicLatch::new(),
+        stopped: false,
+    };
+    let w = &mut walk as *mut Walk<'_>;
+    let (base, n) = (hashes.as_ptr(), hashes.len());
+    let walked = call(|inside| {
+        let mut done = 0;
+        for i in 0..n {
+            /* Each step derives the walk afresh: none is held across a
+             * `rb_hash_foreach`, whose callback derives its own. */
+            let go = {
+                // SAFETY: the `Walk` above, live for the call; no other
+                // reference to it is live here.
+                let Walk { visit, latch, .. } = unsafe { &mut *w };
+                latch.guard(false, || visit(Step::Begin(i)))
+            };
+            if !go {
+                break;
+            }
+            // SAFETY: `i < n`, the length of `hashes`, lent for the call.
+            let h = unsafe { *base.add(i) };
+            // SAFETY: a live Hash; `each` is given the `Walk`, as above.
+            unsafe { nupur_sys::raising::rb_hash_foreach(inside, h.as_sys(), each, w.cast()) };
+            // SAFETY: as above; the walk is over.
+            let Walk {
+                visit,
+                latch,
+                stopped,
+            } = unsafe { &mut *w };
+            if *stopped || !latch.guard(false, || visit(Step::End(i))) {
+                break;
+            }
+            done = i + 1;
+        }
+        done
+    });
+    /* Out of the C frames: safe to unwind from here. */
+    walk.latch.resume();
+    walked
+}

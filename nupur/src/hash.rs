@@ -5,6 +5,47 @@
 
 use crate::rb::{Error, RArray, RHash, Ruby, Value};
 
+/// A step of [`foreach_seq`]'s walk.
+#[derive(Clone, Copy)]
+pub enum Step {
+    /// Hash `i` is about to be walked.
+    Begin(usize),
+    /// A pair of the Hash being walked.
+    Pair(Value, Value),
+    /// Hash `i` was walked whole.
+    End(usize),
+}
+
+/// Several Hashes walked in turn - each as [`hash_foreach`] walks one - in
+/// one protected call rather than one a Hash: for a writer of an Array of
+/// Hashes, which pays that call for each. `f` is told where each Hash
+/// begins and ends and given its pairs; `Ok(false)` stops the walk there (at
+/// a `Begin`, before that Hash), and the first `Err` stops it and is
+/// returned. `Ok(n)`: the first `n` Hashes were walked whole.
+///
+/// A begin or an end is visited between the Hashes' walks, so `f` may do
+/// there what it does between [`hash_foreach`] calls, Ruby code included -
+/// which may change what it walks next: a writer reading a live Array asks
+/// it again at each `Begin`, and stops there when it changed.
+pub fn foreach_seq(
+    ruby: &Ruby,
+    hashes: &[RHash],
+    mut f: impl FnMut(Step) -> Result<bool, Error>,
+) -> Result<usize, Error> {
+    let mut failed: Option<Error> = None;
+    let done = crate::raw::hashes_foreach(ruby, hashes, &mut |step| match f(step) {
+        Ok(go) => go,
+        Err(e) => {
+            failed = Some(e);
+            false
+        }
+    })?;
+    if failed.is_none() {
+        return Ok(done);
+    }
+    failed.map_or(Ok(done), Err)
+}
+
 /// `h`'s pairs, each handed to `f` in turn; the first `Err` stops the walk
 /// and is returned.
 ///
