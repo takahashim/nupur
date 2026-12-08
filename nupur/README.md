@@ -268,9 +268,13 @@ declares. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
 `rake oom` is the layer's OOM sweep. It builds the test extension with
 `alloc-inject` in a build directory of its own and fails each allocating C
 call and each fallible heap copy of a String in turn, over scenarios that
-build values, read and make Strings, wrap objects, walk a Hash, yield and
-call a method (`script/check_oom.rb`). Each failure must come out as
-`NoMemoryError`, every object Ruby can reach must still work, and the
-scenario run again must answer as before. An extension sweeps its own code
+build values, read and make Strings, wrap objects, walk a Hash, yield, word
+an error and call a method (`script/check_oom.rb`). Each failure must come
+out as `NoMemoryError` - but an error's wording, which runs on an error path
+and must not raise, answers `"error"` instead - every object Ruby can reach
+must still work, and the scenario run again must answer as before. The
+calls swept are those of a scenario's steady state, after a warm-up run: a
+call only a first run makes (an ID interned, a constant looked up) is not
+failed. An extension sweeps its own code
 with the same hooks (`inject::install`); `test/ext/src/oom.rs` is an
 example.

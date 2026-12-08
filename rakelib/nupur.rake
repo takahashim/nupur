@@ -10,7 +10,8 @@ NUPUR_TEST_BUILD = File.expand_path("tmp/nupur_test/#{RUBY_VERSION}", ROOT)
 
 # The same extension built with the layer's OOM-injection hooks
 # (NUPUR_ALLOC_INJECT=1, `--features alloc-inject`), in a build directory of its
-# own: `rake oom` sweeps it, and the specs never see the hooks.
+# own: `rake oom` sweeps it, and the specs never see the hooks - their build
+# drops a NUPUR_ALLOC_INJECT the shell exported.
 NUPUR_OOM_BUILD = File.expand_path("tmp/nupur_test_oom/#{RUBY_VERSION}", ROOT)
 
 def nupur_build_test(dir, env = {})
@@ -27,7 +28,7 @@ end
 namespace :nupur do
   desc "Build nupur's test extension (tmp/nupur_test)"
   task :build do
-    nupur_build_test(NUPUR_TEST_BUILD)
+    nupur_build_test(NUPUR_TEST_BUILD, { "NUPUR_ALLOC_INJECT" => nil })
   end
 
   desc "Run nupur's own specs against its test extension"

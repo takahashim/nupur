@@ -9,8 +9,10 @@
 # and record its result, then run it once per call with that call failing, and
 # verify after each run:
 #
-#   - it raised `NoMemoryError`, or returned the baseline result: a failure is
-#     raised, never answered with less (a truncated String, a short Array);
+#   - it raised `NoMemoryError` (or gave the scenario's stated degraded answer,
+#     `DEGRADES`): a failure is raised, never answered with less (a truncated
+#     String, a short Array), and never swallowed (the baseline answered as
+#     if nothing had failed);
 #   - every object it made that Ruby can reach still works - one made half-way
 #     is never reachable (a hidden object is shown only once whole);
 #   - after a collection, which frees what was made half-way, the scenario run
@@ -189,7 +191,7 @@ sweep("raise", SCENARIOS.keys, :__raise_inject, :__raise_inject_calls, failures)
 sweep("alloc", HEAP, :__alloc_inject, :__alloc_inject_calls, failures)
 
 if failures.empty?
-  puts "check_oom: OK - every injected failure was raised as NoMemoryError or the baseline answered, " \
+  puts "check_oom: OK - every injected failure was raised as NoMemoryError or gave its stated degraded answer, " \
        "every reachable object works, and nothing half-made stayed reachable"
 else
   puts failures.first(40)
