@@ -67,7 +67,7 @@ impl RString {
     /// with the builtin indices (`encoding`'s one table of them). Every strict read asks, so it
     /// is on the hot path: `rb_enc_get` + `rb_utf8_encoding` cost an
     /// attribute read (`Node#[]` in an HTML parser) ~13%.
-    #[inline]
+    #[inline(always)]
     pub fn reads_as_utf8_bytes(self) -> bool {
         crate::encoding::reads_as_utf8_index(self.encoding_index())
     }
@@ -76,7 +76,7 @@ impl RString {
     /// [`reads_as_utf8_bytes`](Self::reads_as_utf8_bytes) asks: from its
     /// flags, with no call. A reader that takes UTF-8 and US-ASCII as text
     /// but binary only when it is ASCII tells the two apart with it.
-    #[inline]
+    #[inline(always)]
     pub fn is_binary(self) -> bool {
         crate::encoding::is_ascii8bit_index(self.encoding_index())
     }
@@ -88,7 +88,7 @@ impl RString {
     /// reader that would otherwise repair or check the bytes itself). A wrong
     /// coderange (another C extension's, a Ruby bug) must never decide what a
     /// `&str` holds: that is [`crate::utf8_copy::Utf8Copy`]'s own check.
-    #[inline]
+    #[inline(always)]
     pub fn cached_utf8(self) -> bool {
         match self.enc_coderange() {
             /* Every byte < 0x80 in an ASCII-compatible encoding. */
@@ -117,7 +117,7 @@ impl RString {
     /// alive, and in place, by this frame, which holds it until `f` returns.
     /// What `f` answers cannot borrow the slice. `rake dylint` holds `f`'s
     /// body as it holds a GVL-released one (`ruby_in_gvl_released_body`).
-    #[inline]
+    #[inline(always)]
     pub fn with_bytes<R>(self, f: impl FnOnce(&[u8]) -> R + Send) -> R {
         // SAFETY: the slice lives for `f`'s call alone, and nothing that runs
         // meanwhile can touch Ruby (above); `self` is a live String.
