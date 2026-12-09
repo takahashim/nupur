@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::machine::{Op, OPEN_MAX};
+use crate::slots::Slots;
 
 /// Why a run stopped before its last step.
 #[derive(Clone, Copy)]
@@ -101,7 +102,7 @@ fn run_in(
     let opens = core::ptr::from_mut(opens);
     call_allocating(|inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
-        let utf8 = unsafe { nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()) };
+        let utf8 = nupur_sys::non_raising::utf8_encoding(inside.ruby());
         // SAFETY: the machine's, lent for the call; nothing else reaches it
         // while the run goes.
         let opens = unsafe { &mut *opens };
@@ -175,9 +176,10 @@ fn run_in(
         };
         /* The text, refused unless its length is a `long`. */
         let fits = |t: &[u8]| -> Result<(), Halt> {
-            match usize::try_from(capacity(t.len())) {
-                Ok(back) if back == t.len() => Ok(()),
-                _ => Err(Halt::Refused("makes a string too large")),
+            if fits_long(t.len()) {
+                Ok(())
+            } else {
+                Err(Halt::Refused("makes a string too large"))
             }
         };
         /* The values from `from` on, as the C array the calls take. */
@@ -207,38 +209,42 @@ fn run_in(
                 Ok(match op {
                     Op::Value(v) => Some(v.as_sys()),
                     Op::Str(t) => {
-                        fits(t)?;
-                        Some(c::rb_utf8_str_new(
-                            inside,
-                            t.as_ptr().cast(),
-                            capacity(t.len()),
-                        ))
+                        let b = nupur_sys::c_args::CBytes::new(t)
+                            .ok_or(Halt::Refused("makes a string too large"))?;
+                        Some(c::rb_utf8_str_new(inside, b))
                     }
                     Op::Interned(t) => {
                         fits(t)?;
-                        let (p, l) = (t.as_ptr().cast(), capacity(t.len()));
-                        Some(c::rb_enc_interned_str(inside, p, l, utf8))
+                        let b = nupur_sys::c_args::CBytes::new(t)
+                            .ok_or(Halt::Refused("makes a string too large"))?;
+                        Some(c::rb_enc_interned_str(inside, b, utf8))
                     }
                     Op::Symbol(t) => {
                         fits(t)?;
-                        let id = c::rb_intern3(inside, t.as_ptr().cast(), capacity(t.len()), utf8);
+                        let b = nupur_sys::c_args::CBytes::new(t)
+                            .ok_or(Halt::Refused("makes a string too large"))?;
+                        let id = c::rb_intern3(inside, b, utf8);
                         Some(c::rb_id2sym(inside, id))
                     }
                     Op::Int(n) => Some(c::rb_ll2inum(inside, n)),
                     Op::Float(f) => Some(c::rb_float_new(inside, f)),
                     Op::Array(n) => {
                         let (from, n) = take(top, n, fl)?;
-                        let a = c::rb_ary_new_from_values(inside, capacity(n), ptr(from));
+                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes an Array too large"))?;
+                        let a = c::rb_ary_new_from_values(inside, vals);
                         top = from;
                         Some(a)
                     }
                     Op::ArrayExtend(n) => {
                         let (from, n) = take(top, n, fl + 1)?;
                         let a = at(top, from - 1)?;
-                        if crate::rb::RArray::from_value(Value::from_sys(a)).is_none() {
+                        let Some(arr) = crate::rb::RArray::from_value(Value::from_sys(a)) else {
                             return Err(Halt::NotArray);
-                        }
-                        c::rb_ary_cat(inside, a, ptr(from), capacity(n));
+                        };
+                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes an Array too large"))?;
+                        c::rb_ary_cat(inside, arr.proof(), vals);
                         top = from;
                         None
                     }
@@ -249,7 +255,12 @@ fn run_in(
                         }
                         let (from, n) = pairs_at(top, pairs, fl)?;
                         let h = c::rb_hash_new_capa(inside, capacity(n / 2));
-                        c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
+                        // SAFETY: `rb_hash_new_capa` made a Hash.
+                        let hs = nupur_sys::non_raising::Hsh::new_unchecked(h);
+                        // `n` is twice the pairs: even.
+                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes a Hash too large"))?;
+                        c::rb_hash_bulk_insert(inside, pairs, hs);
                         // SAFETY: `from < cap`: the slot of a value it held.
                         base.add(from).write(Value::from_sys(h));
                         top = from + 1;
@@ -260,7 +271,7 @@ fn run_in(
                                 nopen += 1;
                             }
                         }
-                        if unique && nupur_sys::non_raising::rhash_size(h) != n / 2 {
+                        if unique && nupur_sys::non_raising::hash_len(hs) != n / 2 {
                             return Err(Halt::Duplicate);
                         }
                         None
@@ -274,10 +285,16 @@ fn run_in(
                             return Err(Halt::Refused("extends no open Hash"));
                         }
                         let h = at(top, fl - 1)?;
-                        let before = nupur_sys::non_raising::rhash_size(h);
-                        c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
+                        /* Found a Hash once, for the sizes before and after. */
+                        let Some(hs) = nupur_sys::non_raising::Hsh::new(h) else {
+                            return Err(Halt::Refused("extends no open Hash"));
+                        };
+                        let before = nupur_sys::non_raising::hash_len(hs);
+                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes a Hash too large"))?;
+                        c::rb_hash_bulk_insert(inside, pairs, hs);
                         top = from;
-                        if unique && nupur_sys::non_raising::rhash_size(h) != before + n / 2 {
+                        if unique && nupur_sys::non_raising::hash_len(hs) != before + n / 2 {
                             return Err(Halt::Duplicate);
                         }
                         None

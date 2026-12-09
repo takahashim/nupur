@@ -31,8 +31,8 @@ use core::ffi::{c_int, c_void};
 use rb_sys::stable_api::{get_default, StableApiDefinition};
 
 use crate::data_type::DataType;
-use crate::value::{Root, Ruby, Value};
-use crate::{rb_encoding, ruby_value_type, size_t, ssize_t, ID};
+use crate::value::{Root, Ruby, Value, QTRUE};
+use crate::{rb_encoding, ruby_value_type, size_t, ssize_t};
 use rb_sys::rb_unblock_function_t;
 use rb_sys::VALUE;
 
@@ -51,7 +51,6 @@ macro_rules! with_gvl {
 with_gvl! {
     fn rb_ascii8bit_encindex() -> c_int;
     fn rb_block_given_p() -> c_int;
-    fn rb_enc_from_index(idx: c_int) -> *mut rb_encoding;
     fn rb_ext_ractor_safe(flag: bool);
     fn rb_gc_adjust_memory_usage(diff: ssize_t);
     fn rb_keyword_given_p() -> c_int;
@@ -63,82 +62,6 @@ with_gvl! {
     ) -> *mut c_void;
     fn rb_usascii_encindex() -> c_int;
     fn rb_utf8_encindex() -> c_int;
-    fn rb_utf8_encoding() -> *mut rb_encoding;
-}
-
-/// `rb_enc_to_index`: an encoding's index - a read of the encoding's own
-/// struct, which needs no GVL.
-///
-/// # Safety
-///
-/// `enc` is one of Ruby's encodings, which live for the process.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "reads a field of an encoding, which lives for the process and is never written"
-    )
-)]
-pub unsafe fn rb_enc_to_index(enc: *const rb_encoding) -> c_int {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_to_index(enc) }
-}
-
-/// `ruby_native_thread_p`: whether this thread is one Ruby made. The one
-/// read that needs no proof - it is the question of whether there is one -
-/// and is safe from any thread.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "asks whether this is a Ruby thread at all, which any thread may ask"
-    )
-)]
-pub fn ruby_native_thread_p() -> bool {
-    // SAFETY: reads the thread-local Ruby keeps for its own threads, and
-    // answers 0 on any other.
-    unsafe { rb_sys::ruby_native_thread_p() != 0 }
-}
-
-/// Whether the stack is nearly spent (`ruby_stack_check`), on a thread Ruby
-/// runs - with the GVL or without it, as each reads its own stack's bounds.
-/// A thread Ruby does not run has no execution context to read, and is
-/// answered "room left", as a build with no probe answers. Safe from any
-/// thread, so it takes no proof.
-#[inline]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "reads the stack only on a thread Ruby made, with the GVL or without it, as `ruby_native_thread_p` answers first"
-    )
-)]
-pub fn ruby_stack_low() -> bool {
-    // SAFETY: `ruby_stack_check` runs only on a thread Ruby made, where it
-    // takes no argument, raises nothing, and reads that thread's bounds.
-    ruby_native_thread_p() && unsafe { rb_sys::ruby_stack_check() != 0 }
-}
-
-/// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
-/// Inline, where `rb_ary_entry` would be a call into Ruby for each
-/// element; the
-/// pointer is read and used at once, with nothing between that could move
-/// the elements or change the length.
-///
-/// # Safety
-///
-/// `ary` is an Array.
-#[inline(always)]
-pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
-    // SAFETY: the contract: a live Array.
-    if i >= unsafe { rarray_len(ary) } {
-        return None;
-    }
-    // SAFETY: `i` is below the length just read, so the element at it is
-    // inside the Array's buffer, and live while the Array is.
-    Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(ary.as_raw()).add(i)) })
 }
 
 /// `rb_obj_hide`: take `obj`'s class away.
@@ -160,27 +83,54 @@ pub fn rb_typeddata_is_kind_of(obj: Value, data_type: &DataType) -> bool {
     unsafe { rb_sys::rb_typeddata_is_kind_of(obj.as_raw(), data_type.as_ptr()) != 0 }
 }
 
+/* ---- a heap object's header ---- */
+
+/// The header every heap object starts with (`RBasic`), at the address a
+/// non-immediate's word is.
+#[inline(always)]
+fn rbasic(v: Value) -> *mut rb_sys::RBasic {
+    v.as_raw() as *mut rb_sys::RBasic
+}
+
 /// A heap object's header flags word (`RBasic::flags`), as bits.
 ///
 /// # Safety
 ///
 /// `v` is a heap object (not an immediate), whose header is `RBasic`.
 #[inline(always)]
-pub unsafe fn rbasic_flags(v: Value) -> usize {
+unsafe fn rbasic_flags(v: Value) -> usize {
     // SAFETY: the contract.
-    crate::int::word(unsafe { (*(v.as_raw() as *const rb_sys::RBasic)).flags })
+    crate::int::word(unsafe { (*rbasic(v)).flags })
+}
+
+/// A heap object's `RBasic::klass` word, raw: `None` for an immediate,
+/// which has no header; 0 for a hidden object, which has no class.
+#[inline(always)]
+fn header_klass_word(v: Value) -> Option<VALUE> {
+    // SAFETY: a heap object, as `special_const_p` has just found.
+    (!special_const_p(v)).then(|| unsafe { (*rbasic(v)).klass })
 }
 
 /// A heap object's class as its header holds it (`RBasic::klass`): no
-/// method call, no singleton class made.
-///
-/// # Safety
-///
-/// As [`rbasic_flags`].
+/// method call, no singleton class made. `None` for an immediate, which
+/// has no header, and for a hidden object, which has no class - a zero
+/// word is no `Value` of Ruby's (it is `false`).
 #[inline(always)]
-pub unsafe fn rbasic_klass(v: Value) -> Value {
-    // SAFETY: the contract; the class lives as long as its instance.
-    unsafe { Value::from_raw((*(v.as_raw() as *const rb_sys::RBasic)).klass) }
+pub fn header_klass(v: Value) -> Option<Value> {
+    // SAFETY: a heap object with a class, which lives as long as its
+    // instance.
+    header_klass_word(v)
+        .filter(|&k| k != 0)
+        .map(|k| unsafe { Value::from_raw(k) })
+}
+
+/// Whether a heap object's header holds `class` as its class: no method
+/// call, no singleton class made. `false` for an immediate, and for a hidden
+/// object (a class is never the zero word).
+#[inline(always)]
+pub fn header_klass_is(v: Value, class: Value) -> bool {
+    /* A zero word is a hidden object's, and Ruby's `false`: no class. */
+    class.as_raw() != 0 && header_klass_word(v) == Some(class.as_raw())
 }
 
 /// Whether `v` is a hidden object: a heap object whose header holds no
@@ -188,8 +138,19 @@ pub unsafe fn rbasic_klass(v: Value) -> Value {
 /// immediate is not.
 #[inline(always)]
 pub fn hidden_p(v: Value) -> bool {
+    header_klass_word(v) == Some(0)
+}
+
+/// Whether `v` is marked shareable between Ractors: an immediate, or a heap
+/// object with `RUBY_FL_SHAREABLE`. A flag read, so `false` is not "not
+/// shareable": Ruby marks a frozen object only when it is first asked, and
+/// `rb_ractor_shareable_p_continue` (which walks it, allocating) answers
+/// one not marked yet.
+#[inline(always)]
+pub fn marked_shareable_p(v: Value) -> bool {
+    const SHAREABLE: usize = rb_sys::ruby_fl_type::RUBY_FL_SHAREABLE as usize;
     // SAFETY: a live value; a non-immediate has a header to read.
-    !special_const_p(v) && unsafe { rbasic_klass(v) }.as_raw() == 0
+    special_const_p(v) || unsafe { rbasic_flags(v) } & SHAREABLE != 0
 }
 
 /// Marks a String's bytes known valid in its encoding - all ASCII
@@ -215,7 +176,7 @@ pub unsafe fn str_mark_coderange(v: Value, ascii: bool) {
     // SAFETY: the contract: a heap object (a String), seen by this thread
     // alone, whose header is `RBasic`.
     unsafe {
-        let basic = v.as_raw() as *mut rb_sys::RBasic;
+        let basic = rbasic(v);
         (*basic).flags = ((*basic).flags & !mask) | mark;
     }
 }
@@ -240,29 +201,12 @@ pub fn fixnum_p(v: Value) -> bool {
     get_default().fixnum_p(v.as_raw())
 }
 
-/// `RB_FIX2LONG`, in Rust's width: `v` must be a Fixnum.
+/// `RB_OBJ_FROZEN`: an immediate (a Fixnum, a Symbol, `nil`) is always
+/// frozen, and only a heap object has a header to read.
 #[inline(always)]
-pub fn fix2long(v: Value) -> i64 {
-    i64::from(get_default().fix2long(v.as_raw()))
-}
-
-/// Whether `v` is marked shareable between Ractors: an immediate, or a heap
-/// object with `RUBY_FL_SHAREABLE`. A flag read, so `false` is not "not
-/// shareable": Ruby marks a frozen object only when it is first asked, and
-/// `rb_ractor_shareable_p_continue` (which walks it, allocating) answers
-/// one not marked yet.
-#[inline(always)]
-pub fn marked_shareable_p(v: Value) -> bool {
-    const SHAREABLE: usize = rb_sys::ruby_fl_type::RUBY_FL_SHAREABLE as usize;
-    // SAFETY: a live value; a non-immediate has a header to read.
-    special_const_p(v) || unsafe { rbasic_flags(v) } & SHAREABLE != 0
-}
-
-/// `RB_OBJ_FROZEN` of a heap object.
-#[inline(always)]
-pub unsafe fn frozen_p(v: Value) -> bool {
-    // SAFETY: the caller's: a non-immediate value.
-    unsafe { get_default().frozen_p(v.as_raw()) }
+pub fn frozen_value_p(v: Value) -> bool {
+    // SAFETY: a heap object, as `special_const_p` has just found.
+    special_const_p(v) || unsafe { get_default().frozen_p(v.as_raw()) }
 }
 
 /// `rb_type`.
@@ -293,46 +237,22 @@ pub fn float_type_p(v: Value) -> bool {
     unsafe { get_default().float_type_p(v.as_raw()) }
 }
 
-/// `RBIGNUM_NEGATIVE_P`.
 #[inline(always)]
-pub unsafe fn bignum_negative_p(v: Value) -> bool {
-    // SAFETY: the caller's: a live Bignum.
-    unsafe { get_default().bignum_negative_p(v.as_raw()) }
-}
-
-/// `RSTRING_LEN`, as a `usize`.
-#[inline(always)]
-pub unsafe fn rstring_len(v: Value) -> usize {
+unsafe fn rstring_len(v: Value) -> usize {
     // SAFETY: the caller's: a live String.
     crate::int::len(unsafe { get_default().rstring_len(v.as_raw()) })
 }
 
-/// `RSTRING_PTR`.
 #[inline(always)]
-pub unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
+unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
     // SAFETY: the caller's: a live String.
     unsafe { get_default().rstring_ptr(v.as_raw()) }
 }
 
-/// `RARRAY_LEN`, as a `usize`.
 #[inline(always)]
-pub unsafe fn rarray_len(v: Value) -> usize {
+unsafe fn rarray_len(v: Value) -> usize {
     // SAFETY: the caller's: a live Array.
     crate::int::len(unsafe { get_default().rarray_len(v.as_raw()) })
-}
-
-/// `RHASH_SIZE`.
-#[inline(always)]
-pub unsafe fn rhash_size(v: Value) -> usize {
-    // SAFETY: the caller's: a live Hash.
-    unsafe { get_default().rhash_size(v.as_raw()) }
-}
-
-/// `NUM2DBL` of a Float.
-#[inline(always)]
-pub unsafe fn num2dbl(v: Value) -> f64 {
-    // SAFETY: the caller's: a live Float.
-    unsafe { get_default().num2dbl(v.as_raw()) }
 }
 
 /// `RTYPEDDATA_GET_DATA`.
@@ -416,44 +336,6 @@ pub unsafe fn str_unlocktmp_of_locked(str: Value) {
     }
 }
 
-/// `rb_enc_get` of a String: the encoding it is tagged with.
-///
-/// # Safety
-///
-/// `str` is a String (not a File, whose encoding is a method call, nor
-/// a Symbol, whose is a String made).
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "rb_enc_get raises for a File (a method call) or a Symbol (a String made); the contract is a String, whose tag it reads"
-    )
-)]
-pub unsafe fn enc_get_of_string(str: Value) -> *mut rb_encoding {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_get(str.as_raw()) }
-}
-
-/// `rb_enc_get_index` of a String: its encoding's index, looked up past
-/// the ones its flags hold inline.
-///
-/// # Safety
-///
-/// `str` is a String.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "rb_enc_get_index raises for a File or a Symbol, as rb_enc_get; the contract is a String, whose index is an ivar read when it is not inline"
-    )
-)]
-pub unsafe fn enc_get_index_of_string(str: Value) -> c_int {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_get_index(str.as_raw()) }
-}
-
 /// `rb_attr_get` of a hidden ivar: one whose name has no `@`. A hidden
 /// object is answered as `nil`, as an ivar never set is: Ruby keeps objects
 /// of its own under such names (a Struct class's `__members__`, an Array
@@ -470,12 +352,11 @@ pub unsafe fn enc_get_index_of_string(str: Value) -> c_int {
         reason = "rb_attr_get raises only RactorIsolationError, and only for an @ name (rb_is_instance_id) of a class, a module or a shareable object read from another Ractor; the contract is a name without @"
     )
 )]
-pub unsafe fn attr_get_hidden(obj: Value, id: ID) -> Value {
+pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
     // SAFETY: the contract; the ivar's value, live while `obj` is, or `nil`.
-    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id)) };
+    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id.as_raw())) };
     if hidden_p(v) {
-        // SAFETY: an immediate.
-        return unsafe { Value::from_raw(rb_sys::Qnil as VALUE) };
+        return obj.ruby().qnil();
     }
     v
 }
@@ -496,7 +377,7 @@ pub unsafe fn attr_get_hidden(obj: Value, id: ID) -> Value {
 )]
 pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
     // SAFETY: the contract.
-    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_raw()) == rb_sys::Qtrue as VALUE }
+    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_raw()) == QTRUE }
 }
 
 /// `rb_class_inherited_p` of two classes or modules: is `sub` `sup` or a
@@ -515,45 +396,30 @@ pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
 )]
 pub unsafe fn class_inherited_p_of_modules(sub: Value, sup: Value) -> bool {
     // SAFETY: the contract.
-    unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == rb_sys::Qtrue as VALUE }
+    unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == QTRUE }
 }
 
-/// `rb_absint_size` of an Integer: the bytes its magnitude takes. Reads its
-/// digits, converts nothing.
+/// `rb_str_set_len(str, 0)` of a String just made: empty it.
 ///
 /// # Safety
 ///
-/// `v` is an Integer.
+/// `str` is an unfrozen String that nothing else holds - so it is not
+/// locked (`rb_str_locktmp`) and its buffer is not shared with another
+/// String, for which `rb_str_set_len` raises too.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "its raise is for a non-Integer, converted by `#to_int`; the contract is an Integer"
-    )
-)]
-pub unsafe fn absint_size_of_integer(v: Value) -> size_t {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_absint_size(v.as_raw(), core::ptr::null_mut()) }
-}
-
-/// `rb_str_set_len(str, 0)` of an unfrozen String: empty it.
-///
-/// # Safety
-///
-/// `str` is an unfrozen String.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "rb_str_set_len raises for a frozen String or a length past its room; the contract is unfrozen, and 0 is within any"
+        reason = "rb_str_set_len raises for a frozen, locked or buffer-sharing String or a length past its room; the contract is a String just made, unfrozen, unlocked and unshared, and 0 is within any room"
     )
 )]
 pub unsafe fn str_empty_unfrozen(str: Value) {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_str_set_len(str.as_raw(), 0) }
 }
+
+/* ---- from a TypedData type's GC callbacks, whose contract is the proof ---- */
 
 /// `rb_gc_mark`, from a TypedData type's mark callback.
 ///
@@ -611,6 +477,44 @@ pub unsafe fn xfree_in_dfree(ptr: *mut c_void) {
     unsafe { rb_sys::ruby_xfree(ptr) }
 }
 
+/* ---- what needs no proof of the GVL ---- */
+
+/// `ruby_native_thread_p`: whether this thread is one Ruby made. The one
+/// read that needs no proof - it is the question of whether there is one -
+/// and is safe from any thread.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        ffi_without_gvl_proof,
+        reason = "asks whether this is a Ruby thread at all, which any thread may ask"
+    )
+)]
+pub fn ruby_native_thread_p() -> bool {
+    // SAFETY: reads the thread-local Ruby keeps for its own threads, and
+    // answers 0 on any other.
+    unsafe { rb_sys::ruby_native_thread_p() != 0 }
+}
+
+/// Whether the stack is nearly spent (`ruby_stack_check`), on a thread Ruby
+/// runs - with the GVL or without it, as each reads its own stack's bounds.
+/// A thread Ruby does not run has no execution context to read, and is
+/// answered "room left", as a build with no probe answers. Safe from any
+/// thread, so it takes no proof.
+#[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        ffi_without_gvl_proof,
+        reason = "reads the stack only on a thread Ruby made, with the GVL or without it, as `ruby_native_thread_p` answers first"
+    )
+)]
+pub fn ruby_stack_low() -> bool {
+    // SAFETY: `ruby_stack_check` runs only on a thread Ruby made, where it
+    // takes no argument, raises nothing, and reads that thread's bounds.
+    ruby_native_thread_p() && unsafe { rb_sys::ruby_stack_check() != 0 }
+}
+
 /// The running Ruby's API `MAJOR.MINOR`, read from the `ruby_api_version`
 /// it exports (three ints, whose layout no Ruby changes). Needs no proof:
 /// libruby is loaded before any of this runs.
@@ -619,4 +523,327 @@ pub fn running_api_version() -> (i64, i64) {
     // SAFETY: an immutable `const int[3]` libruby exports, read by value.
     let (major, minor) = unsafe { (rb_sys::ruby_api_version[0], rb_sys::ruby_api_version[1]) };
     (i64::from(major), i64::from(minor))
+}
+
+/* ---- a value proved to be of a kind, read with no check of its own ---- */
+
+macro_rules! kind {
+    ($(#[$doc:meta])* $name:ident, $test:expr) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy)]
+        #[repr(transparent)]
+        pub struct $name(Value);
+
+        impl $name {
+            /// `v` as this kind, found by testing it: the one test, whose
+            /// answer every read of the kind then rests on.
+            #[inline(always)]
+            pub fn new(v: Value) -> Option<$name> {
+                let test: fn(Value) -> bool = $test;
+                test(v).then_some($name(v))
+            }
+
+            /// `v`, which the caller knows to be one.
+            ///
+            /// # Safety
+            ///
+            /// `v` is of this kind, and stays so: an object's type never
+            /// changes after it is made.
+            #[inline(always)]
+            pub const unsafe fn new_unchecked(v: Value) -> $name {
+                $name(v)
+            }
+
+            /// The value, as the plain one.
+            #[inline(always)]
+            pub const fn as_value(self) -> Value {
+                self.0
+            }
+        }
+    };
+}
+
+kind!(
+    /// A String.
+    Str,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_STRING
+);
+kind!(
+    /// An Array.
+    Ary,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_ARRAY
+);
+kind!(
+    /// A Float: a flonum or a heap Float.
+    Flo,
+    float_type_p
+);
+
+/// A String's header flags word, as bits.
+#[inline(always)]
+pub fn string_flags(s: Str) -> usize {
+    // SAFETY: a String is a heap object, whose header is `RBasic`.
+    unsafe { rbasic_flags(s.0) }
+}
+
+/// `RSTRING_LEN`, as a `usize`.
+#[inline(always)]
+pub fn string_len(s: Str) -> usize {
+    // SAFETY: a String, by its kind.
+    unsafe { rstring_len(s.0) }
+}
+
+/// A String's buffer and length in bytes (`RSTRING_PTR`, `RSTRING_LEN`).
+/// The pointer is good only while nothing can move, grow or free the buffer.
+#[inline(always)]
+pub fn string_parts(s: Str) -> (*const core::ffi::c_char, usize) {
+    // SAFETY: a String, by its kind.
+    unsafe { (rstring_ptr(s.0), rstring_len(s.0)) }
+}
+
+/// `RARRAY_LEN`, as a `usize`.
+#[inline(always)]
+pub fn array_len(a: Ary) -> usize {
+    // SAFETY: an Array, by its kind.
+    unsafe { rarray_len(a.0) }
+}
+
+/// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
+/// Inline, where `rb_ary_entry` would be a call into Ruby for each element;
+/// the pointer is read and used at once, with nothing between that could
+/// move the elements or change the length.
+#[inline(always)]
+pub fn array_get(a: Ary, i: usize) -> Option<Value> {
+    if i >= array_len(a) {
+        return None;
+    }
+    // SAFETY: `i` is below the length just read, so the element at it is
+    // inside the Array's buffer, and live while the Array is.
+    Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(a.0.as_raw()).add(i)) })
+}
+
+/// `NUM2DBL` of a Float.
+#[inline(always)]
+pub fn float_value(f: Flo) -> f64 {
+    // SAFETY: a Float (flonum or heap), by its kind.
+    unsafe { get_default().num2dbl(f.0.as_raw()) }
+}
+
+kind!(
+    /// A Symbol, static or dynamic.
+    Sym,
+    symbol_p
+);
+kind!(
+    /// A Class.
+    Cls,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_CLASS
+);
+kind!(
+    /// A Module that is not a Class.
+    Mdl,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_MODULE
+);
+kind!(
+    /// A Class or a Module: what holds constants and methods.
+    Nsp,
+    |v| matches!(
+        rb_type(v),
+        ruby_value_type::RUBY_T_CLASS | ruby_value_type::RUBY_T_MODULE
+    )
+);
+
+impl Cls {
+    /// The Class as a namespace.
+    #[inline(always)]
+    pub const fn namespace(self) -> Nsp {
+        Nsp(self.0)
+    }
+}
+
+impl Mdl {
+    /// The Module as a namespace.
+    #[inline(always)]
+    pub const fn namespace(self) -> Nsp {
+        Nsp(self.0)
+    }
+}
+
+kind!(
+    /// A Hash.
+    Hsh,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_HASH
+);
+kind!(
+    /// An Integer: a Fixnum or a Bignum.
+    Int,
+    integer_type_p
+);
+
+/// `RHASH_SIZE`.
+#[inline(always)]
+pub fn hash_len(h: Hsh) -> usize {
+    // SAFETY: a Hash, by its kind.
+    unsafe { get_default().rhash_size(h.0.as_raw()) }
+}
+
+/// An Integer found to be a Bignum: a heap object whose header the `big*`
+/// calls read. Made only by [`Int::split`].
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct Big(Value);
+
+impl Big {
+    /// The value, as the plain one.
+    #[inline(always)]
+    pub const fn as_value(self) -> Value {
+        self.0
+    }
+}
+
+/// What an [`Int`] is, found by the one test of its tag.
+#[derive(Clone, Copy)]
+pub enum IntKind {
+    /// A Fixnum, with its value.
+    Fixnum(i64),
+    /// A Bignum.
+    Bignum(Big),
+}
+
+impl Int {
+    /// A Fixnum with its value, or a Bignum: the Integer's one branch, which
+    /// the reads that follow rest on.
+    #[inline(always)]
+    pub fn split(self) -> IntKind {
+        let api = get_default();
+        if api.fixnum_p(self.0.as_raw()) {
+            IntKind::Fixnum(i64::from(api.fix2long(self.0.as_raw())))
+        } else {
+            /* An Integer that is no Fixnum is a Bignum. */
+            IntKind::Bignum(Big(self.0))
+        }
+    }
+}
+
+/// `RBIGNUM_NEGATIVE_P`.
+#[inline(always)]
+pub fn bignum_negative_p(b: Big) -> bool {
+    // SAFETY: a Bignum, by its kind.
+    unsafe { get_default().bignum_negative_p(b.0.as_raw()) }
+}
+
+/// `rb_absint_size` of a Bignum: the bytes its magnitude takes. Reads its
+/// digits, converts nothing.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "its raise is for a non-Integer, converted by `#to_int`; a Big is one"
+    )
+)]
+pub fn bignum_absint_size(b: Big) -> size_t {
+    // SAFETY: a Bignum, by its kind.
+    unsafe { rb_sys::rb_absint_size(b.0.as_raw(), core::ptr::null_mut()) }
+}
+
+/* ---- encodings ---- */
+
+/// One of Ruby's encodings: a `rb_encoding` that lives for the process and
+/// is complete - an encoding not yet loaded is rewritten when it loads, so
+/// none is made of one. Made only of what a call of Ruby's answered with
+/// that is loaded: the UTF-8 encoding, a String's (which names one in use),
+/// one `rb_enc_find_index` found (it loads), `rb_to_encoding`'s - so it is no
+/// pointer of anyone's making, and no field of it is written again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Enc(core::ptr::NonNull<rb_encoding>);
+
+impl Enc {
+    /// The encoding at `p`, which a C call answered with.
+    #[inline(always)]
+    pub(crate) fn from_c(p: *const rb_encoding) -> Option<Enc> {
+        core::ptr::NonNull::new(p.cast_mut()).map(Enc)
+    }
+
+    #[inline(always)]
+    pub(crate) fn as_ptr(self) -> *const rb_encoding {
+        self.0.as_ptr()
+    }
+
+    /// `rb_enc_to_index`: its index, as a String's flags carry it.
+    #[inline(always)]
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        allow(
+            ffi_without_gvl_proof,
+            reason = "reads a field of an encoding, which lives for the process and is never written"
+        )
+    )]
+    pub fn index(self) -> c_int {
+        // SAFETY: one of Ruby's encodings, which live for the process; the
+        // read of its index field raises nothing and needs no GVL, for the
+        // field is never written.
+        unsafe { rb_sys::rb_enc_to_index(self.as_ptr()) }
+    }
+
+    /// The encoding's name, as Ruby spells it.
+    #[inline]
+    pub fn name(self) -> &'static core::ffi::CStr {
+        // SAFETY: a live encoding's name is a NUL-terminated C string that
+        // lives as long as the encoding, which is the process.
+        unsafe { core::ffi::CStr::from_ptr((*self.as_ptr()).name) }
+    }
+}
+
+/// `rb_utf8_encoding`: Ruby's UTF-8, an immutable global.
+#[inline(always)]
+pub fn utf8_encoding(_: &Ruby) -> Enc {
+    // SAFETY: an immutable global, answered with the GVL held (`&Ruby`); a
+    // pointer to a static, never null.
+    unsafe { Enc(core::ptr::NonNull::new_unchecked(rb_sys::rb_utf8_encoding())) }
+}
+
+/// `rb_enc_from_index`: the encoding at `idx`, `None` for none.
+///
+/// # Safety
+/// `idx` is an index `rb_enc_find_index` answered (which loads the encoding),
+/// or one a String's tag holds: its encoding is loaded.
+#[inline(always)]
+pub(crate) unsafe fn enc_loaded_at(idx: c_int) -> Option<Enc> {
+    // SAFETY: a table read; the contract says what it finds is complete.
+    Enc::from_c(unsafe { rb_sys::rb_enc_from_index(idx) })
+}
+
+/// `rb_enc_get` of a String: the encoding it is tagged with.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_enc_get raises for a File (a method call) or a Symbol (a String made); a Str is a String, whose tag it reads"
+    )
+)]
+pub fn string_encoding(s: Str) -> Enc {
+    // SAFETY: a String, by its kind; Ruby answers the encoding its tag names,
+    // one of its table's, never null.
+    unsafe {
+        Enc(core::ptr::NonNull::new_unchecked(rb_sys::rb_enc_get(
+            s.0.as_raw(),
+        )))
+    }
+}
+
+/// `rb_enc_get_index` of a String: its encoding's index, looked up past the
+/// ones its flags hold inline.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_enc_get_index raises for a File or a Symbol, as rb_enc_get; a Str is a String, whose index is an ivar read when it is not inline"
+    )
+)]
+pub fn string_encoding_index(s: Str) -> c_int {
+    // SAFETY: a String, by its kind.
+    unsafe { rb_sys::rb_enc_get_index(s.0.as_raw()) }
 }

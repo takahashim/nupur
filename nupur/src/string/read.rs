@@ -284,11 +284,8 @@ pub fn to_utf8(
 pub fn read_bytes(s: RString) -> Result<Vec<u8>, Error> {
     let len = s.len();
     let mut v = Vec::new();
-    if !crate::utf8_copy::reserve_exact(&mut v, len) {
-        return Err(Error::new(
-            crate::rb::Builtin::NoMemoryError,
-            "failed to allocate memory",
-        ));
+    if !crate::heap::reserve_exact(&mut v, len) {
+        return Err(crate::rb::error::no_memory());
     }
     /* Nothing ran between the length read and the copy, so the room holds
      * the String; a copy that fell short would hand back a truncated secret,

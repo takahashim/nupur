@@ -165,11 +165,29 @@ pub fn capacity(n: usize) -> c_long {
     c_long::try_from(n).unwrap_or(c_long::MAX)
 }
 
-/// `rb_sys::posfixable`'s argument, for the test that holds [`posfixable`]
-/// to it.
-#[cfg(test)]
-fn as_ulong(n: u64) -> Option<core::ffi::c_ulong> {
-    core::ffi::c_ulong::try_from(n).ok()
+/// A length that fits a C `long` (2^31 - 1 on Windows): what a call that
+/// takes one is handed, so no `long` is named outside this module.
+#[derive(Clone, Copy)]
+pub(crate) struct Length(c_long);
+
+impl Length {
+    /// `n`, or `None` past a `long`.
+    #[inline]
+    pub(crate) fn new(n: usize) -> Option<Length> {
+        c_long::try_from(n).ok().map(Length)
+    }
+
+    /// The C `long`.
+    #[inline]
+    pub(crate) const fn get(self) -> c_long {
+        self.0
+    }
+}
+
+/// A count as a C `int`, or `None` past one.
+#[inline]
+pub(crate) fn exact_int(n: usize) -> Option<core::ffi::c_int> {
+    core::ffi::c_int::try_from(n).ok()
 }
 
 /// A word Ruby hands out (a `VALUE`) as a `usize`: the two are the same
@@ -191,6 +209,12 @@ pub fn wide(n: usize) -> u64 {
 mod tests {
     use super::*;
     use rb_sys::stable_api::{get_default, StableApiDefinition};
+
+    /// `rb_sys::posfixable`'s argument, for the test that holds
+    /// [`posfixable`] to it.
+    fn as_ulong(n: u64) -> Option<core::ffi::c_ulong> {
+        core::ffi::c_ulong::try_from(n).ok()
+    }
 
     /// A Windows `long`: 2^30 - 1 is the largest Fixnum, and a 64-bit key
     /// with anything in its high half is far past it.

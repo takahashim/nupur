@@ -101,7 +101,7 @@ pub(super) fn typed_data_known(v: Value, ty: &'static DataType) -> *mut c_void {
 const MALLOC_ALIGN: usize = 2 * core::mem::size_of::<usize>();
 
 /// Make a `klass` object of data type `ty` with room for an envelope, and
-/// write `data` and `roots` into it: `TypedData_Make_Struct`, the C API's own
+/// write `body`, `roots` and `tables` into it: `TypedData_Make_Struct`, the C API's own
 /// way to make an object with its data, for every type - embedded or not,
 /// which only decides where Ruby puts the data (`rtypeddata_get_data` finds it
 /// either way).
@@ -125,18 +125,20 @@ const MALLOC_ALIGN: usize = 2 * core::mem::size_of::<usize>();
 /// protected call - drops the payload.
 ///
 /// # Safety
-/// Under the GVL; `ty` must be the type of `T` with `N` slots; each root is
-/// a live value.
-pub(super) unsafe fn wrap_built<T, const N: usize>(
+/// Under the GVL; `ty` must be the type of body `B` with `N` value slots
+/// and `M` table slots; each root and table is a live value.
+pub(super) unsafe fn wrap_built<B, const N: usize, const M: usize>(
     klass: nupur_sys::value::Value,
     ty: &'static DataType,
-    data: T,
+    body: B,
     roots: [nupur_sys::value::Root; N],
+    tables: [nupur_sys::value::Root; M],
 ) -> Result<nupur_sys::value::Value, Error> {
-    const { assert!(core::mem::size_of::<Envelope<T, N>>() != 0) };
-    const { assert!(core::mem::align_of::<Envelope<T, N>>() <= MALLOC_ALIGN) };
-    let obj = crate::raw::typed_object_zalloc(klass, core::mem::size_of::<Envelope<T, N>>(), ty)?;
-    let p = data_pointer(obj) as *mut Envelope<T, N>;
+    const { assert!(core::mem::size_of::<Envelope<B, N, M>>() != 0) };
+    const { assert!(core::mem::align_of::<Envelope<B, N, M>>() <= MALLOC_ALIGN) };
+    let size = core::mem::size_of::<Envelope<B, N, M>>();
+    let obj = crate::raw::typed_object_zalloc(klass, size, ty)?;
+    let p = data_pointer(obj) as *mut Envelope<B, N, M>;
     if p.is_null() {
         return Err(crate::rb::error::internal_error(
             "a TypedData object was made without its data",
@@ -145,6 +147,10 @@ pub(super) unsafe fn wrap_built<T, const N: usize>(
     /* The roots are read here, after the allocation - the one point a
      * collection can run - so they stayed on this frame across it; from
      * here the mark sees them in the slots. */
-    p.write(Envelope { roots, data });
+    p.write(Envelope {
+        roots,
+        tables,
+        body,
+    });
     Ok(obj)
 }

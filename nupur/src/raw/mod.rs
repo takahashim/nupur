@@ -30,7 +30,7 @@
 //! one table in the lints (`nupur_lints`' `NON_RAISING`, every function
 //! not in it taken to raise), and `rake dylint` fails on a call of Ruby's C
 //! in this module outside [`call`] - a read that raises nothing belongs with
-//! the values (`rb::value`, `rb::object` for an object's ivars and class,
+//! the values (`rb::value`, `rb::object` for an object's hidden ivars,
 //! `rb::method` for the current frame) - and on a
 //! `call` that protects nothing. The protection itself, `$!` and the calls
 //! that raise on purpose are [`protect`]'s, the one part held to neither.
@@ -42,7 +42,7 @@
 /* Every wrapper's contract is the module's, stated once above. */
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use crate::rb::value::AsSys;
 use crate::rb::ReprValue;
@@ -63,27 +63,103 @@ pub(crate) use protect::{
 
 /* ---- what the value-level wrappers share ---- */
 
+/// A typed handle a C call makes, with the words for a call that made
+/// another kind: the pair is here once, so no wrapper words one type's
+/// failure with another's.
+trait Made: Sized {
+    /// The whole message, a literal: [`typed`] runs on the path that raises
+    /// a caught panic, which must stay `fmt`-free (`rake no_unwind`).
+    const NOT_MADE: &'static str;
+    /// `v` as this type, if it is one.
+    fn of(v: Value) -> Option<Self>;
+}
+
+macro_rules! made {
+    ($($ty:ident => $what:literal,)*) => {$(
+        impl Made for $ty {
+            const NOT_MADE: &'static str = concat!("a C call made no ", $what);
+            #[inline]
+            fn of(v: Value) -> Option<$ty> {
+                $ty::from_value(v)
+            }
+        }
+    )*};
+}
+
+made! {
+    RString => "String",
+    RArray => "Array",
+    RHash => "Hash",
+    RClass => "Class",
+    RModule => "Module",
+    Symbol => "Symbol",
+    Integer => "Integer",
+    Float => "Float",
+}
+
 /// The live value a wrapped C call returned, as a `T` - checked to be one, so
 /// a C function that answered with another kind is an error, not a value read
 /// as the wrong type.
 #[inline]
-fn typed<T>(
-    v: nupur_sys::value::Value,
-    of: fn(Value) -> Option<T>,
-    what: &'static str,
-) -> Result<T, Error> {
-    /* `what` is the whole message, a literal: this runs on the path that
-     * raises a caught panic, which must stay `fmt`-free (`rake no_unwind`). */
-    of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(what))
+fn typed<T: Made>(v: nupur_sys::value::Value) -> Result<T, Error> {
+    T::of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(T::NOT_MADE))
 }
 
-/// A length or count for the C API's `long` or `int` (whichever the call's
-/// parameter is); `ArgumentError` with `what` for one it cannot hold - a
-/// `long` past 2^31 on Windows. `what` is the whole message, a literal, as
-/// [`typed`]'s is.
+/// Whether a text of `len` bytes has a length a `long` holds:
+/// `int::capacity` answers the largest `long` for one past it, so a call
+/// handed that would read a text cut short.
 #[inline]
-fn c_len<L: TryFrom<usize>>(n: usize, what: &'static str) -> Result<L, Error> {
-    L::try_from(n).map_err(|_| crate::rb::error::arg_error(what))
+fn fits_long(len: usize) -> bool {
+    usize::try_from(crate::int::capacity(len)).ok() == Some(len)
+}
+
+/// `vals` as the C array and `int` count a call takes; `ArgumentError`
+/// with `what` for a count an `int` cannot hold. `Value` is
+/// `repr(transparent)` over `nupur_sys`'s, itself over `VALUE`, so the
+/// slice is that array. The values stay where the caller keeps them - on
+/// its stack, for the GC.
+#[inline]
+fn c_args<'a>(
+    vals: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CArgs<'a>, Error> {
+    nupur_sys::c_args::CArgs::new(c_sys_values(vals))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// [`c_args`] for a call that takes a `long` length.
+#[inline]
+fn c_values<'a>(
+    vals: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CValues<'a>, Error> {
+    nupur_sys::c_args::CValues::new(c_sys_values(vals))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// [`c_values`] for keys and values in pairs: an odd length is refused too.
+#[inline]
+fn c_pairs<'a>(
+    pairs: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CPairs<'a>, Error> {
+    nupur_sys::c_args::CPairs::new(c_sys_values(pairs))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// `bytes` as the pointer and `long` length a call takes; `ArgumentError`
+/// with `what` for a length a `long` cannot hold.
+#[inline]
+fn c_text<'a>(bytes: &'a [u8], what: &'static str) -> Result<nupur_sys::c_args::CBytes<'a>, Error> {
+    nupur_sys::c_args::CBytes::new(bytes).ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// `vals` as a slice of `nupur_sys`'s values, which `Value` is
+/// `repr(transparent)` over.
+#[inline]
+fn c_sys_values(vals: &[Value]) -> &[nupur_sys::value::Value] {
+    // SAFETY: the same layout, by `repr(transparent)`; the same length.
+    unsafe { core::slice::from_raw_parts(vals.as_ptr().cast(), vals.len()) }
 }
 
 /* ---- the rest, by what it wraps ---- */
@@ -92,10 +168,11 @@ mod check;
 mod data;
 mod define;
 mod exception;
+mod invoke;
 mod iterate;
 #[cfg(feature = "machine")]
 mod machine;
-mod slots;
+mod object;
 mod string;
 mod symbol;
 mod values;
@@ -103,12 +180,11 @@ pub(crate) use check::*;
 pub(crate) use data::*;
 pub(crate) use define::*;
 pub(crate) use exception::*;
+pub(crate) use invoke::*;
 pub(crate) use iterate::*;
 #[cfg(feature = "machine")]
 pub(crate) use machine::*;
-#[cfg(feature = "machine")]
-pub(crate) use slots::Slots;
-pub(crate) use slots::Sparse;
+pub(crate) use object::*;
 pub(crate) use string::*;
 pub(crate) use symbol::*;
 pub(crate) use values::*;

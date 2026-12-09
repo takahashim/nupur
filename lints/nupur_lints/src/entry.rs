@@ -15,8 +15,9 @@
 //! - `finish` / `finish_cary`: in the expansion of nupur's `method!` /
 //!   `function!` (`__trampoline!`), the trampolines Ruby is handed (and
 //!   `finish` in `finish_cary`, beside it);
-//! - `run_init`: in an `extern "C"` function named `Init_*`, which Ruby
-//!   calls as the extension loads;
+//! - `run_init`: in the expansion of nupur's `init!`, the `extern "C"`
+//!   function named `Init_*` Ruby calls as the extension loads - an
+//!   `Init_*` written by hand could be called from anywhere else as well;
 //! - `nupur_sys`'s own maker, `nupur_sys::value::Ruby::assume_gvl`, which
 //!   is `pub` for Nupur: in `entry_token` alone (`GVL_ASSUMERS`).
 //!
@@ -62,6 +63,8 @@ const GVL_ASSUMERS: &[&str] = &["nupur::rb::method::entry_token"];
 /// `#[macro_export]` macro is named at the crate's root but defined where it
 /// is written, so it is matched by its crate and its name.
 const TRAMPOLINE_MACROS: &[&str] = &["method", "function", "__trampoline"];
+/// The macro whose expansion is the extension's `Init_*`.
+const INIT_MACROS: &[&str] = &["init"];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     if !is_extension(cx) {
@@ -73,11 +76,12 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     let target = path_of(cx, did);
     let allowed = if TRAMPOLINES.contains(&target.as_str()) {
         /* `finish_cary` is `finish` for an arity -1 method, beside it. */
-        from_trampoline_macro(cx, expr.span) || module_of(cx, expr.hir_id) == "nupur::rb::method"
+        from_nupur_macro(cx, expr.span, TRAMPOLINE_MACROS)
+            || module_of(cx, expr.hir_id) == "nupur::rb::method"
     } else if FUNC_MAKERS.contains(&target.as_str()) {
-        from_trampoline_macro(cx, expr.span)
+        from_nupur_macro(cx, expr.span, TRAMPOLINE_MACROS)
     } else if target == RUN_INIT {
-        in_init_function(cx, expr)
+        from_nupur_macro(cx, expr.span, INIT_MACROS) && in_init_function(cx, expr)
     } else if target == GVL_ASSUME {
         GVL_ASSUMERS.contains(&enclosing_fn(cx, expr).as_str())
     } else {
@@ -94,19 +98,18 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         None,
         "a `Ruby` token is made only where Ruby calls in with the GVL held: \
          `finish` in a `method!` / `function!` trampoline, `run_init` in the \
-         extension's `extern \"C\" fn Init_*`, and `nupur_sys`'s maker in \
+         extension's `Init_*` made by `nupur::init!`, and `nupur_sys`'s maker in \
          `rb::method::entry_token` alone (GVL_ASSUMERS); a method Ruby calls \
          is made with `method!` / `function!`, never `Func::new*` / `cary`",
     );
 }
 
-/// Whether `span` comes from the expansion of one of nupur's trampoline
-/// macros, at any depth.
-fn from_trampoline_macro(cx: &LateContext<'_>, span: Span) -> bool {
+/// Whether `span` comes from the expansion of one of nupur's `macros`, at
+/// any depth.
+fn from_nupur_macro(cx: &LateContext<'_>, span: Span, macros: &[&str]) -> bool {
     span.macro_backtrace().any(|expn| {
         expn.macro_def_id.is_some_and(|m| {
-            path_of(cx, m).starts_with("nupur::")
-                && TRAMPOLINE_MACROS.contains(&cx.tcx.item_name(m).as_str())
+            path_of(cx, m).starts_with("nupur::") && macros.contains(&cx.tcx.item_name(m).as_str())
         })
     })
 }

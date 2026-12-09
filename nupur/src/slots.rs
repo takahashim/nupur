@@ -3,7 +3,10 @@
 //! where an initialized one is cleared on every call that makes it.
 //! [`Slots`], filled from the front - a `Machine`'s stack and a `Program`'s
 //! steps (the `machine` feature) - and [`Sparse`], written in any order: a
-//! [`Table`](crate::stack::Table).
+//! [`Table`](crate::stack::Table). Ruby-free: what is kept in one is the
+//! user's to keep where the GC sees it.
+
+#![allow(unsafe_code)]
 
 use core::mem::MaybeUninit;
 

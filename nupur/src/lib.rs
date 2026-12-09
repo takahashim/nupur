@@ -85,8 +85,10 @@
 //!   make shareable - unless the type is declared shareable
 //!   ([`typed::TypedType::shareable`]): then its payload is `Sync` by the
 //!   constructor's bound, what its slots keep is shareable already, and
-//!   the object is frozen and marked shareable as it is made. An extension
-//!   opts in at `Init_`
+//!   the object is frozen and marked shareable as it is made. A hidden
+//!   ivar of an object Ractors share - a class, a module - takes only a
+//!   shareable value ([`rb::object::ivar_set`]): Ruby checks `@` names
+//!   alone. An extension opts in at `Init_`
 //!   ([`rb::method::declare_ractor_safe`]).
 //!
 //! Most of these are types and dependencies. What they cannot state rests on
@@ -167,7 +169,7 @@
 //! - **The GVL's token is made only where Ruby calls in.** That Ruby called
 //!   the code in, holding the GVL, is a fact about the caller, which no type
 //!   states. [`rb::method::run_init`] is called from the extension's
-//!   `extern "C" fn Init_*` alone, [`rb::method::finish`] from the
+//!   `Init_*` that [`init!`] makes alone, [`rb::method::finish`] from the
 //!   `method!` / `function!` expansions alone, and `nupur_sys`'s maker
 //!   (`Ruby::assume_gvl`) from `rb::method::entry_token` alone. Checked by
 //!   `gvl_token_outside_entry`, not the compiler: `assume_gvl` is `pub`.
@@ -224,6 +226,9 @@ pub(crate) mod raw;
 // A short name as a C string on the stack, as Ruby's C API takes one.
 pub(crate) mod cname;
 
+// Fixed buffers whose unwritten slots stay uninitialized.
+pub(crate) mod slots;
+
 // Every conversion between Rust's integer widths and C's `long` - the
 // layer's own: what it hands an extension is in Rust's widths.
 pub(crate) use nupur_sys::int;
@@ -249,6 +254,9 @@ pub mod string;
 
 // Owned bytes checked to be UTF-8 (`Utf8Copy`), std alone.
 pub mod utf8_copy;
+
+// The heap allocations that may fail, which the OOM sweep fails in turn.
+pub(crate) mod heap;
 
 // The OOM sweep's hooks, installed together by the extension.
 #[cfg(feature = "alloc-inject")]

@@ -1,7 +1,8 @@
-//! The native-stack check an engine's recursion counters ask
-//! (`ruby_stack_check`), handed out for a token; and clearing the stack
-//! below a call, for one whose last run's values would otherwise stay
-//! marked there.
+//! What a call makes of its own machine stack: the check an engine's
+//! recursion counters ask (`ruby_stack_check`), handed out for a token;
+//! clearing the stack below a call, for one whose last run's values would
+//! otherwise stay marked there; and a table of values kept on it, where
+//! the GC's scan sees them ([`Table`]).
 
 #![forbid(unsafe_code)]
 
@@ -140,14 +141,14 @@ fn stack_here() -> usize {
 /// slots, so a large table costs a call that uses little of it little: a
 /// slot is read only once written.
 pub struct Table<T: Copy, const N: usize> {
-    slots: crate::raw::Sparse<T, N>,
+    slots: crate::slots::Sparse<T, N>,
 }
 
 impl<T: Copy, const N: usize> Table<T, N> {
     #[inline(always)]
     pub const fn new() -> Table<T, N> {
         Table {
-            slots: crate::raw::Sparse::new(),
+            slots: crate::slots::Sparse::new(),
         }
     }
 

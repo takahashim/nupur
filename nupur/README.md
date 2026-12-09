@@ -4,8 +4,8 @@ Nupur is a Ruby binding layer for extensions written in Rust. It gives the
 extension a safe API over Ruby's C: Ruby values and their class-checked
 handles, exceptions, method trampolines, TypedData, the GVL, and a wrapper
 for every C call that can raise. Every `unsafe` that talks to Ruby is in
-Nupur or in the crate under it, but one: the extension's `Init_`, which hands
-its definitions to `run_init`.
+Nupur or in the crate under it: the extension's `Init_` is made by
+`nupur::init!`, so an extension can `forbid(unsafe_code)`.
 
 ### The layers, from the top:
 
@@ -78,6 +78,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
     - Already-shareable values in its slots
     - Freezing the object upon creation (handled automatically)
 
+  A hidden ivar of an object every Ractor shares, such as a class, takes only
+  a shareable value (`rb::object::ivar_set`).
+
 ### What the types do not hold
 
 Some rules cannot be types. The lints in `lints/nupur_lints` hold these,
@@ -86,8 +89,8 @@ itself:
 
 - **That a token is made only where Ruby calls in.** That Ruby called the
   code, holding the GVL, is a fact about the caller, which no type states.
-  `gvl_token_outside_entry` keeps the trampolines and `run_init` to where
-  Ruby calls them, and `nupur_sys`'s maker (`Ruby::assume_gvl`) to
+  `gvl_token_outside_entry` keeps the trampolines and `run_init` to the
+  expansions of `method!`, `function!` and `init!`, which Ruby calls, and `nupur_sys`'s maker (`Ruby::assume_gvl`) to
   `entry_token`.
 - **That a Ruby value stays where the GC's stack scan sees it.** A value is
   `Copy`, and no type can refuse one in a `Vec` or a `Box`, whose contents
@@ -108,7 +111,7 @@ them and what checks each. Read it before using the layer.
 
 A method is a Rust function that takes the GVL's token (`&Ruby`) and returns
 its value, or a `Result` of it; the `method!` / `function!` macros wrap it in
-a trampoline. `Init_` hands two functions to `run_init`: a check of the
+a trampoline. `init!` makes `Init_`, which runs two functions: a check of the
 running Ruby, whose refusal is a `LoadError`, and the definitions. This is a
 trimmed copy of the test extension in the repository's `test/ext/src/lib.rs`:
 
@@ -136,12 +139,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     Ok(())
 }
 
-#[no_mangle]
-#[allow(non_snake_case)]
-pub extern "C" fn Init_nupur_test() {
-    // SAFETY: Ruby calls `Init_nupur_test` on its thread, with the GVL held.
-    unsafe { nupur::rb::method::run_init(check, init) };
-}
+nupur::init!(Init_nupur_test, check, init);
 ```
 
 The test extension also wraps an object with a slot (`TypedType`, `Birth`),

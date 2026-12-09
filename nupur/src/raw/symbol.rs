@@ -6,16 +6,12 @@ use super::*;
 /// cannot grow (interning valid UTF-8 raises nothing else).
 #[inline]
 pub(crate) fn intern(_: &Ruby, name: &str) -> Result<Id, Error> {
-    let (p, n) = (
-        name.as_ptr() as *const c_char,
-        c_len(name.len(), "a name too long for the C API")?,
-    );
-    call_allocating(|inside| unsafe {
+    let b = c_text(name.as_bytes(), "a name too long for the C API")?;
+    call_allocating(|inside| {
         nupur_sys::raising::rb_intern3(
             inside,
-            p,
-            n,
-            nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()),
+            b,
+            nupur_sys::non_raising::utf8_encoding(inside.ruby()),
         )
     })
     .map(Id::from_raw)
@@ -36,7 +32,23 @@ pub(crate) fn intern_cstr(ruby: &Ruby, name: &core::ffi::CStr) -> Result<Id, Err
 /// `NoMemoryError` when a dynamic Symbol is made.
 #[inline]
 pub(crate) fn sym(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
-    let id = intern(ruby, name)?.as_raw();
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_id2sym(inside, id) })?;
-    typed(v, Symbol::from_value, "a C call made no Symbol")
+    id_sym(ruby, intern(ruby, name)?)
+}
+
+/// `rb_id2sym`: the Symbol of `id`, which raises `NoMemoryError` when a
+/// dynamic Symbol is made.
+#[inline]
+pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
+    let id = id.as_raw();
+    let v = call_allocating(|inside| nupur_sys::raising::rb_id2sym(inside, id))?;
+    typed::<Symbol>(v)
+}
+
+/// `rb_sym2str`: raises `NoMemoryError` when a static Symbol's name String is
+/// made for the first time. Runs no Ruby code.
+#[inline]
+pub(crate) fn sym2str(sym: Symbol) -> Result<RString, Error> {
+    let sym = sym.proof();
+    let s = call_allocating(|inside| nupur_sys::raising::rb_sym2str(inside, sym))?;
+    typed::<RString>(s)
 }

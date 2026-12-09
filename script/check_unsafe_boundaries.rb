@@ -49,39 +49,41 @@ end
 # two entries for one file cannot both stand: a Ruby Hash literal takes the last
 # duplicate silently.
 UNSAFE_ISLANDS = {
-  "nupur/encoding.rs" => 6,
+  "nupur/encoding.rs" => 1,
   "nupur/gvl.rs" => 9,
-  "nupur/raw/check.rs" => 3,
   "nupur/raw/data.rs" => 4,
-  "nupur/raw/define.rs" => 22,
-  "nupur/raw/exception.rs" => 7,
-  "nupur/raw/iterate.rs" => 15,
-  "nupur/raw/machine.rs" => 9,
+  "nupur/raw/exception.rs" => 4,
+  "nupur/raw/invoke.rs" => 1,
+  "nupur/raw/iterate.rs" => 13,
+  "nupur/raw/machine.rs" => 8,
+  "nupur/raw/mod.rs" => 1,
+  "nupur/raw/object.rs" => 6,
   "nupur/raw/protect.rs" => 9,
-  "nupur/raw/slots.rs" => 5,
-  "nupur/raw/string.rs" => 17,
-  "nupur/raw/symbol.rs" => 2,
-  "nupur/raw/values.rs" => 24,
+  "nupur/raw/string.rs" => 4,
+  "nupur/raw/values.rs" => 14,
   "nupur/rb/global.rs" => 2,
-  "nupur/rb/method.rs" => 35,
+  "nupur/rb/method.rs" => 33,
   "nupur/rb/method/frame.rs" => 2,
-  "nupur/rb/object.rs" => 5,
-  "nupur/rb/value.rs" => 9,
-  "nupur/rb/value/header.rs" => 2,
-  "nupur/rb/value/integer.rs" => 2,
+  "nupur/rb/object.rs" => 4,
+  "nupur/rb/ruby.rs" => 1,
+  "nupur/rb/value.rs" => 14,
+  "nupur/rb/value/ancestry.rs" => 2,
+  "nupur/slots.rs" => 5,
   "nupur/string/make.rs" => 6,
   "nupur/string/read.rs" => 6,
-  "nupur/sys/data_type.rs" => 7,
+  "nupur/sys/c_args.rs" => 10,
+  "nupur/sys/data_type.rs" => 9,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 66,
+  "nupur/sys/non_raising.rs" => 63,
   "nupur/sys/protect.rs" => 26,
-  "nupur/sys/raising.rs" => 30,
+  "nupur/sys/raising.rs" => 46,
   "nupur/sys/value.rs" => 12,
-  "nupur/typed/callbacks.rs" => 14,
+  "nupur/typed/body.rs" => 8,
+  "nupur/typed/callbacks.rs" => 13,
   "nupur/typed/data_type.rs" => 6,
   "nupur/typed/embedded.rs" => 2,
   "nupur/typed/external.rs" => 1,
-  "nupur/typed/hidden.rs" => 3,
+  "nupur/typed/hidden.rs" => 4,
   "nupur/typed/mod.rs" => 5,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
@@ -91,7 +93,8 @@ UNSAFE_ISLANDS = {
 FORBID_FILES = %w[
   nupur/abi.rs nupur/args.rs nupur/build.rs
   nupur/cname.rs nupur/describe.rs nupur/hash.rs
-  nupur/machine.rs nupur/msg.rs nupur/rb/call.rs
+  nupur/heap.rs nupur/machine.rs nupur/msg.rs
+  nupur/raw/check.rs nupur/raw/define.rs nupur/rb/call.rs
   nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
   nupur/rb/kept.rs nupur/stack.rs nupur/sys/int.rs
   nupur/table.rs

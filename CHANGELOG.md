@@ -6,6 +6,53 @@ Breaking - what an extension must change:
 
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
+- `ReprValue::write_classname` is gone: a class name for a message is
+  `describe::ClassName(v)`, which was the one thing it wrote.
+- `rb::class::freeze` is `rb::object::freeze`. `rb::freeze` names it as
+  before.
+- `rb::object::ivar_set` refuses (`TypeError`) a value that is not
+  shareable when the object is one Ractors share - a class, a module:
+  Ruby checks `@` names alone, and a hidden ivar handed the value to every
+  Ractor. Make the value shareable first (`Ractor.make_shareable`).
+- `Init_` is made by `nupur::init!(Init_name, check, init)`, in place of
+  a hand-written `#[no_mangle] extern "C" fn` calling
+  `rb::method::run_init`: `gvl_token_outside_entry` now reports
+  `run_init` outside `init!`'s expansion. The extension's last `unsafe`
+  goes with it, so it may `forbid(unsafe_code)`. `check` and `init` are
+  constants (a function's path, or a closure that captures nothing), and
+  the name must be `Init_` and an ASCII identifier, or it does not compile.
+- A wrapped object's `External` is the layer's, kept beside the payload:
+  `Payload::reported_external` is gone, and a payload cannot hold one
+  (`External::new` is private) - so what an object reported is always
+  given back. Report through `Typed::external()`; `wrap_hidden`'s `fill`
+  is handed `(&T, &External)`. The object's size counts what it reported,
+  so a `Payload::memsize` that added it must stop.
+- Hidden tables have slots of their own: `TypedType<T, N, M>` and
+  `Typed<T, N, M>` keep `N` values and `M` tables. `Typed::table::<I>()`
+  answers the `IntTable` (no `Option`); `root::<I>()` reads a value slot,
+  and no longer panics on a table, which it cannot name. A shareable type
+  with a table does not compile. `typed::Root` is gone: roots are values.
+- `typed::Birth` is made by `Birth::new(klass, data, roots)`, and
+  `.with_tables(tables)` for the tables; its fields are private.
+- `typed::envelope_size::<T, N>()` is `TypedType::<T, N, M>::ENVELOPE_SIZE`
+  or `EmbeddedType::<T, N>::ENVELOPE_SIZE`: a `TypedType`'s envelope holds
+  its `External`, an `EmbeddedType`'s does not.
+- A keyword is named by a static, `args::Keyword` (`IdConst`), interned
+  once: `static GVL: Keyword = Keyword::new(c"gvl");`. `Kwargs::only`
+  takes them by value (`only(ruby, [&GVL])`) and answers a `Known<K>`,
+  which keeps each value it found, so `Known::value(&GVL)` and `flag` take
+  no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
+  with three keywords ran in about a third of the time.
+- `rb::call::IdConst` gains `symbol` and `name`.
+- A hidden ivar is written under an `rb::OwnedId` (`OwnedId::intern(ruby,
+  name)`), not a `HiddenId`: `ivar_set` and `wrap_hidden`'s `ivars` take
+  one. It spells the name behind a prefix no name Ruby keeps its own state
+  under has, so writing one cannot overwrite an object's encoding or an
+  exception's message, which `HiddenId::intern` (still how a name of Ruby's
+  own is read - `mesg`, `__members__`) would let a safe call do.
+  `ivar_get` takes either.
+- `table::IntTable::from_value` is the layer's: a table is read back with
+  `Typed::table`, and a Hash of the caller's is no table.
 
 Added:
 

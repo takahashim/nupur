@@ -50,10 +50,7 @@ unsafe fn entry_token() -> Ruby {
 
 /// A trampoline and its arity, for `define_method` and its kin.
 #[derive(Clone, Copy)]
-pub struct Func {
-    pub(crate) ptr: unsafe extern "C" fn() -> nupur_sys::value::Value,
-    pub(crate) arity: c_int,
-}
+pub struct Func(pub(crate) nupur_sys::c_args::MethodFn);
 
 /// Ruby's argument array for an arity -1 method: made only by Ruby, as the
 /// second parameter of a trampoline, and good for that call.
@@ -122,11 +119,20 @@ pub unsafe fn finish(f: impl FnOnce(&Ruby) -> Result<Value, Error>) -> Value {
             // SAFETY: the body answered an error, which the closure wrote
             // to `err`; read once.
             Ok(None) => unsafe { err.assume_init_read() },
-            Err(payload) => crate::rb::error::internal_error(crate::caught::panic_message(payload)),
+            Err(payload) => panicked(payload),
         };
         // SAFETY: the trampoline's last act; nothing is owned on the way.
         unsafe { raise(e, &ruby) }
     })
+}
+
+/// The internal error a panic becomes, its payload worded and dropped:
+/// what a method's body and each phase of `Init_` answer when one unwinds.
+/// Inlined into the trampolines, as `panic_message` is, or `rake no_unwind`
+/// cannot see that the call does not unwind.
+#[inline(always)]
+fn panicked(payload: Box<dyn core::any::Any + Send>) -> Error {
+    crate::rb::error::internal_error(crate::caught::panic_message(payload))
 }
 
 /// Raise `e`: its exception made and raised, or its exit resumed
@@ -179,10 +185,7 @@ impl Func {
         const { assert!(core::mem::size_of::<F>() == core::mem::size_of::<fn()>()) };
         // SAFETY: a function pointer, cast to the generic type Ruby's
         // `rb_define_method` takes, which calls it with `arity`'s signature.
-        Func {
-            ptr: unsafe { core::mem::transmute_copy(&f) },
-            arity,
-        }
+        Func(unsafe { nupur_sys::c_args::MethodFn::new(core::mem::transmute_copy(&f), arity) })
     }
 
     #[doc(hidden)]
@@ -487,7 +490,104 @@ pub fn unfinished() -> bool {
     UNFINISHED.load(Ordering::Relaxed)
 }
 
-/// What the extension's `Init_` runs its two phases through.
+/// `init!(Init_name, check, init)`: the extension's `Init_name`, the
+/// function Ruby calls as it loads the extension - `no_mangle`, `extern
+/// "C"` - running `check` and then `init` ([`run_init`]). Its `unsafe` is
+/// the layer's, in the expansion, so an extension may
+/// `forbid(unsafe_code)`: that Ruby calls the function holding the GVL is
+/// true of the one Ruby looks up, which is this, and no other function may
+/// make the token (`nupur_lints`'s `gvl_token_outside_entry`).
+///
+/// The function is written inside an anonymous `const`, as a trampoline is
+/// inside a block: exported by its symbol for Ruby to look up, but with no
+/// name the extension's Rust can call it by - a safe call from a thread
+/// without the GVL would otherwise make the token there. `check` and `init`
+/// are bound to constants outside that `const`, so neither can name the
+/// function either, and are evaluated when the extension compiles: nothing
+/// of theirs runs in the function before `run_init` catches what it does.
+///
+/// ```ignore
+/// nupur::init!(Init_my_ext, check, init);
+/// ```
+///
+/// The name is held to what Ruby looks up as it loads an extension -
+/// `Init_` and the feature's name, an ASCII identifier - when it compiles,
+/// so the function exports no symbol another caller could reach it by:
+///
+/// ```compile_fail,E0080
+/// fn check(_: &nupur::rb::Ruby) -> Result<(), nupur::rb::Error> {
+///     Ok(())
+/// }
+/// nupur::init!(malloc, check, check);
+/// ```
+///
+/// Neither callback can name the function it is run from:
+///
+/// ```compile_fail,E0425
+/// fn check(_: &nupur::rb::Ruby) -> Result<(), nupur::rb::Error> {
+///     Ok(())
+/// }
+/// nupur::init!(Init_leaked, check, |_| {
+///     let _: extern "C" fn() = Init_leaked;
+///     Ok(())
+/// });
+/// ```
+#[macro_export]
+macro_rules! init {
+    ($name:ident, $check:expr, $init:expr $(,)?) => {
+        const _: () = {
+            const _: () = ::core::assert!(
+                $crate::rb::method::is_init_name(::core::stringify!($name)),
+                "init!: the name is Init_ and the feature's name, an ASCII identifier"
+            );
+            const CHECK: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
+                $check;
+            const INIT: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
+                $init;
+            /* A block of its own, whose items the constants above cannot
+             * name. */
+            const _: () = {
+                #[unsafe(no_mangle)]
+                #[allow(non_snake_case)]
+                pub extern "C" fn $name() {
+                    // SAFETY: this is the `Init_` function Ruby calls as it
+                    // loads the extension, on its thread with the GVL held;
+                    // nothing else can name it.
+                    unsafe { $crate::rb::method::run_init(CHECK, INIT) }
+                }
+            };
+        };
+    };
+}
+
+/// Whether `name` is one Ruby looks up as it loads an extension: `Init_`
+/// and the feature's name, ASCII letters, digits and `_`. For
+/// [`init!`](crate::init), which checks its name when it compiles.
+#[doc(hidden)]
+pub const fn is_init_name(name: &str) -> bool {
+    let name = name.as_bytes();
+    let prefix = b"Init_";
+    if name.len() <= prefix.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        let b = name[i];
+        let fits = if i < prefix.len() {
+            b == prefix[i]
+        } else {
+            b.is_ascii_alphanumeric() || b == b'_'
+        };
+        if !fits {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// What the extension's `Init_` runs its two phases through, in the
+/// expansion of [`init!`](crate::init) alone.
 ///
 /// `check` runs first and defines nothing - a check that the binary suits
 /// the running Ruby, say - so its `Err` is raised as it is: a `LoadError`
@@ -505,7 +605,8 @@ pub fn unfinished() -> bool {
 ///
 /// # Safety
 /// Called only from the extension's `Init_` function, which Ruby calls on its
-/// thread with the GVL held: as [`finish`], this makes the token.
+/// thread with the GVL held: as [`finish`], this makes the token. Only
+/// [`init!`](crate::init)'s expansion calls it (`nupur_lints`).
 #[doc(hidden)]
 pub unsafe fn run_init(
     check: fn(&Ruby) -> Result<(), Error>,
@@ -514,44 +615,101 @@ pub unsafe fn run_init(
     crate::no_unwind::must_not_unwind::<crate::no_unwind::Init, _>(|| {
         // SAFETY: Ruby calls an extension's `Init_` on its thread, with the GVL.
         let ruby = unsafe { entry_token() };
-        match std::panic::catch_unwind(AssertUnwindSafe(|| check(&ruby))) {
-            Ok(Ok(())) => match std::panic::catch_unwind(AssertUnwindSafe(|| {
+        if let Err(e) = phase(|| check(&ruby), || ()) {
+            /* Nothing is defined yet: raised as it is, as a method's. */
+            // SAFETY: `Init_`'s last act; nothing is owned on the way.
+            unsafe { raise(e, &ruby) }
+        }
+        let defined = phase(
+            || {
                 /* What the layer asks Ruby once, before any of the extension
-                 * runs - and after `check`, which is the first thing to
-                 * touch the interpreter. */
+                 * runs - and after `check`, which is the first thing to touch
+                 * the interpreter. */
                 crate::encoding::init(&ruby);
                 init(&ruby)
-            })) {
-                /* Complete. An exit `init` dropped is still resumed, as
-                 * `finish` resumes a method's: a `throw`'s catcher waits, a
-                 * killed thread must end. */
-                Ok(Ok(())) => match crate::raw::pending_exit() {
-                    None => (),
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    Some(exit) => unsafe { raise(exit, &ruby) },
-                },
-                /* Stopped half-way: marked, then raised (an exit pending
-                 * goes first, `raise`). */
-                Ok(Err(e)) => {
-                    UNFINISHED.store(true, Ordering::Relaxed);
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    unsafe { raise(e, &ruby) }
-                }
-                Err(payload) => {
-                    UNFINISHED.store(true, Ordering::Relaxed);
-                    let e = crate::rb::error::internal_error(crate::caught::panic_message(payload));
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    unsafe { raise(e, &ruby) }
-                }
             },
-            // SAFETY: `Init_`'s last act; nothing is owned on the way.
-            Ok(Err(e)) => unsafe { raise(e, &ruby) },
-            /* Nothing is defined yet: the panic is raised, as a method's. */
-            Err(payload) => {
-                let e = crate::rb::error::internal_error(crate::caught::panic_message(payload));
+            /* A panic is marked before its payload is dropped. */
+            mark_unfinished,
+        );
+        match defined {
+            /* Complete. An exit `init` dropped is still resumed, as
+             * `finish` resumes a method's: a `throw`'s catcher waits, a
+             * killed thread must end. */
+            Ok(()) => match crate::raw::pending_exit() {
+                None => (),
+                // SAFETY: `Init_`'s last act; nothing is owned on the way.
+                Some(exit) => unsafe { raise(exit, &ruby) },
+            },
+            /* Stopped half-way: marked, then raised (an exit pending goes
+             * first, `raise`). */
+            Err(e) => {
+                mark_unfinished();
                 // SAFETY: `Init_`'s last act; nothing is owned on the way.
                 unsafe { raise(e, &ruby) }
             }
         }
     })
+}
+
+/// Run one phase of `Init_`: its answer, or the internal error for a panic
+/// ([`panicked`]) - so whatever stops a phase is an `Err` to raise.
+/// `caught` runs as soon as a panic is caught, before its payload is
+/// dropped: the drop is the extension's code, which must find the state
+/// the panic left already recorded.
+#[inline(always)]
+fn phase(f: impl FnOnce() -> Result<(), Error>, caught: impl FnOnce()) -> Result<(), Error> {
+    std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
+        caught();
+        Err(panicked(payload))
+    })
+}
+
+/// Mark the extension unfinished ([`unfinished`]): `init` stopped half-way.
+#[inline(always)]
+fn mark_unfinished() {
+    UNFINISHED.store(true, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::sync::atomic::AtomicBool;
+
+    static CAUGHT: AtomicBool = AtomicBool::new(false);
+    static CAUGHT_WHEN_DROPPED: AtomicBool = AtomicBool::new(false);
+
+    /// A panic's payload whose drop records whether the catch ran first.
+    struct Payload;
+
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            CAUGHT_WHEN_DROPPED.store(CAUGHT.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn an_init_name_is_init_and_an_ascii_identifier() {
+        assert!(is_init_name("Init_nupur_json"));
+        assert!(is_init_name("Init_x2"));
+        for name in [
+            "Init_",
+            "Init",
+            "malloc",
+            "init_x",
+            "Init_caf\u{e9}",
+            "r#Init_x",
+        ] {
+            assert!(!is_init_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_phase_records_a_panic_before_its_payload_is_dropped() {
+        let stopped = phase(
+            || std::panic::panic_any(Payload),
+            || CAUGHT.store(true, Ordering::SeqCst),
+        );
+        assert!(stopped.is_err());
+        assert!(CAUGHT_WHEN_DROPPED.load(Ordering::SeqCst));
+    }
 }

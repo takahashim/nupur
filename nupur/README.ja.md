@@ -4,7 +4,7 @@ NupurはRubyの拡張ライブラリをRustで記述するためのバインデ�
 Nupurを使った拡張ライブラリでは、RustからRubyのC APIを安全に利用できるようになります。
 これにはRubyの値とそのクラスチェック済みハンドル、例外、メソッド・トランポリン、TypedData、GVL、および例外を発生させ得るすべてのC呼び出しに対するラッパーが含まれます。
 
-Ruby と連携するすべての `unsafe` コードは、ただ一つの例外（`Init_`）を除いて Nupur またはその配下のクレートに実装されています。なお拡張ライブラリの `Init_` は定義を `run_init` に渡します。
+Ruby と連携するすべての `unsafe` コードは、Nupur またはその配下のクレートに実装されています。拡張ライブラリの `Init_` も `nupur::init!` で作るため、拡張ライブラリは `forbid(unsafe_code)` にできます。
 
 ### レイヤー構成（上から順に）：
 
@@ -35,11 +35,13 @@ Nupur のルールの大半は型とクレートの依存関係に組み込ま�
   - スロット内の値がすでに共有可能であること
   - オブジェクトの作成時に自動的に freeze（凍結）されること
 
+  クラスのようにすべての Ractor が共有するオブジェクトの隠し ivar には、共有可能な値しか設定できません（`rb::object::ivar_set`）。
+
 ### 型では担保できないこと
 
 ルールの中には型として表現できないものもあります。これらについては型の代わりに `lints/nupur_lints` にある lint が担保しており、レイヤ全体（`rake dylint`）と拡張機能自身に対して実行されます。
 
-- **トークンが Ruby から呼び出される箇所でのみ生成されること** Ruby が GVL を保持した状態でそのコードを呼び出したという事実は呼び出し元に関するものであり、型では表現できません。`gvl_token_outside_entry` はトランポリンや `run_init` を Ruby が呼び出す箇所にとどめ、`nupur_sys` の生成関数（`Ruby::assume_gvl`）を `entry_token` に制限します。
+- **トークンが Ruby から呼び出される箇所でのみ生成されること** Ruby が GVL を保持した状態でそのコードを呼び出したという事実は呼び出し元に関するものであり、型では表現できません。`gvl_token_outside_entry` はトランポリンや `run_init` の呼び出しを、Ruby が呼び出す `method!`、`function!`、`init!` の展開の中にとどめ、`nupur_sys` の生成関数（`Ruby::assume_gvl`）を `entry_token` に制限します。
 - **Ruby の値が GC のスタックスキャンから見える場所にとどまること** 値は `Copy` であり、スタックスキャンから中身が見えない `Vec` や `Box` の中に入るのを型で拒否することはできません。`ruby_value_on_heap` はバインディング、フィールド、static 変数、式の型を検査して該当するものを検出します。
 - **`nupur_sys` 自体のコードがレイヤのルールを守ること** `nupur_sys` は `rb-sys` を直接参照できる唯一のクレートであるため、その内部では例外（raise）、GVL、整数型に関するルールが lint としてチェックされます（`raising_call_outside_protect`、`ffi_without_gvl_proof`、`c_integer_outside_int`）。どの C 関数が raise し得るかは、Ruby の C API の調査結果に基づくテーブルで管理されています。
 
@@ -47,7 +49,7 @@ Nupur のルールの大半は型とクレートの依存関係に組み込ま�
 
 ## 拡張機能の書き方
 
-メソッドは GVL のトークン（`&Ruby`）を引数に取り、その値またはそれを包む `Result` を返す Rust 関数として書き、`method!` マクロや `function!` マクロでトランポリンにラップします。`Init_` は 2 つの関数を `run_init` に渡します。実行中の Ruby を検証する関数（拒否された場合は `LoadError` になる）と、定義を行う関数です。以下はリポジトリの `test/ext/src/lib.rs` にあるテスト用拡張機能から不要部分を省いた抜粋です。
+メソッドは GVL のトークン（`&Ruby`）を引数に取り、その値またはそれを包む `Result` を返す Rust 関数として書き、`method!` マクロや `function!` マクロでトランポリンにラップします。`init!` が作る `Init_` は 2 つの関数を実行します。実行中の Ruby を検証する関数（拒否された場合は `LoadError` になる）と、定義を行う関数です。以下はリポジトリの `test/ext/src/lib.rs` にあるテスト用拡張機能から不要部分を省いた抜粋です。
 
 ```rust
 use nupur::rb::{prelude::*, Error, ExceptionClass, RbConst, Ruby, Value};
@@ -73,12 +75,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     Ok(())
 }
 
-#[no_mangle]
-#[allow(non_snake_case)]
-pub extern "C" fn Init_nupur_test() {
-    // SAFETY: Ruby は自身のスレッド上で GVL を保持したまま `Init_nupur_test` を呼び出します。
-    unsafe { nupur::rb::method::run_init(check, init) };
-}
+nupur::init!(Init_nupur_test, check, init);
 ```
 
 このテスト用拡張機能では、他にもスロットを持つオブジェクトのラップ（`TypedType`、`Birth`）、引数やキーワード引数の読み取り（`args`）、Hash の走査、String の読み込み、GVL を解放した状態での本体処理の実行も行っています。

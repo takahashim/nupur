@@ -31,7 +31,12 @@ macro_rules! globals {
             #[inline]
             pub fn $method(&self) -> $kind {
                 let v = Value::from_sys(nupur_sys::non_raising::$global(self.sys()));
-                $kind::from_known(v)
+                // SAFETY: a global of Ruby's, of the kind the macro names; a
+                // handle with no proof has a safe `from_known`.
+                #[allow(unused_unsafe)]
+                unsafe {
+                    $kind::from_known(v)
+                }
             }
         )*
     };
@@ -97,7 +102,7 @@ impl Ruby {
 impl Ruby {
     /// A top-level module.
     pub fn define_module(&self, name: &str) -> Result<RModule, Error> {
-        crate::raw::define_module(self, &super::class::c_name(name)?)
+        crate::raw::define_module(self, &crate::cname::CName::of(name)?)
     }
 
     /// An anonymous module.

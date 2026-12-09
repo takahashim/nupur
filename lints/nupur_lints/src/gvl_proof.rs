@@ -8,8 +8,9 @@
 //! its signature: a `&Ruby` (the token only an entry makes), or a Ruby value
 //! (`ReprValue`: a value is `!Send` and made only where a token is), or a
 //! handle of the layer's that is made only from one of those (`Encoding`,
-//! `Typed`, `Unwritten`), or `nupur_sys`'s own proofs (its `Value` and
-//! `Ruby`, and `Protected`, inside which the GVL is held), or such a `self`. So a function whose
+//! `Typed`, `Unwritten`), or `nupur_sys`'s own proofs (its `Value`, the
+//! kinds of one - `Str`, `Ary`, `Flo`, `Hsh`, `Int`, `Big` - and `Ruby`, and `Protected`, inside
+//! which the GVL is held), or such a `self`. So a function whose
 //! body calls `rb_sys::` - or an `unsafe fn` of `nupur_sys`, whose contract
 //! is the GVL (`nupur_sys::protect::call`) - must take one of them - checked on every function
 //! of the crate, private ones included, so a public function cannot lend its
@@ -38,6 +39,16 @@ const PROOF_TYPES: &[&str] = &[
     "Typed",
     "Unwritten",
     "Protected",
+    /* `nupur_sys`'s kinds of a value (`Str`, `Ary`, `Flo`): made only of a
+     * `Value`, and holding it. */
+    "Str",
+    "Ary",
+    "Flo",
+    "Hsh",
+    "Int",
+    "Big",
+    /* `raw`'s Hash hidden from Ruby: made of a Hash, which is a value. */
+    "HiddenHash",
 ];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {

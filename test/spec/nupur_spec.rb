@@ -190,6 +190,16 @@ RSpec.describe "nupur" do
     it "cannot be allocated without its payload" do
       expect { NupurTest::Holder.allocate }.to raise_error(TypeError)
     end
+
+    it "counts what it reported outside Ruby's heap in its size" do
+      require "objspace"
+      h = NupurTest::Holder.new(nil)
+      before = ObjectSpace.memsize_of(h)
+      h.report(1 << 20)
+      expect(ObjectSpace.memsize_of(h) - before).to eq(1 << 20)
+      h.report(0)
+      expect(ObjectSpace.memsize_of(h)).to eq(before)
+    end
   end
 
   describe "a wrapped object keeping a hidden table" do
@@ -200,10 +210,6 @@ RSpec.describe "nupur" do
       GC.compact if GC.respond_to?(:compact)
       expect(t[3]).to eq("three")
       expect(t[4]).to be_nil
-    end
-
-    it "never hands the table out as a value" do
-      expect { NupurTest::Tabled.new.slot }.to raise_error(NupurTest::InternalError)
     end
   end
 
@@ -343,10 +349,6 @@ RSpec.describe "nupur" do
       r = Ractor.new(p) { |shared| shared.to_a }
       expect(r.respond_to?(:value) ? r.value : r.take).to eq([1, 2, :held])
       expect { NupurTest::SharedPoint.new(1, 2, +"m") }.to raise_error(TypeError, /already shareable/)
-    end
-
-    it "refuses to keep a hidden table, which no Ractor may share" do
-      expect { NupurTest::Shared.with_table }.to raise_error(TypeError, /already shareable/)
     end
 
     it "is frozen by Ruby's C, never through a #freeze its class redefines" do
@@ -591,6 +593,8 @@ RSpec.describe "nupur" do
   describe "a method's arguments" do
     it "refuses an unknown keyword when asked to, as Ruby words it" do
       expect(NupurTest.kw_only(a: 1, b: 2)).to eq(1)
+      expect(NupurTest.kw_only(b: 2, a: 1)).to eq(1)
+      expect(NupurTest.kw_only(b: 2)).to be_nil
       expect(NupurTest.kw_only).to be_nil
       expect { NupurTest.kw_only(a: 1, c: 2) }.to raise_error(ArgumentError, "unknown keyword: :c")
       # Worded as Ruby words it: a String key is quoted, and never one of a method's keywords.
@@ -602,6 +606,10 @@ RSpec.describe "nupur" do
       expect(NupurTest.kw).to be_nil
       expect { NupurTest.kw({ a: 1 }) }.to raise_error(ArgumentError, /given 1, expected 0/)
       expect { NupurTest.kw(b: 1) }.to raise_error(ArgumentError, "unknown keyword: :b")
+    end
+
+    it "reads a keyword declared twice under one name through either" do
+      expect(NupurTest.kw_twice(a: 123)).to eq(123)
     end
 
     it "answers a read of a keyword the method did not declare with an internal error" do
@@ -867,6 +875,20 @@ RSpec.describe "nupur" do
 
     it "answers a hidden object of Ruby's own, kept as an ivar, as nil" do
       expect(NupurTest.struct_members_ivar(Struct.new(:a))).to be_nil
+    end
+
+    it "writes an extension's ivar under a name of its own, apart from the bare one" do
+      obj = Object.new
+      expect(NupurTest.set_kept_ivar(obj, 1)).to eq(1)
+      # The bare spelling is another name, as Ruby's own (`encoding`, `mesg`) are.
+      expect(NupurTest.bare_kept_ivar(obj)).to be_nil
+    end
+
+    it "keeps in a class's hidden ivar only a value Ractors may share" do
+      klass = Class.new
+      expect { NupurTest.set_kept_ivar(klass, +"kept") }.to raise_error(TypeError, /already shareable/)
+      expect(NupurTest.set_kept_ivar(klass, "kept".freeze)).to eq("kept")
+      expect(NupurTest.set_kept_ivar(Object.new, +"kept")).to eq("kept")
     end
 
     it "reads a constant whose name is past ASCII, and refuses to define a method by one" do

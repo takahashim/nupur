@@ -107,7 +107,7 @@ mod raw {
 
     /* A call of a raising wrapper is what a protected call is for: passes. */
     fn protecting_a_raise(_: &crate::rb::Ruby) {
-        let _ = call_protected(|inside| unsafe { nupur_sys::raising::rb_hash_new(inside) });
+        let _ = call_protected(nupur_sys::raising::rb_hash_new);
     }
 }
 
