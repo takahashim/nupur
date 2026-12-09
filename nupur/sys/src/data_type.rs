@@ -5,6 +5,8 @@
 
 #![allow(unsafe_code)]
 
+use core::ffi::c_void;
+
 use rb_sys::{rb_data_type_t, VALUE};
 
 /// A `rb_data_type_t` that can live in a `static`.
@@ -90,16 +92,27 @@ impl DataFlags {
     }
 }
 
+/// The callbacks the GC calls on a type's objects, each by its name: the
+/// mark and the free have one signature, so given by position the two
+/// could change places and still compile.
+#[derive(Clone, Copy)]
+pub struct Callbacks {
+    /// `dmark`: mark what the object keeps.
+    pub mark: unsafe extern "C" fn(*mut c_void),
+    /// `dfree`: release the object's data.
+    pub free: unsafe extern "C" fn(*mut c_void),
+    /// `dsize`: the bytes the object holds, for `ObjectSpace.memsize_of`.
+    pub size: unsafe extern "C" fn(*const c_void) -> rb_sys::size_t,
+}
+
 impl DataType {
     /// A type named `name` (what Ruby calls it in its messages and
     /// `ObjectSpace`), deriving from `parent` (`None` for a base type), with
-    /// its GC callbacks and its [`DataFlags`].
+    /// its GC [`Callbacks`] and its [`DataFlags`].
     pub const fn new(
         name: &'static core::ffi::CStr,
         parent: Option<&'static DataType>,
-        dmark: rb_sys::RUBY_DATA_FUNC,
-        dfree: rb_sys::RUBY_DATA_FUNC,
-        dsize: Option<unsafe extern "C" fn(*const core::ffi::c_void) -> rb_sys::size_t>,
+        callbacks: Callbacks,
         flags: DataFlags,
     ) -> DataType {
         /* Zero first, then set only the fields used: Ruby's partial-initialiser
@@ -113,9 +126,9 @@ impl DataType {
         // is Ruby's own initial state for the fields not set below.
         let mut t: rb_data_type_t = unsafe { core::mem::zeroed() };
         t.wrap_struct_name = name.as_ptr();
-        t.function.dmark = dmark;
-        t.function.dfree = dfree;
-        t.function.dsize = dsize;
+        t.function.dmark = Some(callbacks.mark);
+        t.function.dfree = Some(callbacks.free);
+        t.function.dsize = Some(callbacks.size);
         /* No compaction callback (`dcompact` stays None): an object's only
          * values are its slots, marked pinned. */
         t.parent = match parent {
@@ -138,12 +151,16 @@ impl DataType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core::ffi::c_void;
 
     unsafe extern "C" fn mark(_: *mut c_void) {}
     unsafe extern "C" fn free(_: *mut c_void) {}
     unsafe extern "C" fn size(_: *const c_void) -> rb_sys::size_t {
         0
+    }
+
+    /// A type of `flags`, with callbacks that do nothing.
+    fn a_type(flags: DataFlags) -> DataType {
+        DataType::new(c"nupur::test", None, Callbacks { mark, free, size }, flags)
     }
 
     /// The table's words past the three callbacks `DataType::new` sets are
@@ -152,14 +169,7 @@ mod tests {
     /// reserve is a callback Ruby would call.
     #[test]
     fn the_callback_table_leaves_what_it_does_not_set_zero() {
-        let ty = DataType::new(
-            c"nupur::test",
-            None,
-            Some(mark),
-            Some(free),
-            Some(size),
-            DataFlags::SEPARATE,
-        );
+        let ty = a_type(DataFlags::SEPARATE);
         let table = &ty.0.function;
         assert!(table.dmark.is_some() && table.dfree.is_some() && table.dsize.is_some());
         assert!(table.dcompact.is_none());
@@ -178,14 +188,7 @@ mod tests {
         const SHAREABLE_BIT: VALUE =
             rb_sys::rbimpl_typeddata_flags::RUBY_TYPED_FROZEN_SHAREABLE as VALUE;
         for flags in [DataFlags::SEPARATE, DataFlags::EMBEDDABLE] {
-            let asked = DataType::new(
-                c"nupur::test",
-                None,
-                Some(mark),
-                Some(free),
-                Some(size),
-                flags.frozen_shareable(),
-            );
+            let asked = a_type(flags.frozen_shareable());
             assert_eq!(asked.0.flags & SHAREABLE_BIT, SHAREABLE_BIT);
         }
     }
@@ -196,14 +199,7 @@ mod tests {
         const SHAREABLE: VALUE =
             rb_sys::rbimpl_typeddata_flags::RUBY_TYPED_FROZEN_SHAREABLE as VALUE;
         for flags in [DataFlags::SEPARATE, DataFlags::EMBEDDABLE] {
-            let ty = DataType::new(
-                c"nupur::test",
-                None,
-                Some(mark),
-                Some(free),
-                Some(size),
-                flags,
-            );
+            let ty = a_type(flags);
             assert_eq!(ty.0.flags & SHAREABLE, 0);
         }
     }

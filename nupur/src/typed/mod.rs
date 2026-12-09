@@ -37,7 +37,7 @@ pub use external::External;
 
 use callbacks::{free_cb, free_embedded_cb, mark_cb, memsize_cb};
 use data_type::{data_pointer, is_whole, typed_data, typed_data_known, wrap_built, DataType};
-use nupur_sys::data_type::DataFlags;
+use nupur_sys::data_type::{Callbacks, DataFlags};
 
 use core::ffi::CStr;
 use core::marker::PhantomData;
@@ -200,17 +200,19 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
             raw: DataType::new(
                 name,
                 parent,
-                Some(mark_cb::<T, N>),
-                Some(if embedded {
-                    free_embedded_cb::<T, N>
-                } else {
-                    free_cb::<T, N>
-                }),
-                Some(if embedded {
-                    memsize_cb::<T, N, true>
-                } else {
-                    memsize_cb::<T, N, false>
-                }),
+                Callbacks {
+                    mark: mark_cb::<T, N>,
+                    free: if embedded {
+                        free_embedded_cb::<T, N>
+                    } else {
+                        free_cb::<T, N>
+                    },
+                    size: if embedded {
+                        memsize_cb::<T, N, true>
+                    } else {
+                        memsize_cb::<T, N, false>
+                    },
+                },
                 flags,
             ),
             _t: PhantomData,
