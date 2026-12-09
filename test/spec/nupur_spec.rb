@@ -608,6 +608,10 @@ RSpec.describe "nupur" do
       expect { NupurTest.kw(b: 1) }.to raise_error(ArgumentError, "unknown keyword: :b")
     end
 
+    it "reads a keyword declared twice under one name through either" do
+      expect(NupurTest.kw_twice(a: 123)).to eq(123)
+    end
+
     it "answers a read of a keyword the method did not declare with an internal error" do
       expect { NupurTest.kw_undeclared(a: 1) }.to raise_error(NupurTest::InternalError, /keyword b was read but not declared/)
     end

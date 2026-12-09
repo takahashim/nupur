@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths: &verify-paths
       # `rake verus:sync` holds `nupur_sys`'s conversions to the proof, and
-      # Miri runs `utf8_copy`, which depends on std alone.
+      # Miri runs `utf8_copy`, which depends on std and on `heap`'s
+      # fallible allocations alone.
       - "nupur/sys/src/int.rs"
       - "nupur/src/utf8_copy.rs"
+      - "nupur/src/heap.rs"
       - "verus/**"
       - "rakelib/verus.rake"
       - ".github/workflows/verify.yml"

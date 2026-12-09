@@ -468,6 +468,14 @@ fn kw_only(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     Ok(kw.value(&KW_A)?.unwrap_or_else(|| ruby.qnil()))
 }
 
+static KW_A_AGAIN: nupur::args::Keyword = nupur::args::Keyword::new(c"a");
+
+/// `kw_twice(a:)`: `a` declared by two statics, read through the second.
+fn kw_twice(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    let kw = Kwargs::scan(ruby, args)?.only(ruby, [&KW_A, &KW_A_AGAIN])?;
+    Ok(kw.value(&KW_A_AGAIN)?.unwrap_or_else(|| ruby.qnil()))
+}
+
 /// `kw_undeclared(a:)`: declares `a`, then reads `b` - the method's own
 /// mistake, which Nupur answers with an internal error.
 fn kw_undeclared(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
@@ -1272,6 +1280,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("binary_copy", function!(binary_copy, 1))?;
     m.define_module_function("kw", function!(kw, -1))?;
     m.define_module_function("kw_only", function!(kw_only, -1))?;
+    m.define_module_function("kw_twice", function!(kw_twice, -1))?;
     m.define_module_function("kw_undeclared", function!(kw_undeclared, -1))?;
     m.define_module_function("shape", function!(shape, -1))?;
     m.define_module_function("pairs", function!(pairs, 1))?;

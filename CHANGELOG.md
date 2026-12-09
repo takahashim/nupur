@@ -18,7 +18,8 @@ Breaking - what an extension must change:
   a hand-written `#[no_mangle] extern "C" fn` calling
   `rb::method::run_init`: `gvl_token_outside_entry` now reports
   `run_init` outside `init!`'s expansion. The extension's last `unsafe`
-  goes with it, so it may `forbid(unsafe_code)`.
+  goes with it, so it may `forbid(unsafe_code)`. `check` and `init` are
+  constants (a function's path, or a closure that captures nothing).
 - A wrapped object's `External` is the layer's, kept beside the payload:
   `Payload::reported_external` is gone, and a payload cannot hold one
   (`External::new` is private) - so what an object reported is always

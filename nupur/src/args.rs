@@ -320,11 +320,20 @@ impl<const K: usize> Known<K> {
     /// Keyword `name`, or `None` when it is absent or `nil`. `name` must be
     /// one [`Kwargs::only`] was given - the same static: reading another is
     /// the method's own mistake, and an internal error rather than a quiet
-    /// `None`.
+    /// `None`. Two statics of one name are one keyword, read alike.
     #[inline]
     pub fn value(&self, name: &'static Keyword) -> Result<Option<Value>, Error> {
-        let i = self.names.iter().position(|n| core::ptr::eq(*n, name));
-        match i.and_then(|i| self.values.get(i)) {
+        let Some(i) = self.names.iter().position(|n| core::ptr::eq(*n, name)) else {
+            return Err(undeclared(name));
+        };
+        /* `only` filled the first slot of the name's Symbol: a name
+         * declared twice is read from there. */
+        let first = self
+            .names
+            .iter()
+            .take(i)
+            .position(|n| n.name() == name.name());
+        match self.values.get(first.unwrap_or(i)) {
             Some(value) => Ok(value.filter(|v: &Value| !v.is_nil())),
             None => Err(undeclared(name)),
         }

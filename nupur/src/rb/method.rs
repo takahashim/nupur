@@ -507,28 +507,46 @@ pub fn unfinished() -> bool {
 /// The function is written inside an anonymous `const`, as a trampoline is
 /// inside a block: exported by its symbol for Ruby to look up, but with no
 /// name the extension's Rust can call it by - a safe call from a thread
-/// without the GVL would otherwise make the token there.
+/// without the GVL would otherwise make the token there. `check` and `init`
+/// are bound to constants outside that `const`, so neither can name the
+/// function either, and are evaluated when the extension compiles: nothing
+/// of theirs runs in the function before `run_init` catches what it does.
 ///
 /// ```ignore
 /// nupur::init!(Init_my_ext, check, init);
+/// ```
+///
+/// Neither callback can name the function it is run from:
+///
+/// ```compile_fail,E0425
+/// fn check(_: &nupur::rb::Ruby) -> Result<(), nupur::rb::Error> {
+///     Ok(())
+/// }
+/// nupur::init!(Init_leaked, check, |_| {
+///     let _: extern "C" fn() = Init_leaked;
+///     Ok(())
+/// });
 /// ```
 #[macro_export]
 macro_rules! init {
     ($name:ident, $check:expr, $init:expr $(,)?) => {
         const _: () = {
-            #[unsafe(no_mangle)]
-            #[allow(non_snake_case)]
-            pub extern "C" fn $name() {
-                /* Bound outside the `unsafe` block, as `method!`'s `f`. */
-                let (check, init): (
-                    fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
-                    fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
-                ) = ($check, $init);
-                // SAFETY: this is the `Init_` function Ruby calls as it loads
-                // the extension, on its thread with the GVL held; nothing
-                // else can name it.
-                unsafe { $crate::rb::method::run_init(check, init) }
-            }
+            const CHECK: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
+                $check;
+            const INIT: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
+                $init;
+            /* A block of its own, whose items the constants above cannot
+             * name. */
+            const _: () = {
+                #[unsafe(no_mangle)]
+                #[allow(non_snake_case)]
+                pub extern "C" fn $name() {
+                    // SAFETY: this is the `Init_` function Ruby calls as it
+                    // loads the extension, on its thread with the GVL held;
+                    // nothing else can name it.
+                    unsafe { $crate::rb::method::run_init(CHECK, INIT) }
+                }
+            };
         };
     };
 }
