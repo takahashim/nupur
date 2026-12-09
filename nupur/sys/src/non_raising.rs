@@ -362,41 +362,44 @@ pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
 }
 
 /// `rb_obj_is_kind_of` of a class or module: an instance of `module` or of
-/// one deriving from it? Runs no Ruby code.
-///
-/// # Safety
-///
-/// `module` is a class or module.
+/// one deriving from it? Runs no Ruby code. `false` for `Qundef` and for a
+/// hidden object, which have no class for the C to read: `CLASS_OF` assumes
+/// every special constant is one of its classes, and a hidden object's
+/// class word is zero. Special constants with a class (a Fixnum, `true`)
+/// are asked as they are.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "its one raise, a non-class, is ruled out by the contract"
+        reason = "its one raise, a non-class, is ruled out by the kind `module` carries"
     )
 )]
-pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_raw()) == QTRUE }
+pub fn obj_is_kind_of_module(v: Value, module: Nsp) -> bool {
+    if v.is_undef() || hidden_p(v) {
+        return false;
+    }
+    // SAFETY: `module` is a Class or a Module, by its kind, so the C's one
+    // raise (a non-class) cannot happen; and `v` has a class to read.
+    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_value().as_raw()) == QTRUE }
 }
 
 /// `rb_class_inherited_p` of two classes or modules: is `sub` `sup` or a
 /// descendant of it? Runs no Ruby code.
-///
-/// # Safety
-///
-/// `sub` and `sup` are classes or modules.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "its one raise, a non-class, is ruled out by the contract"
+        reason = "its one raise, a non-class, is ruled out by the kinds `sub` and `sup` carry"
     )
 )]
-pub unsafe fn class_inherited_p_of_modules(sub: Value, sup: Value) -> bool {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == QTRUE }
+pub fn class_inherited_p_of_modules(sub: Nsp, sup: Nsp) -> bool {
+    // SAFETY: both are Classes or Modules, by their kinds, so the C's one
+    // raise (a non-class) cannot happen.
+    unsafe {
+        rb_sys::rb_class_inherited_p(sub.as_value().as_raw(), sup.as_value().as_raw()) == QTRUE
+    }
 }
 
 /// `rb_str_set_len(str, 0)` of a String just made: empty it.

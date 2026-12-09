@@ -67,15 +67,14 @@ UNSAFE_ISLANDS = {
   "nupur/rb/object.rs" => 4,
   "nupur/rb/ruby.rs" => 1,
   "nupur/rb/value.rs" => 14,
-  "nupur/rb/value/ancestry.rs" => 2,
   "nupur/slots.rs" => 5,
   "nupur/string/make.rs" => 6,
   "nupur/string/read.rs" => 6,
   "nupur/sys/c_args.rs" => 10,
   "nupur/sys/data_type.rs" => 9,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 63,
-  "nupur/sys/protect.rs" => 26,
+  "nupur/sys/non_raising.rs" => 61,
+  "nupur/sys/protect.rs" => 25,
   "nupur/sys/raising.rs" => 46,
   "nupur/sys/value.rs" => 12,
   "nupur/typed/body.rs" => 8,
@@ -96,8 +95,8 @@ FORBID_FILES = %w[
   nupur/heap.rs nupur/machine.rs nupur/msg.rs
   nupur/raw/check.rs nupur/raw/define.rs nupur/rb/call.rs
   nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
-  nupur/rb/kept.rs nupur/stack.rs nupur/sys/int.rs
-  nupur/table.rs
+  nupur/rb/kept.rs nupur/rb/value/ancestry.rs nupur/stack.rs
+  nupur/sys/int.rs nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

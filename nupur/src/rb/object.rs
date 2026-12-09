@@ -48,9 +48,9 @@ pub fn ivar_set(obj: Value, id: OwnedId, v: impl ReprValue) -> Result<(), Error>
 /// (`Ractor.shareable?`), though every Ractor shares one from its birth.
 #[inline]
 fn is_shared(obj: Value) -> bool {
-    nupur_sys::non_raising::marked_shareable_p(obj.as_sys())
-        || super::value::RClass::from_value(obj).is_some()
-        || super::value::RModule::from_value(obj).is_some()
+    let obj = obj.as_sys();
+    nupur_sys::non_raising::marked_shareable_p(obj)
+        || nupur_sys::non_raising::Nsp::new(obj).is_some()
 }
 
 /// Whether `v` is shareable between Ractors (`Ractor.shareable?`): marked
