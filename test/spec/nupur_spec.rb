@@ -869,6 +869,13 @@ RSpec.describe "nupur" do
       expect(NupurTest.struct_members_ivar(Struct.new(:a))).to be_nil
     end
 
+    it "keeps in a class's hidden ivar only a value Ractors may share" do
+      klass = Class.new
+      expect { NupurTest.set_kept_ivar(klass, +"kept") }.to raise_error(TypeError, /already shareable/)
+      expect(NupurTest.set_kept_ivar(klass, "kept".freeze)).to eq("kept")
+      expect(NupurTest.set_kept_ivar(Object.new, +"kept")).to eq("kept")
+    end
+
     it "reads a constant whose name is past ASCII, and refuses to define a method by one" do
       m = Module.new
       m.const_set(:Café, 1)

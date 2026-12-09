@@ -577,6 +577,13 @@ fn struct_members_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
     Ok(nupur::rb::object::ivar_get(obj, id))
 }
 
+/// Set the hidden ivar `kept` of `obj` to `v`, and read it back.
+fn set_kept_ivar(ruby: &Ruby, obj: Value, v: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"kept")?;
+    nupur::rb::object::ivar_set(obj, id, v)?;
+    Ok(nupur::rb::object::ivar_get(obj, id))
+}
+
 /// `m::name`, by `Module::const_get`, for a name past ASCII.
 fn const_of(ruby: &Ruby, m: Value, name: Value) -> Result<Value, Error> {
     let m = nupur::rb::RModule::from_value(m)
@@ -1298,6 +1305,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("stack_guard_depth", function!(stack_guard_depth, 1))?;
     m.define_module_function("stack_clear_deep", function!(stack_clear_deep, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
+    m.define_module_function("set_kept_ivar", function!(set_kept_ivar, 2))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;

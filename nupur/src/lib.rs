@@ -85,8 +85,10 @@
 //!   make shareable - unless the type is declared shareable
 //!   ([`typed::TypedType::shareable`]): then its payload is `Sync` by the
 //!   constructor's bound, what its slots keep is shareable already, and
-//!   the object is frozen and marked shareable as it is made. An extension
-//!   opts in at `Init_`
+//!   the object is frozen and marked shareable as it is made. A hidden
+//!   ivar of an object Ractors share - a class, a module - takes only a
+//!   shareable value ([`rb::object::ivar_set`]): Ruby checks `@` names
+//!   alone. An extension opts in at `Init_`
 //!   ([`rb::method::declare_ractor_safe`]).
 //!
 //! Most of these are types and dependencies. What they cannot state rests on

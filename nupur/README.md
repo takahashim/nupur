@@ -78,6 +78,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
     - Already-shareable values in its slots
     - Freezing the object upon creation (handled automatically)
 
+  A hidden ivar of an object every Ractor shares, such as a class, takes only
+  a shareable value (`rb::object::ivar_set`).
+
 ### What the types do not hold
 
 Some rules cannot be types. The lints in `lints/nupur_lints` hold these,

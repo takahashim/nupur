@@ -23,9 +23,32 @@ pub fn ivar_get(obj: Value, id: HiddenId) -> Value {
 
 /// Set the hidden ivar `id` (a name without `@`, so Ruby code cannot see it)
 /// of `obj` to `v`: `FrozenError` for a frozen object, and `NoMemoryError`.
+///
+/// An object Ractors share - a class, a module - takes only a value that
+/// is shareable already (`TypeError` otherwise): Ruby's own check is on `@`
+/// names alone, and the value would reach every Ractor that reads it.
 #[inline]
 pub fn ivar_set(obj: Value, id: HiddenId, v: impl ReprValue) -> Result<(), Error> {
-    crate::raw::ivar_set(obj, id, v.as_value())
+    let v = v.as_value();
+    if nupur_sys::non_raising::marked_shareable_p(obj.as_sys()) && !is_shareable(v)? {
+        return Err(not_shareable());
+    }
+    crate::raw::ivar_set(obj, id, v)
+}
+
+/// Whether `v` is shareable between Ractors (`Ractor.shareable?`): marked
+/// so, or found so by the walk Ruby falls back on, which marks it. Runs no
+/// Ruby (no `#freeze`); `NoMemoryError`.
+#[inline]
+pub(crate) fn is_shareable(v: Value) -> Result<bool, Error> {
+    Ok(nupur_sys::non_raising::marked_shareable_p(v.as_sys()) || crate::raw::shareable_walk(v)?)
+}
+
+/// The `TypeError` of a value a shared object may not keep.
+pub(crate) fn not_shareable() -> Error {
+    super::error::type_error(
+        "a shareable object keeps only values already shareable (Ractor.make_shareable)",
+    )
 }
 
 /// `rb_obj_hide`: take `v`'s class away, so `ObjectSpace` does not list it.

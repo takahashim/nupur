@@ -334,13 +334,8 @@ impl<T: Payload, const N: usize> TypedType<T, N> {
     /// For a shareable type, `v` - a slot's value, a hidden ivar's - refused
     /// unless it is shareable already (`Ractor.shareable?`).
     fn shareable_or_refuse(&'static self, v: Value) -> Result<(), Error> {
-        if self.flags.is_frozen_shareable()
-            && !nupur_sys::non_raising::marked_shareable_p(v.as_sys())
-            && !crate::raw::shareable_walk(v)?
-        {
-            return Err(crate::rb::error::type_error(
-                "a shareable object keeps only values already shareable (Ractor.make_shareable)",
-            ));
+        if self.flags.is_frozen_shareable() && !crate::rb::object::is_shareable(v)? {
+            return Err(crate::rb::object::not_shareable());
         }
         Ok(())
     }

@@ -10,6 +10,12 @@ Breaking - what an extension must change:
   `describe::ClassName(v)`, which was the one thing it wrote.
 - `rb::class::freeze` is `rb::object::freeze`. `rb::freeze` names it as
   before.
+- `rb::object::ivar_set` refuses (`TypeError`) a value that is not
+  shareable when the object is one Ractors share - a class, a module:
+  Ruby checks `@` names alone, and a hidden ivar handed the value to every
+  Ractor. Make the value shareable first (`Ractor.make_shareable`).
+- `table::IntTable::from_value` is the layer's: a table is read back with
+  `Typed::table`, and a Hash of the caller's is no table.
 
 Added:
 

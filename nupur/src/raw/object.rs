@@ -14,6 +14,8 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
 /// see it): raises `NoMemoryError`; a frozen object (an immediate is one)
 /// is [`check_frozen`]'s `FrozenError`, before the call.
+/// Whether a shared object may keep `v` is the caller's to check
+/// (`rb::object::ivar_set`).
 #[inline]
 pub(crate) fn ivar_set(obj: Value, id: crate::rb::HiddenId, v: Value) -> Result<(), Error> {
     check_frozen(obj)?;

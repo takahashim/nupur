@@ -27,10 +27,12 @@ impl IntTable {
         crate::raw::hidden_hash_new(ruby).map(IntTable)
     }
 
-    /// The table `v` is, read back from where its owner keeps it: `None`
-    /// for a value that is not a Hash.
+    /// The table `v` is, read back from the slot its owner keeps it in
+    /// ([`crate::typed::Typed::table`]): `None` for a value that is not a
+    /// Hash. The layer's alone: a Hash of the caller's may be frozen, and
+    /// [`set`](Self::set) checks nothing of it.
     #[inline]
-    pub fn from_value(v: Value) -> Option<IntTable> {
+    pub(crate) fn from_value(v: Value) -> Option<IntTable> {
         RHash::from_value(v).map(IntTable)
     }
 
