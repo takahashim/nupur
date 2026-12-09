@@ -33,22 +33,30 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
     }
     let (ts, n) = (texts.as_ptr(), texts.len());
     let dst = out.as_mut_ptr().cast::<nupur_sys::value::Value>();
-    call_allocating(|inside| {
+    let all = call_allocating(|inside| {
         for i in 0..n {
             // SAFETY: `i < n`, the length of both `texts` and `out`, which
             // the caller lends for the call.
             let t = unsafe { *ts.add(i) };
-            /* Checked above: each length fits a `long`; if one did not, the
-             * slot would hold `nil`, which no check lets through. */
-            let v = match nupur_sys::c_args::CBytes::new(t) {
-                Some(b) => nupur_sys::raising::rb_utf8_str_new(inside, b),
-                None => inside.ruby().qnil(),
+            /* Checked above: each length fits a `long`; if one did not, no
+             * String is made for it, and nothing stands in its slot. */
+            let Some(b) = nupur_sys::c_args::CBytes::new(t) else {
+                return false;
             };
+            let v = nupur_sys::raising::rb_utf8_str_new(inside, b);
             // SAFETY: `i < n`, the length of `out`, which the caller lends
             // for the call; the slot is `out`'s.
             unsafe { dst.add(i).write(v) };
         }
-    })
+        true
+    })?;
+    if all {
+        Ok(())
+    } else {
+        Err(crate::rb::error::internal_error(
+            "a text's length passed the check and then did not fit",
+        ))
+    }
 }
 
 /// `rb_str_new` of `bytes`: an ASCII-8BIT String, which carries any bytes.

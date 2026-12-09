@@ -85,7 +85,11 @@ pub fn each_pair(
     h: RHash,
     mut f: impl FnMut(Value, Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let pairs: RArray = crate::build::ary(ruby, h.len() * 2)?;
+    let capa = h
+        .len()
+        .checked_mul(2)
+        .ok_or_else(|| crate::rb::error::arg_error("hash too large"))?;
+    let pairs: RArray = crate::build::ary(ruby, capa)?;
     hash_foreach(h, |k, v| {
         crate::build::push(pairs, k)?;
         crate::build::push(pairs, v)
