@@ -303,15 +303,15 @@ impl RArray {
         self.len() == 0
     }
 
-    /// Element `i`, `nil` past the end: `rb_ary_entry`, which raises
-    /// nothing.
+    /// Element `i`, `nil` past the end: read inline (`RARRAY_AREF` after a
+    /// length check), raising nothing.
     #[inline]
     pub fn entry(self, i: usize) -> Value {
         ary_entry(self, i)
     }
 
-    /// The elements, read one at a time (`rb_ary_entry`), the length read
-    /// afresh before each.
+    /// The elements, read one at a time, the length read afresh before
+    /// each.
     pub fn each(self) -> impl Iterator<Item = Value> {
         (0..).map_while(move |i: usize| (i < self.len()).then(|| ary_entry(self, i)))
     }
@@ -426,8 +426,9 @@ pub enum Kind {
 }
 
 impl Value {
-    /// This value's [`Kind`]: one read of its type, no call.
-    #[inline]
+    /// This value's [`Kind`]: one read of its type, no call - nor a call of
+    /// this, which a writer asks of every value it writes.
+    #[inline(always)]
     pub fn kind(self) -> Kind {
         use ruby_value_type as T;
         match non_raising::rb_type(self.0) {
@@ -457,14 +458,13 @@ pub fn same_value(a: impl ReprValue, b: impl ReprValue) -> bool {
 /* ---- a C read that raises nothing (so it is not `raw`'s, which holds the
  * calls that can) ---- */
 
-/// `rb_ary_entry`: element `i`, `nil` past the end. Raises nothing.
+/// Element `i`, `nil` past the end, read inline (`RARRAY_AREF` after a
+/// length check). Raises nothing.
 #[inline]
 pub(crate) fn ary_entry(a: RArray, i: usize) -> Value {
-    /* Converted, not cut: a `long` is 32 bits on Windows, where an index
-     * past one would wrap to an element that is there. No Array has one. */
-    let Ok(i) = i.try_into() else {
-        return Value::from_sys(a.as_sys().ruby().qnil());
-    };
-    // SAFETY: `a` is a live Array; the read is bounds-checked by Ruby.
-    Value::from_sys(unsafe { non_raising::rb_ary_entry(a.as_sys(), i) })
+    // SAFETY: `a` is a live Array.
+    unsafe { non_raising::rarray_get(a.as_sys(), i) }.map_or_else(
+        || Value::from_sys(a.as_sys().ruby().qnil()),
+        Value::from_sys,
+    )
 }

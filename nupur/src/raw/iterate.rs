@@ -126,16 +126,36 @@ pub(crate) fn hash_foreach(
 /// over the C frames and that loop's frame alone, which holds nothing to
 /// drop. A panic in `visit` is latched, as `hash_foreach` latches one, and
 /// resumed once the C frames are gone.
-pub(crate) fn hashes_foreach(
+///
+/// Generic in `visit`, so a begin and an end have it in place: each runs
+/// what `visit` does for one, not through the frame of what it does for a
+/// pair. The callback Ruby calls is not generic - it is one function,
+/// proved not to unwind once (`no_unwind`) - and reaches `visit` for a pair
+/// through a function made for it ([`pair_of`]).
+pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
     _: &Ruby,
     hashes: &[RHash],
-    visit: &mut dyn FnMut(crate::hash::Step) -> bool,
+    visit: &mut F,
 ) -> Result<usize, Error> {
     use crate::hash::Step;
-    struct Walk<'a> {
-        visit: &'a mut dyn FnMut(Step) -> bool,
+    struct Walk {
+        /// The `&mut F` lent for the walk.
+        visit: *mut c_void,
+        /// [`pair_of`], for that `F`.
+        pair: unsafe fn(*mut c_void, Value, Value) -> bool,
         latch: crate::caught::PanicLatch,
         stopped: bool,
+    }
+    /// `visit`, an `F`, given a pair.
+    ///
+    /// # Safety
+    ///
+    /// `visit` is the `&mut F` a walk was lent, with no other reference to
+    /// it live.
+    unsafe fn pair_of<F: FnMut(Step) -> bool>(visit: *mut c_void, k: Value, v: Value) -> bool {
+        // SAFETY: the caller's.
+        let visit = unsafe { &mut *visit.cast::<F>() };
+        visit(Step::Pair(k, v))
     }
     unsafe extern "C" fn each(
         k: nupur_sys::value::Value,
@@ -148,10 +168,12 @@ pub(crate) fn hashes_foreach(
             // SAFETY: `arg` is the `Walk` the loop passed, live for the walk,
             // which the loop does not touch until `rb_hash_foreach` returns;
             // `k` and `v` are the Hash's, live while it is walked.
-            let walk = unsafe { &mut *arg.cast::<Walk<'_>>() };
+            let walk = unsafe { &mut *arg.cast::<Walk>() };
             let (k, v) = (Value::from_sys(k), Value::from_sys(v));
-            let Walk { visit, latch, .. } = walk;
-            if latch.guard(false, || visit(Step::Pair(k, v))) {
+            let (visit, pair) = (walk.visit, walk.pair);
+            // SAFETY: `pair` is `pair_of` for the type `visit` points to,
+            // and the loop holds no reference to it during the callback.
+            if walk.latch.guard(false, || unsafe { pair(visit, k, v) }) {
                 CONTINUE
             } else {
                 walk.stopped = true;
@@ -160,11 +182,12 @@ pub(crate) fn hashes_foreach(
         })
     }
     let mut walk = Walk {
-        visit,
+        visit: core::ptr::from_mut(visit).cast::<c_void>(),
+        pair: pair_of::<F>,
         latch: crate::caught::PanicLatch::new(),
         stopped: false,
     };
-    let w = &mut walk as *mut Walk<'_>;
+    let w = &mut walk as *mut Walk;
     let (base, n) = (hashes.as_ptr(), hashes.len());
     let walked = call(|inside| {
         let mut done = 0;
@@ -172,10 +195,10 @@ pub(crate) fn hashes_foreach(
             /* Each step derives the walk afresh: none is held across a
              * `rb_hash_foreach`, whose callback derives its own. */
             let go = {
-                // SAFETY: the `Walk` above, live for the call; no other
-                // reference to it is live here.
-                let Walk { visit, latch, .. } = unsafe { &mut *w };
-                latch.guard(false, || visit(Step::Begin(i)))
+                // SAFETY: the `Walk` above, live for the call, and the `F`
+                // it was lent; no other reference to either is live here.
+                let (walk, visit) = unsafe { (&mut *w, &mut *(*w).visit.cast::<F>()) };
+                walk.latch.guard(false, || visit(Step::Begin(i)))
             };
             if !go {
                 break;
@@ -185,12 +208,8 @@ pub(crate) fn hashes_foreach(
             // SAFETY: a live Hash; `each` is given the `Walk`, as above.
             unsafe { nupur_sys::raising::rb_hash_foreach(inside, h.as_sys(), each, w.cast()) };
             // SAFETY: as above; the walk is over.
-            let Walk {
-                visit,
-                latch,
-                stopped,
-            } = unsafe { &mut *w };
-            if *stopped || !latch.guard(false, || visit(Step::End(i))) {
+            let (walk, visit) = unsafe { (&mut *w, &mut *(*w).visit.cast::<F>()) };
+            if walk.stopped || !walk.latch.guard(false, || visit(Step::End(i))) {
                 break;
             }
             done = i + 1;

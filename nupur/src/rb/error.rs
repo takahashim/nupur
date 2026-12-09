@@ -5,12 +5,21 @@
 //! then an error is an ordinary value, returned up through `?` with every
 //! destructor on the way run.
 //!
-//! Nothing here allocates either, of Rust's or of Ruby's, until then: a fixed
-//! message is a `&'static str`, a formatted one (`format_args!`) is written
-//! into a buffer the error holds inline (`crate::msg::Msg`), and the exception
-//! is made from either as it is raised, under `rb_protect` - so a failure to
-//! make it is Ruby's `NoMemoryError`, never an abort. An error can be made
+//! Nothing of Ruby's is allocated either, until then, and an error with a
+//! fixed message (a `&'static str`) allocates nothing at all. A formatted
+//! one (`format_args!`) is written into a buffer on the stack
+//! (`crate::msg::Msg`) and its bytes - as many as it has, at most
+//! `MSG_MAX` - kept on Rust's heap, by an allocation that may fail: when it
+//! does, the error is a `NoMemoryError` in the other's place, which is what
+//! making its exception would have raised. The exception is made from the
+//! message as it is raised, under `rb_protect` - so a failure to make it is
+//! Ruby's `NoMemoryError` too, never an abort. An error can be made
 //! anywhere, an edit's closure that must run no Ruby included.
+//!
+//! So an `Error` is small - a class and a message's handle, or a value:
+//! held inline, the message made every `Result<_, Error>` 280 bytes, and a
+//! recursive reader's frames with them, which a Fiber's stack ran out of
+//! at a nesting of 150.
 
 #![forbid(unsafe_code)]
 
@@ -124,16 +133,16 @@ impl From<ExceptionClass> for ErrorClass {
 /// What went wrong, as Ruby will see it.
 pub struct Error(Kind);
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "an Error holds its message inline (`crate::msg::Msg`), so it is never boxed"
-)]
+/* Small, which every `Result<_, Error>` is with it: the module's doc. */
+const _: () = assert!(core::mem::size_of::<Error>() <= 48);
+
 enum Kind {
     /// An exception of `class` with a message, made when it is raised.
     New(ErrorClass, Text),
     /// A `FrozenError` for `receiver`, made when it is raised: its message
-    /// worded without a call, as Ruby's own would call `#inspect`.
-    Frozen(Value, crate::msg::Msg),
+    /// worded without a call, as Ruby's own would call `#inspect`. The
+    /// receiver is here, not with the message on the heap: the GC sees it.
+    Frozen(Value, Held),
     /// An exception object - one a protected C call caught.
     Exception(Value),
     /// A non-local exit a protected call caught that is not an exception -
@@ -142,15 +151,63 @@ enum Kind {
     Jump(c_int),
 }
 
-/// The message of an exception not yet made: fixed, or formatted into a
-/// buffer held inline.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "a formatted message is held inline (`crate::msg::Msg`), so it is never boxed"
-)]
+/// The message of an exception not yet made: fixed, or formatted and its
+/// bytes held on the heap.
 enum Text {
     Fixed(&'static str),
-    Formatted(crate::msg::Msg),
+    Formatted(Held),
+}
+
+/// A formatted message's bytes, on Rust's heap: UTF-8, as a
+/// [`Msg`](crate::msg::Msg)'s are, and exactly as many.
+struct Held(Vec<u8>);
+
+impl Held {
+    /// `msg`'s bytes, kept: `None` when there is no memory for them. The
+    /// one allocation an error makes, which the OOM sweep can fail
+    /// (`utf8_copy::reserve_exact`).
+    fn of(msg: &crate::msg::Msg) -> Option<Held> {
+        use crate::utf8_copy::Source;
+        let bytes = msg.as_bytes();
+        let mut v = Vec::new();
+        if !crate::utf8_copy::reserve_exact(&mut v, bytes.len()) || !bytes.append_into(&mut v) {
+            return None;
+        }
+        Some(Held(v))
+    }
+
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// The text.
+    #[inline]
+    fn as_str(&self) -> &str {
+        /* UTF-8 by construction, a `Msg`'s bytes; the fallback is
+         * unreachable. */
+        core::str::from_utf8(&self.0).unwrap_or("error")
+    }
+}
+
+/// The error in a formatted one's place when its message found no memory:
+/// `NoMemoryError`, with Ruby's own words for it, which is fixed and so
+/// allocates nothing.
+#[cold]
+fn no_memory() -> Error {
+    Error(Kind::New(
+        ErrorClass::Builtin(Builtin::NoMemoryError),
+        Text::Fixed("failed to allocate memory"),
+    ))
+}
+
+/// An exception of `class` with the formatted `msg`.
+#[cold]
+fn formatted(class: ErrorClass, msg: &crate::msg::Msg) -> Error {
+    match Held::of(msg) {
+        Some(held) => Error(Kind::New(class, Text::Formatted(held))),
+        None => no_memory(),
+    }
 }
 
 impl Text {
@@ -188,7 +245,7 @@ impl Message for &'static str {
 impl Message for crate::msg::Msg {
     #[inline]
     fn into_error(self, class: ErrorClass) -> Error {
-        Error(Kind::New(class, Text::Formatted(self)))
+        formatted(class, &self)
     }
 }
 
@@ -196,10 +253,7 @@ impl Message for fmt::Arguments<'_> {
     fn into_error(self, class: ErrorClass) -> Error {
         match self.as_str() {
             Some(s) => Error(Kind::New(class, Text::Fixed(s))),
-            None => Error(Kind::New(
-                class,
-                Text::Formatted(crate::msg::Msg::format(self)),
-            )),
+            None => formatted(class, &crate::msg::Msg::format(self)),
         }
     }
 }
@@ -229,7 +283,10 @@ impl Error {
             } else {
                 crate::msg::Msg::format(format_args!("can't modify frozen {}", ClassName(v)))
             };
-        Error(Kind::Frozen(receiver, msg))
+        match Held::of(&msg) {
+            Some(held) => Error(Kind::Frozen(receiver, held)),
+            None => no_memory(),
+        }
     }
 
     /// The exception a protected call caught (`raw::protect`).

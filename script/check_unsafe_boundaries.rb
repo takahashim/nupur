@@ -55,9 +55,10 @@ UNSAFE_ISLANDS = {
   "nupur/raw/data.rs" => 4,
   "nupur/raw/define.rs" => 22,
   "nupur/raw/exception.rs" => 7,
-  "nupur/raw/iterate.rs" => 11,
-  "nupur/raw/machine.rs" => 6,
+  "nupur/raw/iterate.rs" => 15,
+  "nupur/raw/machine.rs" => 9,
   "nupur/raw/protect.rs" => 9,
+  "nupur/raw/slots.rs" => 5,
   "nupur/raw/string.rs" => 17,
   "nupur/raw/symbol.rs" => 2,
   "nupur/raw/values.rs" => 24,
@@ -72,7 +73,7 @@ UNSAFE_ISLANDS = {
   "nupur/string/read.rs" => 6,
   "nupur/sys/data_type.rs" => 7,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 65,
+  "nupur/sys/non_raising.rs" => 66,
   "nupur/sys/protect.rs" => 26,
   "nupur/sys/raising.rs" => 30,
   "nupur/sys/value.rs" => 12,
@@ -90,9 +91,10 @@ UNSAFE_ISLANDS = {
 FORBID_FILES = %w[
   nupur/abi.rs nupur/args.rs nupur/build.rs
   nupur/cname.rs nupur/describe.rs nupur/hash.rs
-  nupur/msg.rs nupur/rb/call.rs nupur/rb/class.rs
-  nupur/rb/convert.rs nupur/rb/error.rs nupur/rb/kept.rs
-  nupur/stack.rs nupur/sys/int.rs nupur/table.rs
+  nupur/machine.rs nupur/msg.rs nupur/rb/call.rs
+  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
+  nupur/rb/kept.rs nupur/stack.rs nupur/sys/int.rs
+  nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

@@ -1,8 +1,8 @@
-//! A [`Machine`](crate::build::Machine)'s program run: every step in one
+//! A [`Machine`](crate::machine::Machine)'s program run: every step in one
 //! protected call, each checked against the stack as it runs.
 
 use super::*;
-use crate::build::{Op, OPEN_MAX};
+use crate::machine::{Op, OPEN_MAX};
 
 /// Why a run stopped before its last step.
 #[derive(Clone, Copy)]
@@ -17,13 +17,25 @@ pub(crate) enum Halt {
     Refused(&'static str),
 }
 
-/// The machine's stack: its height and the slots of its open Hashes,
-/// innermost last. A run takes it and answers it as the steps left it.
+/// The machine's stack: its height and how many Hashes are open. A run
+/// takes it and answers it as the steps left it. The open Hashes' slots,
+/// innermost last, are the machine's, lent to the run and changed in
+/// place: a run that raises partway leaves them as they stood then.
 #[derive(Clone, Copy)]
 pub(crate) struct Shape {
     pub(crate) top: usize,
-    pub(crate) opens: [usize; OPEN_MAX],
     pub(crate) nopen: usize,
+}
+
+/// What a run runs: the steps; for each, how many of `values` - taken in
+/// order - go on the stack before it; and those values, the ones a program
+/// holds that need no making, pushed by a copy, not a step each. Those no
+/// step takes are pushed after the last.
+#[derive(Clone, Copy)]
+pub(crate) struct Code<'a, 'o> {
+    pub(crate) ops: &'a [Op<'o>],
+    pub(crate) takes: &'a [u32],
+    pub(crate) values: &'a [Value],
 }
 
 /// Where a run left the stack, and the step it stopped at, if it stopped.
@@ -44,28 +56,91 @@ pub(crate) struct Ran {
 /// method (a key that would have its `#hash` called stops the run first).
 /// `stack` is the caller's, on its stack, where the GC sees every value it
 /// holds, those made by the run included.
-pub(crate) fn run_ops(
+pub(crate) fn run_ops<const N: usize>(
+    ruby: &Ruby,
+    hash_class: Value,
+    code: Code<'_, '_>,
+    stack: &mut Slots<Value, N>,
+    opens: &mut [usize; OPEN_MAX],
+    shape: Shape,
+) -> Result<Ran, Error> {
+    let (buf, init) = stack.parts_mut();
+    /* A stack shaped past what was written: refused, never read. */
+    if shape.top > init {
+        return Ok(Ran {
+            shape,
+            halted: Some((0, Halt::Refused("takes values the stack does not hold"))),
+        });
+    }
+    let ran = run_in(ruby, hash_class, code, buf, opens, shape)?;
+    // SAFETY: every slot below the top a run leaves is written: those below
+    // the top it started from were, and it writes each slot it pushes to.
+    unsafe { stack.set_init(ran.shape.top) };
+    Ok(ran)
+}
+
+/// [`run_ops`] over the stack's slots, every one below `shape.top` written.
+fn run_in(
     _: &Ruby,
     hash_class: Value,
-    ops: &[Op<'_>],
-    stack: &mut [Value],
+    code: Code<'_, '_>,
+    stack: &mut [core::mem::MaybeUninit<Value>],
+    opens: &mut [usize; OPEN_MAX],
     shape: Shape,
 ) -> Result<Ran, Error> {
     use nupur_sys::int::capacity;
     use nupur_sys::raising as c;
     use nupur_sys::value::Value as Sys;
+    let Code { ops, takes, values } = code;
     let (code, n_ops) = (ops.as_ptr(), ops.len());
-    let (base, cap) = (stack.as_mut_ptr(), stack.len());
+    /* A `MaybeUninit<Value>` is laid out as a `Value`; only the slots below
+     * the top, every one written, are read. */
+    let (base, cap) = (stack.as_mut_ptr().cast::<Value>(), stack.len());
     let hash_class = hash_class.as_sys();
+    /* A pointer, as the closure must be `Copy`. */
+    let opens = core::ptr::from_mut(opens);
     call_allocating(|inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
         let utf8 = unsafe { nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()) };
-        let Shape {
-            mut top,
-            mut opens,
-            mut nopen,
-        } = shape;
+        // SAFETY: the machine's, lent for the call; nothing else reaches it
+        // while the run goes.
+        let opens = unsafe { &mut *opens };
+        let Shape { mut top, mut nopen } = shape;
         const NOT_HELD: Halt = Halt::Refused("takes values the stack does not hold");
+        /* The next of `values` to go on the stack. */
+        let mut next = 0usize;
+        /* `k` more of `values`, pushed: a copy, checked against both. */
+        let give = |top: &mut usize, next: &mut usize, k: usize| -> Result<(), Halt> {
+            let Some(src) = next.checked_add(k).and_then(|end| values.get(*next..end)) else {
+                return Err(Halt::Refused("takes values the program does not hold"));
+            };
+            if top.checked_add(k).is_none_or(|end| end > cap) {
+                return Err(Halt::Refused("pushes past the stack"));
+            }
+            /* Copied four values, then two, then one at a time: each of a
+             * size the compiler knows, so none is a call to `memcpy`, which
+             * a step's few values would each pay. */
+            // SAFETY: `top + k <= cap`, inside `stack`, which `values` -
+            // the program's - is no part of; `src` is `k` values. Each copy
+            // below is within the `left` values not yet copied.
+            unsafe {
+                let (mut from, mut to, mut left) = (src.as_ptr(), base.add(*top), k);
+                while left >= 4 {
+                    core::ptr::copy_nonoverlapping(from, to, 4);
+                    (from, to, left) = (from.add(4), to.add(4), left - 4);
+                }
+                if left >= 2 {
+                    core::ptr::copy_nonoverlapping(from, to, 2);
+                    (from, to, left) = (from.add(2), to.add(2), left - 2);
+                }
+                if left == 1 {
+                    to.write(*from);
+                }
+            }
+            *top += k;
+            *next += k;
+            Ok(())
+        };
         /* The stack's value at `i`: bounds checked, never past. */
         let at = |top: usize, i: usize| -> Result<Sys, Halt> {
             if i >= cap || i >= top {
@@ -111,7 +186,18 @@ pub(crate) fn run_ops(
         for i in 0..n_ops {
             // SAFETY: `i < n_ops`, the length of `ops`, lent for the call.
             let op = unsafe { *code.add(i) };
-            let fl = floor(&opens, nopen);
+            let k = takes
+                .get(i)
+                .map_or(0, |&k| usize::try_from(k).unwrap_or(usize::MAX));
+            if k > 0 {
+                if let Err(halt) = give(&mut top, &mut next, k) {
+                    return Ran {
+                        shape: Shape { top, nopen },
+                        halted: Some((i, halt)),
+                    };
+                }
+            }
+            let fl = floor(opens, nopen);
             /* What the step makes to push, or `None`, having changed the
              * stack in place. */
             // SAFETY: each call is one of the C API's, inside the protection,
@@ -225,12 +311,20 @@ pub(crate) fn run_ops(
                 Err(h) => h,
             };
             return Ran {
-                shape: Shape { top, opens, nopen },
+                shape: Shape { top, nopen },
                 halted: Some((i, halt)),
             };
         }
+        /* The values after the last step. */
+        let rest = values.len().saturating_sub(next);
+        if let Err(halt) = give(&mut top, &mut next, rest) {
+            return Ran {
+                shape: Shape { top, nopen },
+                halted: Some((n_ops, halt)),
+            };
+        }
         Ran {
-            shape: Shape { top, opens, nopen },
+            shape: Shape { top, nopen },
             halted: None,
         }
     })

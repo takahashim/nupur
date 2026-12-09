@@ -133,3 +133,45 @@ fn stack_here() -> usize {
     let mark = 0u8;
     core::ptr::addr_of!(mark).addr()
 }
+
+/// A table of `N` slots for a call's own stack, each empty until written,
+/// written in any order: a cache of the values a call makes, kept where the
+/// GC's stack scan sees them. Making one clears a mark a slot, not the
+/// slots, so a large table costs a call that uses little of it little: a
+/// slot is read only once written.
+pub struct Table<T: Copy, const N: usize> {
+    slots: crate::raw::Sparse<T, N>,
+}
+
+impl<T: Copy, const N: usize> Table<T, N> {
+    #[inline(always)]
+    pub const fn new() -> Table<T, N> {
+        Table {
+            slots: crate::raw::Sparse::new(),
+        }
+    }
+
+    /// The value at `i`: `None` for a slot not written, or past `N`.
+    #[inline]
+    pub fn get(&self, i: usize) -> Option<T> {
+        self.slots.get(i)
+    }
+
+    /// Write `t` at `i`: `false`, and nothing written, past `N`.
+    #[inline]
+    pub fn set(&mut self, i: usize, t: T) -> bool {
+        self.slots.set(i, t)
+    }
+
+    /// Swap the slots `i` and `j`, written or not: nothing, either past `N`.
+    #[inline]
+    pub fn swap(&mut self, i: usize, j: usize) {
+        self.slots.swap(i, j);
+    }
+}
+
+impl<T: Copy, const N: usize> Default for Table<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}

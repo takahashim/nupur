@@ -237,6 +237,10 @@ pub mod gvl;
 // Building Ruby values: Arrays, Hashes, numbers, Symbols, UTF-8 Strings.
 pub mod build;
 
+// Building many of them in one protected call, from a program. Unstable.
+#[cfg(feature = "machine")]
+pub mod machine;
+
 // A Ruby encoding, as Strings are read and converted by it.
 pub mod encoding;
 

@@ -14,12 +14,18 @@ Added:
 - `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one
   protected call, into the caller's array on the stack - for a parser that
   makes its strings a container at a time.
-- `build::Machine`: a program of `build::Op`s - Strings, Symbols, numbers,
-  Arrays and Hashes made of the values beneath them - run in one protected
-  call over a stack the machine keeps on the caller's stack, each step
-  checked against it as it runs. A Hash still being filled stays hidden
-  from Ruby until closed; a unique Hash whose key repeats stops the run
-  there (`Stopped::Duplicate`).
+- The `machine` feature, and under it `machine::Machine`: a program of
+  `machine::Op`s - Strings, Symbols, numbers, Arrays and Hashes made of the
+  values beneath them - run in one protected call over a stack the machine
+  keeps on the caller's stack, each step checked against it as it runs. A
+  Hash still being filled stays hidden from Ruby until closed; a unique
+  Hash whose key repeats stops the run there (`Stopped::Duplicate`).
+  `machine::Program` gathers a run's steps, and the values that need no
+  making (`nil`, a Fixnum, a key made before), which are no step: the
+  machine pushes them by a copy. Neither the program's buffers nor the
+  machine's stack is cleared as it is made.
+  **Unstable**: one extension uses it, so it may change in any release, or
+  be removed. It is off unless the extension turns the feature on.
 - `hash::foreach_seq`: several Hashes walked in turn, each as
   `hash_foreach` walks one, in one protected call - for a writer of an
   Array of small Hashes, which pays that call for each. Its callback is
@@ -28,12 +34,22 @@ Added:
 - `stack::StackGuard`: `stack_probe`'s check for a recursion that asks it
   at every level, asking Ruby only as the stack goes deeper than it has
   been - a document's many containers at one depth ask nothing.
+- `stack::Table`: a table of slots on the caller's stack, each empty until
+  written, made without clearing its slots - a cache of the values a call
+  makes, which a large one costs a small call little.
 - `stack::clear_below`: the machine stack below the caller zeroed, down to
   Ruby's margin at most - for a method that builds a large graph, called
   first, so its GCs do not find the last call's graph there and keep it.
 
 Changed:
 
+- `rb::Error` is 48 bytes, not 280: a formatted message's bytes are kept on
+  Rust's heap, not in the error. Their allocation may fail, and the error
+  is then a `NoMemoryError` in the other's place; an error with a fixed
+  message allocates nothing, as before. An extension can drop
+  `large-error-threshold` from its `clippy.toml`, and a recursive reader's
+  frames are a fraction of what they were - a JSON parser in a Fiber read
+  a nesting of 150, and reads 700.
 - `build::HashFill` makes its Hash with the first batch, in the same
   protected call, and `finish_with(pairs)` puts a last batch in as the Hash
   is shown: a Hash filled by one batch costs one protected call, not three.

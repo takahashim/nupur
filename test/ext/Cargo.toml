@@ -17,7 +17,9 @@ path = "src/lib.rs"
 alloc-inject = ["nupur/alloc-inject"]
 
 [dependencies]
-nupur = { path = "../../nupur" }
+# `machine`: the unstable program machine, which the specs and the OOM
+# sweep run.
+nupur = { path = "../../nupur", features = ["machine"] }
 rb-sys = { version = "0.9" }
 
 # What `rake no_unwind` builds: release, with LTO, as an extension is shipped,

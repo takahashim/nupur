@@ -30,7 +30,7 @@ impl RString {
 
     /// The String's cached coderange - a read of its header flags, which
     /// never scans and never allocates.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn enc_coderange(self) -> Coderange {
         const MASK: usize = nupur_sys::ruby_coderange_type::RUBY_ENC_CODERANGE_MASK as usize;
         const SEVEN: usize = nupur_sys::ruby_coderange_type::RUBY_ENC_CODERANGE_7BIT as usize;
@@ -47,7 +47,7 @@ impl RString {
     /// The String's encoding index, read from its flags where Ruby keeps it
     /// inline (every encoding below `RUBY_ENCODING_INLINE_MAX`, the builtin
     /// three among them), and looked up only past that.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn encoding_index(self) -> c_int {
         use nupur_sys::ruby_encoding_consts::{
             RUBY_ENCODING_INLINE_MAX, RUBY_ENCODING_MASK, RUBY_ENCODING_SHIFT,

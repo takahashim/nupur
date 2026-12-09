@@ -554,6 +554,16 @@ fn frozen_check(_: &Ruby, v: Value) -> Result<(), Error> {
     v.check_frozen()
 }
 
+/// Raises an `ArgumentError` whose message is formatted - `v` worded into
+/// it - so its bytes are held on the heap: the one allocation an `Error`
+/// makes, which the OOM sweep fails.
+fn raise_formatted(_: &Ruby, v: Value) -> Result<Value, Error> {
+    Err(nupur::rb::error::arg_error(format_args!(
+        "nupur: refused {}",
+        nupur::describe::Describe(v)
+    )))
+}
+
 /// `ary << v`, through `build::push`: a frozen Array is refused.
 fn push_onto(_: &Ruby, ary: Value, v: Value) -> Result<(), Error> {
     let a = RArray::from_value(ary).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
@@ -1061,17 +1071,17 @@ fn stack_clear_deep(ruby: &Ruby, bytes: Value) -> Result<Value, Error> {
 
 /// `programs` (an Array of programs, each an Array of steps such as
 /// `["str", "a"]`, `["array", 2]` or `["hash", 1, true]`) run in turn on one
-/// `build::Machine`: `[values, stops]`, the values left on its stack, bottom
+/// `machine::Machine`: `[values, stops]`, the values left on its stack, bottom
 /// first, and each run's stop (`nil`, or the step a duplicate stopped at).
 fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
     let programs =
         RArray::from_value(programs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
-    let mut m: nupur::build::Machine<'_, 16> = nupur::build::Machine::new(ruby);
+    let mut m: nupur::machine::Machine<'_, 16> = nupur::machine::Machine::new(ruby);
     let stops = nupur::build::ary(ruby, 0)?;
     for p in 0..programs.len() {
         let prog = RArray::from_value(programs.entry(p))
             .ok_or_else(|| nupur::rb::error::type_error("a program"))?;
-        let n = prog.len().min(16);
+        let n = prog.len();
         /* Each step's name and text, read first: owned bytes, no values. */
         let mut names: Vec<Vec<u8>> = Vec::new();
         let mut texts: Vec<Vec<u8>> = Vec::new();
@@ -1087,13 +1097,9 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
             };
             texts.push(text);
         }
-        let mut ops = [nupur::build::Op::Value(ruby.qnil()); 16];
-        for (i, (op, (name, text))) in ops
-            .iter_mut()
-            .zip(names.iter().zip(&texts))
-            .take(n)
-            .enumerate()
-        {
+        /* A program of at most 16 steps, its buffer not cleared. */
+        let mut ops: nupur::machine::Program<'_, 16, 16> = nupur::machine::Program::new();
+        for (i, (name, text)) in names.iter().zip(&texts).enumerate() {
             let step = RArray::from_value(prog.entry(i))
                 .ok_or_else(|| nupur::rb::error::type_error("a step"))?;
             let arg = step.entry(1);
@@ -1102,9 +1108,16 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                     .map_err(|_| nupur::rb::error::arg_error("a count past u32"))
             };
             let unique = step.entry(2).to_bool();
-            use nupur::build::Op;
-            *op = match name.as_slice() {
+            use nupur::machine::Op;
+            let op = match name.as_slice() {
                 b"value" => Op::Value(arg),
+                /* A value that is no step: kept by the program, in order. */
+                b"put" => {
+                    if !ops.value(arg) {
+                        return Err(nupur::rb::error::arg_error("a program past 16 values"));
+                    }
+                    continue;
+                }
                 b"str" => Op::Str(text),
                 b"interned" => Op::Interned(text),
                 b"symbol" => Op::Symbol(text),
@@ -1132,11 +1145,14 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                 b"freeze" => Op::Freeze,
                 _ => return Err(nupur::rb::error::arg_error("an unknown step")),
             };
+            if !ops.push(op) {
+                return Err(nupur::rb::error::arg_error("a program past 16 steps"));
+            }
         }
-        let stopped = m.run(ops.get(..n).unwrap_or_default())?;
+        let stopped = m.run(&ops)?;
         let stop = match stopped {
             None => ruby.qnil(),
-            Some(nupur::build::Stopped::Duplicate { op }) => {
+            Some(nupur::machine::Stopped::Duplicate { op }) => {
                 nupur::build::int(ruby, i64::try_from(op).unwrap_or(-1))?.as_value()
             }
         };
@@ -1271,6 +1287,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("spin_cancellable", function!(spin_cancellable, 1))?;
     m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
+    m.define_module_function("raise_formatted", function!(raise_formatted, 1))?;
     m.define_module_function("push_onto", function!(push_onto, 2))?;
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
     m.define_module_function("hash_whole", function!(hash_whole, 1))?;

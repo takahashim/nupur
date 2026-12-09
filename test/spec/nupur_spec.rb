@@ -772,6 +772,49 @@ RSpec.describe "nupur" do
         .to raise_error(ArgumentError, /past the stack/)
     end
 
+    it "pushes a program's values in order with its steps, each by no step of its own" do
+      values, stops = NupurTest.machine_run([[
+        ["put", 1], ["str", "a"], ["put", 2], ["put", 3], ["array", 4],
+        ["put", :k], ["put", nil], ["hash", 1, true], ["put", :last]
+      ]])
+      expect(values).to eq([[1, "a", 2, 3], { k: nil }, :last])
+      expect(stops).to eq([nil])
+      # Values alone, with no step after them, and across runs.
+      values, = NupurTest.machine_run([[["put", 1], ["put", 2]], [["put", 3], ["array", 3]]])
+      expect(values).to eq([[1, 2, 3]])
+      # A duplicate stops the run at its step: the values after it are not pushed.
+      values, stops = NupurTest.machine_run([[
+        ["put", :a], ["put", 1], ["put", :a], ["put", 2], ["hash", 2, true], ["put", 9]
+      ]])
+      expect(values).to eq([{ a: 2 }])
+      expect(stops).to eq([0])
+      expect { NupurTest.machine_run([Array.new(16) { ["put", 1] }, [["put", 1], ["array", 1]]]) }
+        .to raise_error(ArgumentError, /past the stack/)
+      expect { NupurTest.machine_run([Array.new(16) { ["put", 1] }, [["put", 1]]]) }
+        .to raise_error(ArgumentError, /past the stack/)
+      expect { NupurTest.machine_run([Array.new(17) { ["put", 1] }]) }
+        .to raise_error(ArgumentError, /past 16 values/)
+    end
+
+    it "raises an error with a formatted message, of any length a message has" do
+      expect { NupurTest.raise_formatted(:a_value) }.to raise_error(ArgumentError, "nupur: refused :a_value")
+      expect { NupurTest.raise_formatted("s" * 1000) }.to raise_error(ArgumentError) { |e|
+        expect(e.message).to start_with('nupur: refused "sss').and end_with("...")
+        expect(e.message.bytesize).to be <= 256
+      }
+      expect { NupurTest.raise_formatted("é" * 300) }.to raise_error(ArgumentError) { |e|
+        expect(e.message).to be_valid_encoding
+        expect(e.message.encoding).to eq(Encoding::UTF_8)
+      }
+    end
+
+    it "holds a program of as many steps as it has room for, and refuses one more" do
+      values, = NupurTest.machine_run([Array.new(15) { ["value", 1] } + [["array", 15]]])
+      expect(values).to eq([[1] * 15])
+      expect { NupurTest.machine_run([Array.new(17) { ["value", 1] }]) }
+        .to raise_error(ArgumentError, /past 16 steps/)
+    end
+
     it "stops a recursion at the stack's margin, asking Ruby only as it goes deeper" do
       [64, 1024, 8192].each do |frame|
         main = NupurTest.stack_guard_depth(frame)

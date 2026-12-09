@@ -150,10 +150,11 @@ a body with the GVL released.
 
 Three things an extension's own build needs to know:
 
-- `rb::Error` holds its message inline (256 bytes), so that making one
-  allocates nothing, which puts every `Result<_, Error>` past clippy's
-  default for `result_large_err`. Set `large-error-threshold = 288` in the
-  extension's `clippy.toml`.
+- `rb::Error` is small (48 bytes), so a `Result<_, Error>` needs no
+  `large-error-threshold` in the extension's `clippy.toml`. An error with a
+  fixed message allocates nothing; a formatted message's bytes are kept on
+  Rust's heap, by an allocation that may fail - and then the error is a
+  `NoMemoryError` in the other's place, never an abort.
 - The profile builds with `panic = "unwind"`, as Nupur's test extension
   does; with `abort`, a panic in a method would kill the host instead of
   reaching Ruby as the internal error. A dependency's profile does not
@@ -213,9 +214,10 @@ release into its own tree and builds it as a path crate.
 | `typed` | TypedData: wrapping a Rust payload as a Ruby object, its slots and GC callbacks, memory reported to the GC |
 | `gvl` | Running a body with the GVL released (`without_gvl`), or one that stops when Ruby asks for the thread back (`without_gvl_cancellable`, its body asking a `Cancel`, and run again when the ask delivered nothing) |
 | `build` | Building Arrays, Hashes, numbers, Symbols and UTF-8 Strings |
+| `machine` | Building many of them in one protected call, from a program of steps (`Machine`, `Program`, `Op`): for a parser of a data format. Unstable, and only with the `machine` feature |
 | `string`, `encoding`, `utf8_copy` | Reading Strings by copying, as checked UTF-8 (`read_utf8`) or as bytes (`read_bytes`); making UTF-8 Strings, of text marked valid (`utf8_str`, which takes a `&str`) or of bytes the caller holds to be UTF-8 (`utf8_str_trusting`), and ASCII-8BIT ones (`binary_str`); encodings |
 | `args`, `hash` | Reading a method's arguments, and its keywords once it has declared them (`Kwargs::only`, any other refused); walking a Hash |
-| `describe`, `msg` | Writing Ruby values into an exception message without a call or an allocation |
+| `describe`, `msg` | Writing Ruby values into an exception message without a call, in a buffer on the stack |
 | `abi` | What the binary assumes of the running Ruby, and the load-time checks of it |
 | `caught`, `no_unwind` | Catching a panic at a C boundary; the bodies that must not unwind |
 | `stack`, `table`, `inject` | The native-stack check, a private integer-keyed table, the OOM-injection hooks |
@@ -235,16 +237,22 @@ release into its own tree and builds it as a path crate.
 
 ## Features and dependencies
 
-Nupur depends on `nupur_sys` alone, and `nupur_sys` on rb-sys alone. The one
-feature, `alloc-inject`, compiles in the OOM-injection hooks; the extension's
-own `alloc-inject` turns it on, and it turns on `nupur_sys`'s. rb-sys is used
-without `link-ruby`, since the extension is loaded into a Ruby that already
-provides the `rb_*` symbols.
+Nupur depends on `nupur_sys` alone, and `nupur_sys` on rb-sys alone. rb-sys
+is used without `link-ruby`, since the extension is loaded into a Ruby that
+already provides the `rb_*` symbols. Two features, both off unless the
+extension asks:
+
+- `alloc-inject` compiles in the OOM-injection hooks; the extension's own
+  `alloc-inject` turns it on, and it turns on `nupur_sys`'s.
+- `machine` compiles in the `machine` module. It is unstable: one extension
+  uses it so far (a JSON parser), which is too few to hold its steps to be
+  any parser's, so it may change in any release, patch releases included,
+  or be removed. The layer's checks run with it on.
 
 ## Tests
 
 ```bash
-cargo test -p nupur -p nupur_sys
+cargo test -p nupur -p nupur_sys --all-features
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake unsafe:boundaries
