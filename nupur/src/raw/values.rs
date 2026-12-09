@@ -91,11 +91,8 @@ pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
 pub(crate) fn hash_lookup(h: RHash, key: Value) -> Result<Option<Value>, Error> {
     plain_key_or_refuse(key)?;
     let (h, key) = (h.proof(), key.as_sys());
-    let v = call_allocating(|inside| {
-        nupur_sys::raising::rb_hash_lookup2(inside, h, key, inside.ruby().qundef())
-    })?;
-    /* A value of the Hash's, or `Qundef`, which is not handed out. */
-    Ok((!v.is_undef()).then(|| Value::from_sys(v)))
+    let v = call_allocating(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key))?;
+    Ok(v.map(Value::from_sys))
 }
 
 /// `pairs` as `rb_hash_bulk_insert` takes them: an even count, and every
@@ -232,10 +229,8 @@ pub(crate) fn table_get(h: RHash, n: u32) -> Result<Option<Value>, Error> {
     let Some(key) = ruby.ruby().fixnum(i64::from(n)) else {
         return Ok(None);
     };
-    let v =
-        call(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key, inside.ruby().qundef()))?;
-    /* A value of the Hash's, or `Qundef`, which is not handed out. */
-    Ok((!v.is_undef()).then(|| Value::from_sys(v)))
+    let v = call(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key))?;
+    Ok(v.map(Value::from_sys))
 }
 
 /// `rb_hash_aset` at the Fixnum `n`: raises `NoMemoryError`.

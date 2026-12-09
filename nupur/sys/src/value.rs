@@ -102,12 +102,6 @@ impl Value {
         self.0 == QNIL
     }
 
-    /// `Qundef`?
-    #[inline(always)]
-    pub fn is_undef(self) -> bool {
-        self.0 == QUNDEF
-    }
-
     /// `true`?
     #[inline(always)]
     pub fn is_true(self) -> bool {
@@ -166,15 +160,6 @@ impl Ruby {
     pub fn qfalse(&self) -> Value {
         // SAFETY: as `qnil`.
         unsafe { Value::from_raw(QFALSE) }
-    }
-
-    /// `Qundef`, the C API's "no value" - never a Ruby object, and never
-    /// handed to Ruby code; a lookup's default, compared with
-    /// [`Value::is_undef`].
-    #[inline(always)]
-    pub fn qundef(&self) -> Value {
-        // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(QUNDEF) }
     }
 
     /// The Fixnum `n` is (`LONG2FIX`), or `None` past a Fixnum's range

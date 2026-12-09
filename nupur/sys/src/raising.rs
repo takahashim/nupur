@@ -323,7 +323,6 @@ safe_raising! {
     fn rb_float_new(d: f64) -> Value;
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_aset(hash: Hsh, key: Value, val: Value) -> Value;
-    fn rb_hash_lookup2(hash: Hsh, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
     fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_id2sym(id: Id) -> Value;
@@ -568,16 +567,23 @@ pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
 
 /// `rb_check_typeddata`, inside the protection: the data pointer of `obj`,
 /// a TypedData object of `data_type`; a value of another type raises
-/// `TypeError`. Null for `Qundef`, which is no object: the C would take its
-/// class (to name it in the error) and reach `CLASS_OF`'s unreachable branch.
+/// `TypeError`.
 #[inline(always)]
 pub fn rb_check_typeddata(_: &Protected, obj: Value, data_type: &DataType) -> *mut c_void {
-    if obj.is_undef() {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: a value that is an object, as checked, and a type's own table;
-    // the token is the protection and the GVL.
+    // SAFETY: a `Value` is an object (never `Qundef`, which only the C
+    // makes), and a type's own table; the token is the protection and the
+    // GVL.
     unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) }
+}
+
+/// `rb_hash_lookup2`, inside the protection: the value `key` has in `hash`,
+/// or `None` for no entry. The C's "no value" marker is kept inside.
+#[inline(always)]
+pub fn rb_hash_lookup2(_: &Protected, hash: Hsh, key: Value) -> Option<Value> {
+    // SAFETY: a Hash and a value; the token is the protection and the GVL.
+    // `Qundef` is the answer for no entry, and is not handed out.
+    let v = unsafe { rb_sys::rb_hash_lookup2(hash.into_c(), key.into_c(), crate::value::QUNDEF) };
+    (v != crate::value::QUNDEF).then(|| unsafe { Value::from_raw(v) })
 }
 
 /// `rb_big2str(x, 10)`, inside the protection: the decimal digits of a
@@ -591,12 +597,11 @@ pub fn rb_big2str(_: &Protected, x: Big) -> Value {
 }
 
 /// `rb_to_encoding`, inside the protection: the encoding `obj` (an
-/// `Encoding`, or a name) names. `None` for a value that is no object
-/// Ruby can call - `Qundef`, or a hidden object - which the C would send a
-/// method to. A name Ruby does not know raises.
+/// `Encoding`, or a name) names. `None` for a hidden object,
+/// which the C would send a method to. A name Ruby does not know raises.
 #[inline(always)]
 pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
-    if obj.is_undef() || crate::non_raising::hidden_p(obj) {
+    if crate::non_raising::hidden_p(obj) {
         return None;
     }
     // SAFETY: a value Ruby can call, as checked; the token is the protection

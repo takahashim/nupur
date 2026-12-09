@@ -399,7 +399,7 @@ pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
     )
 )]
 pub fn obj_is_kind_of_module(v: Value, module: Nsp) -> bool {
-    if v.is_undef() || hidden_p(v) {
+    if hidden_p(v) {
         return false;
     }
     // SAFETY: `module` is a Class or a Module, by its kind, so the C's one

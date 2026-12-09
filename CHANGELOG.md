@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
+  is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
+  `Option<Value>`.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 - `ReprValue::write_classname` is gone: a class name for a message is
