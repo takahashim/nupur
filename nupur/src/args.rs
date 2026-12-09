@@ -217,6 +217,10 @@ pub struct Known {
     names: &'static [&'static str],
 }
 
+/// The names whose Symbols [`Kwargs::only`] keeps through one call: more
+/// than any method of an extension has declared.
+const NAMES_KEPT: usize = 16;
+
 impl Kwargs {
     pub fn scan(ruby: &Ruby, args: &[Value]) -> Result<Kwargs, Error> {
         if args.is_empty() {
@@ -242,9 +246,22 @@ impl Kwargs {
         let Some(h) = self.0.filter(|h| !h.is_empty()) else {
             return Ok(Known { h: None, names });
         };
+        /* Each name's Symbol is made once a call, by the first key that
+         * asks for it, and kept on this frame, where the GC sees it: a
+         * call with several keywords would otherwise make every name's for
+         * each of them, two protected calls a time. */
+        let mut syms = crate::stack::Table::<crate::rb::Symbol, NAMES_KEPT>::new();
         crate::hash::hash_foreach(h, |k, _| {
-            for name in names {
-                let sym = crate::build::symbol(ruby, name)?;
+            for (i, name) in names.iter().enumerate() {
+                let sym = match syms.get(i) {
+                    Some(sym) => sym,
+                    None => {
+                        let sym = crate::build::symbol(ruby, name)?;
+                        /* A name past the table is made each time. */
+                        syms.set(i, sym);
+                        sym
+                    }
+                };
                 if k.is(sym) {
                     return Ok(());
                 }

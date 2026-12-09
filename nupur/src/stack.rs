@@ -1,7 +1,8 @@
-//! The native-stack check an engine's recursion counters ask
-//! (`ruby_stack_check`), handed out for a token; and clearing the stack
-//! below a call, for one whose last run's values would otherwise stay
-//! marked there.
+//! What a call makes of its own machine stack: the check an engine's
+//! recursion counters ask (`ruby_stack_check`), handed out for a token;
+//! clearing the stack below a call, for one whose last run's values would
+//! otherwise stay marked there; and a table of values kept on it, where
+//! the GC's scan sees them ([`Table`]).
 
 #![forbid(unsafe_code)]
 

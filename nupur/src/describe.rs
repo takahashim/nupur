@@ -65,6 +65,17 @@ impl Head {
         self.buf.get(..self.len).unwrap_or_default()
     }
 
+    /// The bytes as `text` writes them ([`Lossy`], [`Quoted`]), marked
+    /// when the String was cut.
+    fn write<'a, D: core::fmt::Display>(
+        &'a self,
+        f: &mut core::fmt::Formatter<'_>,
+        text: fn(&'a [u8]) -> D,
+    ) -> core::fmt::Result {
+        text(self.bytes()).fmt(f)?;
+        self.mark_cut(f)
+    }
+
     /// `...` after a cut String, as [`crate::msg::Msg`] ends a cut message.
     fn mark_cut(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.cut {
@@ -85,15 +96,12 @@ impl core::fmt::Display for Describe {
         if let Some(sym) = crate::rb::Symbol::from_value(v) {
             /* A name that cannot be made is written by the class instead. */
             if let Some(s) = for_message(|| crate::raw::sym2str(sym)) {
-                let head = Head::of(s);
-                write!(f, ":{}", Lossy(head.bytes()))?;
-                return head.mark_cut(f);
+                f.write_str(":")?;
+                return Head::of(s).write(f, Lossy);
             }
         }
         if let Some(s) = RString::from_value(v) {
-            let head = Head::of(s);
-            Quoted(head.bytes()).fmt(f)?;
-            return head.mark_cut(f);
+            return Head::of(s).write(f, Quoted);
         }
         if v.is_nil() {
             return f.write_str("nil");
@@ -122,9 +130,7 @@ impl core::fmt::Display for AsText {
             },
         };
         if let Some(s) = text {
-            let head = Head::of(s);
-            Lossy(head.bytes()).fmt(f)?;
-            return head.mark_cut(f);
+            return Head::of(s).write(f, Lossy);
         }
         Describe(v).fmt(f)
     }

@@ -256,9 +256,7 @@ impl<'r, const N: usize> Machine<'r, N> {
         match ran.halted {
             None => Ok(None),
             Some((op, raw::Halt::Duplicate)) => Ok(Some(Stopped::Duplicate { op })),
-            Some((_, raw::Halt::NotPlainKey)) => Err(crate::rb::error::type_error(
-                "a Hash key must be a Symbol or a String (not a subclass's)",
-            )),
+            Some((_, raw::Halt::NotPlainKey)) => Err(raw::not_plain_key()),
             Some((_, raw::Halt::NotArray)) => Err(crate::rb::error::type_error(
                 "ArrayExtend onto what is not an Array",
             )),

@@ -52,9 +52,13 @@ pub(super) fn plain_key_or_refuse(k: Value) -> Result<(), Error> {
     if crate::rb::value::plain_key(k) {
         return Ok(());
     }
-    Err(crate::rb::error::type_error(
-        "a Hash key must be a Symbol or a String (not a subclass's)",
-    ))
+    Err(not_plain_key())
+}
+
+/// The `TypeError` for a key that is not one Ruby hashes itself.
+#[cold]
+pub(crate) fn not_plain_key() -> Error {
+    crate::rb::error::type_error("a Hash key must be a Symbol or a String (not a subclass's)")
 }
 
 /// `rb_hash_new`: raises `NoMemoryError`.
