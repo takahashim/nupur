@@ -245,7 +245,7 @@ impl Kwargs {
         crate::hash::hash_foreach(h, |k, _| {
             for name in names {
                 let sym = crate::build::symbol(ruby, name)?;
-                if crate::rb::value::same_value(k, sym.as_value()) {
+                if k.is(sym) {
                     return Ok(());
                 }
             }
@@ -280,7 +280,7 @@ impl Kwargs {
          * allocates no Hash either. */
         let mut rest: Option<RHash> = None;
         crate::hash::hash_foreach(h, |k, v| {
-            if !crate::rb::value::same_value(k, sym) {
+            if !k.is(sym) {
                 let into = match rest {
                     Some(h) => h,
                     None => *rest.insert(crate::build::hash(ruby)?),

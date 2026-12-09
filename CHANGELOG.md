@@ -6,6 +6,10 @@ Breaking - what an extension must change:
 
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
+- `ReprValue::write_classname` is gone: a class name for a message is
+  `describe::ClassName(v)`, which was the one thing it wrote.
+- `rb::class::freeze` is `rb::object::freeze`. `rb::freeze` names it as
+  before.
 
 Added:
 

@@ -145,7 +145,7 @@ pub(crate) fn define_singleton_method(
     func: crate::rb::method::Func,
 ) -> Result<(), Error> {
     /* An immediate is the C's `TypeError`, not a frozen object's. */
-    if !crate::rb::object::is_immediate(obj) {
+    if !obj.is_immediate() {
         check_frozen(obj)?;
     }
     let (obj, name, ptr, arity) = (obj.as_sys(), ascii_name(name)?, Some(func.ptr), func.arity);

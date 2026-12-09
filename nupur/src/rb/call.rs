@@ -67,12 +67,7 @@ pub fn call_method(
     name: &str,
     args: &[Value],
 ) -> Result<Value, Error> {
-    crate::raw::call_method(
-        ruby,
-        recv.as_value(),
-        &crate::rb::class::c_name(name)?,
-        args,
-    )
+    crate::raw::call_method(ruby, recv.as_value(), &crate::cname::CName::of(name)?, args)
 }
 
 /// Whether `recv` has a public method `id`: Ruby's own `respond_to?`, which

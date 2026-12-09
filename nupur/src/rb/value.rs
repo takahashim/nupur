@@ -18,8 +18,10 @@ use nupur_sys::non_raising;
 use nupur_sys::ruby_value_type;
 
 use super::error::Error;
-use super::object::{class_inherits, obj_is_kind_of};
 
+// Whether a value is an instance of a class, a class a descendant of one.
+mod ancestry;
+pub(crate) use ancestry::class_inherits;
 // What a String's header says of it: its coderange and encoding index.
 mod header;
 pub(crate) use header::Coderange;
@@ -42,6 +44,13 @@ impl Value {
     #[inline(always)]
     pub(crate) const fn from_sys(v: nupur_sys::value::Value) -> Value {
         Value(v)
+    }
+
+    /// Whether it is an immediate (a Fixnum, a Symbol, a flonum, `nil`): a
+    /// value with no header, which no flag of an object's describes.
+    #[inline]
+    pub(crate) fn is_immediate(self) -> bool {
+        non_raising::special_const_p(self.0)
     }
 }
 
@@ -114,20 +123,7 @@ pub trait ReprValue: Copy {
     /// ancestry, runs no Ruby (`rb_obj_is_kind_of`).
     #[inline]
     fn is_kind_of(self, class: impl ReprValue) -> bool {
-        obj_is_kind_of(self.as_value(), class.as_value())
-    }
-
-    /// The name of the value's class, for a message, written into `f` -
-    /// "Object" when the name cannot be made (an anonymous class's is a fresh
-    /// String, and so an allocation that can fail).
-    fn write_classname(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let v = self.as_value();
-        crate::describe::for_message(|| {
-            crate::raw::with_classname(v, |name| {
-                core::fmt::Display::fmt(&crate::msg::Lossy(name), &mut *f)
-            })
-        })
-        .unwrap_or_else(|| f.write_str("Object"))
+        ancestry::obj_is_kind_of(self.as_value(), class.as_value())
     }
 }
 
@@ -307,13 +303,15 @@ impl RArray {
     /// length check), raising nothing.
     #[inline]
     pub fn entry(self, i: usize) -> Value {
-        ary_entry(self, i)
+        // SAFETY: `self` is a live Array.
+        unsafe { non_raising::rarray_get(self.0 .0, i) }
+            .map_or_else(|| Value(self.0 .0.ruby().qnil()), Value)
     }
 
     /// The elements, read one at a time, the length read afresh before
     /// each.
     pub fn each(self) -> impl Iterator<Item = Value> {
-        (0..).map_while(move |i: usize| (i < self.len()).then(|| ary_entry(self, i)))
+        (0..).map_while(move |i: usize| (i < self.len()).then(|| self.entry(i)))
     }
 }
 
@@ -449,22 +447,8 @@ impl Value {
 
 /* ---- immediates and identity ---- */
 
-/// VALUE identity, for the several sites that compare two references.
+/// VALUE identity: [`ReprValue::is`], as a function of two values.
 #[inline]
 pub fn same_value(a: impl ReprValue, b: impl ReprValue) -> bool {
-    a.as_sys().is(b.as_sys())
-}
-
-/* ---- a C read that raises nothing (so it is not `raw`'s, which holds the
- * calls that can) ---- */
-
-/// Element `i`, `nil` past the end, read inline (`RARRAY_AREF` after a
-/// length check). Raises nothing.
-#[inline]
-pub(crate) fn ary_entry(a: RArray, i: usize) -> Value {
-    // SAFETY: `a` is a live Array.
-    unsafe { non_raising::rarray_get(a.as_sys(), i) }.map_or_else(
-        || Value::from_sys(a.as_sys().ruby().qnil()),
-        Value::from_sys,
-    )
+    a.is(b)
 }

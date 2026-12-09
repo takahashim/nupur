@@ -169,7 +169,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
             format!("`{path}`, a call that raises nothing, is made in `raw` outside `call`"),
             None,
             "`raw` holds the C calls made inside call(|| ...); a read that raises nothing \
-             belongs with the values (rb::value, or rb::object for an object's ivars and class)",
+             belongs with the values (rb::value, or rb::object for an object's hidden ivars)",
         );
     }
     let Some(name) = rb_sys_function(&path) else {
@@ -205,7 +205,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
             format!("`{what}` is called in `raw` outside `call`"),
             None,
             "`raw` holds the C calls made inside call(|| ...); a read that raises nothing \
-             belongs with the values (rb::value, or rb::object for an object's ivars and class), and the protection itself in raw::protect",
+             belongs with the values (rb::value, or rb::object for an object's hidden ivars), and the protection itself in raw::protect",
         );
     }
     if WRAPPER_HOMES.contains(&module.as_str()) && !may_raise(name) {

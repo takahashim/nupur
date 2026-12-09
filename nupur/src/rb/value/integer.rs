@@ -17,6 +17,12 @@ impl Integer {
         non_raising::fixnum_p(self.0 .0)
     }
 
+    /// A Fixnum's value, read from its own bits; `None` for a Bignum.
+    #[inline]
+    fn fixnum(self) -> Option<i64> {
+        self.is_fixnum().then(|| non_raising::fix2long(self.0 .0))
+    }
+
     /// As a `u64`; a negative value or one out of range is `RangeError`.
     #[inline]
     pub fn to_u64(self) -> Result<u64, Error> {
@@ -26,21 +32,22 @@ impl Integer {
                 "can't convert negative integer to unsigned",
             ));
         }
-        if non_raising::fixnum_p(self.0 .0) {
+        match self.fixnum() {
             /* Not negative, checked above. */
-            return u64::try_from(non_raising::fix2long(self.0 .0))
-                .map_err(|_| crate::rb::error::internal_error("a negative Fixnum"));
+            Some(n) => {
+                u64::try_from(n).map_err(|_| crate::rb::error::internal_error("a negative Fixnum"))
+            }
+            None => crate::raw::big2ull(self),
         }
-        crate::raw::big2ull(self)
     }
 
     /// As an `i64`; a value out of its range is Ruby's `RangeError`.
     #[inline]
     pub fn to_i64(self) -> Result<i64, Error> {
-        if non_raising::fixnum_p(self.0 .0) {
-            return Ok(non_raising::fix2long(self.0 .0));
+        match self.fixnum() {
+            Some(n) => Ok(n),
+            None => crate::raw::big2ll(self),
         }
-        crate::raw::big2ll(self)
     }
 
     /// As a `usize`; a negative value or one out of range is `RangeError`.
@@ -64,7 +71,7 @@ impl Integer {
         if self.is_negative() {
             return Ok(None);
         }
-        if !non_raising::fixnum_p(self.0 .0) && !self.magnitude_fits_u64() {
+        if !self.is_fixnum() && !self.magnitude_fits_u64() {
             return Ok(None);
         }
         Ok(usize::try_from(self.to_u64()?).ok())
@@ -84,9 +91,9 @@ impl Integer {
     /// String: a Fixnum written here, a Bignum by Ruby (`rb_big2str`). A
     /// failed allocation is `NoMemoryError`.
     pub fn to_decimal(self, ruby: &Ruby) -> Result<RString, Error> {
-        if non_raising::fixnum_p(self.0 .0) {
+        if let Some(fixnum) = self.fixnum() {
             let mut buf = [0u8; 24];
-            let n = write_i64(non_raising::fix2long(self.0 .0), &mut buf);
+            let n = write_i64(fixnum, &mut buf);
             /* Digits and a sign: ASCII, which `from_utf8` confirms in a step. */
             let digits = core::str::from_utf8(buf.get(..n).unwrap_or_default())
                 .map_err(|_| crate::rb::error::internal_error("a Fixnum's digits are not ASCII"))?;
@@ -98,11 +105,11 @@ impl Integer {
     /// Below zero? Reads the sign, converts nothing.
     #[inline]
     pub fn is_negative(self) -> bool {
-        if non_raising::fixnum_p(self.0 .0) {
-            return non_raising::fix2long(self.0 .0) < 0;
+        match self.fixnum() {
+            Some(n) => n < 0,
+            // SAFETY: a non-Fixnum Integer is a live Bignum.
+            None => unsafe { non_raising::bignum_negative_p(self.0 .0) },
         }
-        // SAFETY: a non-Fixnum Integer is a live Bignum.
-        unsafe { non_raising::bignum_negative_p(self.0 .0) }
     }
 }
 

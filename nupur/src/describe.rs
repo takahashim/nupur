@@ -99,7 +99,7 @@ impl core::fmt::Display for Describe {
             return f.write_str("nil");
         }
         f.write_str("an instance of ")?;
-        v.write_classname(f)
+        write_classname(v, f)
     }
 }
 
@@ -137,8 +137,18 @@ pub struct ClassName(pub Value);
 
 impl core::fmt::Display for ClassName {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        self.0.write_classname(f)
+        write_classname(self.0, f)
     }
+}
+
+/// The name of `v`'s class written into `f` - "Object" when the name cannot
+/// be made (an anonymous class's is a fresh String, and so an allocation
+/// that can fail).
+fn write_classname(v: Value, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    for_message(|| {
+        crate::raw::with_classname(v, |name| core::fmt::Display::fmt(&Lossy(name), &mut *f))
+    })
+    .unwrap_or_else(|| f.write_str("Object"))
 }
 
 /// The longest message kept: this runs on error paths to word another error,
