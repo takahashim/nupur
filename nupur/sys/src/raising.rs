@@ -305,7 +305,6 @@ raising! {
 safe_raising! {
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
-    fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_enc_associate(obj: Str, enc: Enc) -> Value;
     fn rb_enc_from_encoding(enc: Enc) -> Value;
@@ -567,9 +566,23 @@ pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
     Id::from_raw(unsafe { rb_sys::rb_intern3(bytes.ptr(), bytes.len().get(), enc.as_ptr()) })
 }
 
+/// `rb_check_typeddata`, inside the protection: the data pointer of `obj`,
+/// a TypedData object of `data_type`; a value of another type raises
+/// `TypeError`. Null for `Qundef`, which is no object: the C would take its
+/// class (to name it in the error) and reach `CLASS_OF`'s unreachable branch.
+#[inline(always)]
+pub fn rb_check_typeddata(_: &Protected, obj: Value, data_type: &DataType) -> *mut c_void {
+    if obj.is_undef() {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: a value that is an object, as checked, and a type's own table;
+    // the token is the protection and the GVL.
+    unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) }
+}
+
 /// `rb_big2str(x, 10)`, inside the protection: the decimal digits of a
-/// Bignum, as a new US-ASCII String. The base is fixed: the C reverses a
-/// negative base's sign before it checks it, which overflows for `INT_MIN`.
+/// Bignum, as a new US-ASCII String. The base is fixed at 10, as every
+/// caller has it.
 #[inline(always)]
 pub fn rb_big2str(_: &Protected, x: Big) -> Value {
     // SAFETY: a Bignum, which `Big` proves; a valid base; the token is the
