@@ -591,17 +591,12 @@ fn set_kept_ivar(ruby: &Ruby, obj: Value, v: Value) -> Result<Value, Error> {
     Ok(nupur::rb::object::ivar_get(obj, id))
 }
 
-/// Write a hidden ivar named `encoding` - the name CRuby keeps a String's
-/// encoding under - to `str`, and answer the String's encoding: unchanged,
-/// since an extension's own names carry a prefix.
-fn shadow_encoding_ivar(ruby: &Ruby, str: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"encoding")?;
-    nupur::rb::object::ivar_set(str, id, ruby.qnil())?;
-    Ok(nupur::build::int(
-        ruby,
-        i64::from(nupur::encoding::Encoding::of(string_arg(str)?).is_ascii8bit()),
-    )?
-    .as_value())
+/// The hidden ivar `kept` of `obj` read by its bare spelling - a
+/// `HiddenId`, which is not the `OwnedId` of that spelling `set_kept_ivar`
+/// writes under.
+fn bare_kept_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
+    let id = nupur::rb::HiddenId::intern(ruby, c"kept")?;
+    Ok(nupur::rb::object::ivar_get(obj, id))
 }
 
 /// `m::name`, by `Module::const_get`, for a name past ASCII.
@@ -1312,7 +1307,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("stack_clear_deep", function!(stack_clear_deep, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("set_kept_ivar", function!(set_kept_ivar, 2))?;
-    m.define_module_function("shadow_encoding_ivar", function!(shadow_encoding_ivar, 1))?;
+    m.define_module_function("bare_kept_ivar", function!(bare_kept_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;

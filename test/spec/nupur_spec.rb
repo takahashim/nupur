@@ -877,11 +877,11 @@ RSpec.describe "nupur" do
       expect(NupurTest.struct_members_ivar(Struct.new(:a))).to be_nil
     end
 
-    it "keeps an extension's own ivar apart from the names Ruby keeps its state under" do
-      str = +"x"
-      expect(NupurTest.shadow_encoding_ivar(str)).to eq(0)
-      expect(str.encoding).to eq(Encoding::UTF_8)
-      expect(str.valid_encoding?).to be(true)
+    it "writes an extension's ivar under a name of its own, apart from the bare one" do
+      obj = Object.new
+      expect(NupurTest.set_kept_ivar(obj, 1)).to eq(1)
+      # The bare spelling is another name, as Ruby's own (`encoding`, `mesg`) are.
+      expect(NupurTest.bare_kept_ivar(obj)).to be_nil
     end
 
     it "keeps in a class's hidden ivar only a value Ractors may share" do
