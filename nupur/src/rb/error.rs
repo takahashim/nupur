@@ -165,15 +165,9 @@ struct Held(Vec<u8>);
 impl Held {
     /// `msg`'s bytes, kept: `None` when there is no memory for them. The
     /// one allocation an error makes, which the OOM sweep can fail
-    /// (`utf8_copy::reserve_exact`).
+    /// (`heap::copy_of`).
     fn of(msg: &crate::msg::Msg) -> Option<Held> {
-        use crate::utf8_copy::Source;
-        let bytes = msg.as_bytes();
-        let mut v = Vec::new();
-        if !crate::utf8_copy::reserve_exact(&mut v, bytes.len()) || !bytes.append_into(&mut v) {
-            return None;
-        }
-        Some(Held(v))
+        crate::heap::copy_of(msg.as_bytes()).map(Held)
     }
 
     #[inline]
@@ -190,11 +184,12 @@ impl Held {
     }
 }
 
-/// The error in a formatted one's place when its message found no memory:
-/// `NoMemoryError`, with Ruby's own words for it, which is fixed and so
-/// allocates nothing.
+/// `NoMemoryError`, with Ruby's own words for it, which are fixed and so
+/// allocate nothing: what a failed allocation of the layer's own answers -
+/// a copy of a String's bytes, and the message of a formatted error, in
+/// whose place this one is raised.
 #[cold]
-fn no_memory() -> Error {
+pub(crate) fn no_memory() -> Error {
     Error(Kind::New(
         ErrorClass::Builtin(Builtin::NoMemoryError),
         Text::Fixed("failed to allocate memory"),

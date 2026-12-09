@@ -123,9 +123,9 @@ declare_lint! {
 
 declare_lint! {
     /// ### What it does
-    /// Reports the layer's Ruby-free module (`nupur::utf8_copy`) naming
-    /// anything of the Ruby layer: the layer's other modules, the
-    /// extension, `rb_sys`.
+    /// Reports the layer's Ruby-free modules (`nupur::utf8_copy`,
+    /// `nupur::heap`) naming anything of the Ruby layer: the layer's other
+    /// modules, the extension, `rb_sys`.
     ///
     /// ### Why is this bad?
     /// Miri runs the module without a Ruby, and a GVL-released body may call
@@ -153,7 +153,7 @@ declare_lint! {
     /// ### What it does
     /// Reports a call, inside the closure given to `gvl::without_gvl`, to
     /// anything but a library or code known Ruby-free (the layer's
-    /// `utf8_copy`, the extension's Ruby-free crates).
+    /// `utf8_copy` and `heap`, the extension's Ruby-free crates).
     ///
     /// ### Why is this bad?
     /// With the GVL released no Ruby may run, and only code that names no

@@ -253,6 +253,9 @@ pub mod string;
 // Owned bytes checked to be UTF-8 (`Utf8Copy`), std alone.
 pub mod utf8_copy;
 
+// The heap allocations that may fail, which the OOM sweep fails in turn.
+pub(crate) mod heap;
+
 // The OOM sweep's hooks, installed together by the extension.
 #[cfg(feature = "alloc-inject")]
 pub mod inject;
