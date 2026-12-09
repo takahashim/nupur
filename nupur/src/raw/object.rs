@@ -14,16 +14,17 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
 /// see it): raises `NoMemoryError`; a frozen object (an immediate is one)
 /// is [`check_frozen`]'s `FrozenError`, before the call.
-/// Whether a shared object may keep `v` is the caller's to check
-/// (`rb::object::ivar_set`).
+///
+/// # Safety
+/// When Ractors share `obj` - a class, a module, an object marked shareable -
+/// `v` is shareable, which Ruby does not check for a name without `@`
+/// (`rb::object::ivar_set` and `wrap_hidden` do); `id` is an
+/// [`OwnedId`](crate::rb::OwnedId), a name of the extension's own.
 #[inline]
-pub(crate) fn ivar_set(obj: Value, id: crate::rb::HiddenId, v: Value) -> Result<(), Error> {
+pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(), Error> {
     check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
-    // SAFETY: `obj` is not frozen (checked above), and a value an object
-    // Ractors share keeps is shareable: `rb::object::ivar_set` and
-    // `wrap_hidden` check it before this call - Ruby's own check is on `@`
-    // names alone.
+    // SAFETY: `obj` is not frozen (checked above); the rest is the caller's.
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_ivar_set(inside, o, id, v) })
         .map(|_| ())
 }

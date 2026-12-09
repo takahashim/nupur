@@ -5,18 +5,20 @@
 #![allow(unsafe_code)]
 
 use super::error::Error;
-use super::value::{AsSys, HiddenId, ReprValue, Value};
+use super::value::{AsSys, HiddenName, OwnedId, ReprValue, Value};
 
 /// `rb_attr_get`: a hidden ivar's value, or nil. Runs no Ruby code (an
 /// attribute read, not a method call), and raises nothing in any Ractor (a
-/// [`HiddenId`] is a name the Ractor checks do not apply to).
+/// [`HiddenId`](super::value::HiddenId) is a name the Ractor checks do not
+/// apply to).
 ///
 /// Ruby keeps objects of its own under names of this kind - a Struct
 /// class's `__members__` is an Array with no class (`rb_obj_hide`'s) - and
 /// a hidden object handed on crashes whoever reads its class. One is
 /// answered as nil, as an ivar never set is.
 #[inline]
-pub fn ivar_get(obj: Value, id: HiddenId) -> Value {
+pub fn ivar_get(obj: Value, id: impl HiddenName) -> Value {
+    let id = id.hidden();
     // SAFETY: a live object, and a `HiddenId` is never an `@` name.
     Value::from_sys(unsafe { nupur_sys::non_raising::attr_get_hidden(obj.as_sys(), id.as_raw()) })
 }
@@ -28,7 +30,7 @@ pub fn ivar_get(obj: Value, id: HiddenId) -> Value {
 /// is shareable already (`TypeError` otherwise): Ruby's own check is on `@`
 /// names alone, and the value would reach every Ractor that reads it.
 #[inline]
-pub fn ivar_set(obj: Value, id: HiddenId, v: impl ReprValue) -> Result<(), Error> {
+pub fn ivar_set(obj: Value, id: OwnedId, v: impl ReprValue) -> Result<(), Error> {
     let v = v.as_value();
     /* Frozen first, as the C would refuse it: an immediate or a frozen
      * shareable object is a `FrozenError`, whatever `v` is. */
@@ -36,7 +38,9 @@ pub fn ivar_set(obj: Value, id: HiddenId, v: impl ReprValue) -> Result<(), Error
     if is_shared(obj) && !is_shareable(v)? {
         return Err(not_shareable());
     }
-    crate::raw::ivar_set(obj, id, v)
+    // SAFETY: a shared `obj` keeps only a shareable `v` (checked above), and
+    // `id` is the extension's own.
+    unsafe { crate::raw::ivar_set(obj, id, v) }
 }
 
 /// Whether every Ractor may reach `obj`: marked shareable, or a class or a

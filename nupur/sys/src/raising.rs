@@ -291,7 +291,6 @@ macro_rules! safe_raising {
 }
 
 raising! {
-    fn rb_ivar_set(obj: Value, name: Id, val: Value) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
@@ -434,7 +433,10 @@ pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) 
 /// # Safety
 /// `hash` is one no Ruby code can have frozen or be walking - a Hash made
 /// just now, or hidden from Ruby until it is whole: the C inserts without
-/// checking either, and does not stop a write to a frozen Hash.
+/// checking either, and does not stop a write to a frozen Hash. And no key
+/// runs Ruby code as it is hashed or compared (`hash`, `eql?`): a Symbol, or
+/// a String of the String class itself - which Ruby hashes in C - because
+/// code run midway could freeze or walk the Hash, or write into it.
 #[inline(always)]
 pub unsafe fn rb_hash_bulk_insert(_: &Protected, pairs: CPairs<'_>, hash: Hsh) {
     // SAFETY: `pairs` valid for its even length, a Hash, by their types, and
@@ -584,4 +586,26 @@ pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Value {
     // SAFETY: a String, by its kind; base 10 and `badcheck` are the C's own
     // values; the token is the protection and the GVL.
     unsafe { Value::from_raw(rb_sys::rb_str_to_inum(str_.into_c(), 10, 1)) }
+}
+
+/// `rb_ivar_set`, inside the protection.
+///
+/// # Safety
+/// `name` is no `@` name - Ruby's Ractor checks on an ivar apply to those
+/// alone - and one the extension owns, not one Ruby keeps its own state
+/// under. `obj` is not frozen (a frozen one is the C's `FrozenError`, worded
+/// by calling its `inspect`), and when Ractors share `obj` - a class, a
+/// module, an object marked shareable - `val` is shareable: the C does not
+/// check it for a name without `@`, and would hand `val` to every Ractor that
+/// reads it.
+#[inline(always)]
+pub unsafe fn rb_ivar_set(_: &Protected, obj: Value, name: Id, val: Value) -> Value {
+    // SAFETY: the caller's contract; the token is the protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_ivar_set(
+            obj.into_c(),
+            name.into_c(),
+            val.into_c(),
+        ))
+    }
 }

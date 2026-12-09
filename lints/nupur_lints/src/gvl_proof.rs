@@ -47,6 +47,8 @@ const PROOF_TYPES: &[&str] = &[
     "Hsh",
     "Int",
     "Big",
+    /* `raw`'s Hash hidden from Ruby: made of a Hash, which is a value. */
+    "HiddenHash",
 ];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {

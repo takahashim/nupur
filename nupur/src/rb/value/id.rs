@@ -59,3 +59,84 @@ impl HiddenId {
         self.0.as_raw()
     }
 }
+
+/// What an ivar read takes: a [`HiddenId`] - a name Ruby's own objects may be
+/// kept under (`mesg`, `__members__`), read and never written - or an
+/// [`OwnedId`], the extension's own.
+pub trait HiddenName: sealed::Sealed {
+    /// The name, as the read takes it.
+    fn hidden(self) -> HiddenId;
+}
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::HiddenId {}
+    impl Sealed for super::OwnedId {}
+}
+
+impl HiddenName for HiddenId {
+    #[inline]
+    fn hidden(self) -> HiddenId {
+        self
+    }
+}
+
+impl HiddenName for OwnedId {
+    #[inline]
+    fn hidden(self) -> HiddenId {
+        self.0
+    }
+}
+
+/// What every [`OwnedId`] starts with, so none is a name Ruby keeps its own
+/// state under (`encoding`, `mesg`, `bt`, `__members__`: plain identifiers).
+const OWNED_PREFIX: &[u8] = b"nupur: ";
+
+/// The longest name [`OwnedId::intern`] takes.
+const OWNED_MAX: usize = 64;
+
+/// The name of a hidden instance variable the extension owns: the name it
+/// is given, behind a prefix no name Ruby keeps its own state under has, so
+/// writing one can never overwrite - or be read as - Ruby's own metadata
+/// (an object's encoding, an exception's message). What an ivar is written
+/// with ([`crate::rb::object::ivar_set`]); read back with it, or with a
+/// [`HiddenId`] of the same spelling it was given with the prefix.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(transparent)]
+pub struct OwnedId(HiddenId);
+
+impl OwnedId {
+    /// The extension's own hidden name `name`: `ArgumentError` for one past
+    /// 64 bytes or not UTF-8, and `NoMemoryError` as [`Id::intern`].
+    pub fn intern(ruby: &Ruby, name: &core::ffi::CStr) -> Result<OwnedId, Error> {
+        let name = name.to_bytes();
+        let mut buf = [0u8; OWNED_PREFIX.len() + OWNED_MAX + 1];
+        let end = OWNED_PREFIX.len() + name.len();
+        let spelled = buf.get_mut(..end).filter(|_| name.len() <= OWNED_MAX);
+        let Some(spelled) = spelled else {
+            return Err(Error::new(
+                crate::rb::Builtin::ArgumentError,
+                "a hidden ivar's own name is at most 64 bytes",
+            ));
+        };
+        let (prefix, rest) = spelled.split_at_mut(OWNED_PREFIX.len());
+        prefix.copy_from_slice(OWNED_PREFIX);
+        rest.copy_from_slice(name);
+        /* The buffer is zeroed past `end`: the NUL that ends the name. */
+        let spelled = buf
+            .get(..=end)
+            .and_then(|b| core::ffi::CStr::from_bytes_with_nul(b).ok());
+        let Some(spelled) = spelled else {
+            return Err(Error::new(
+                crate::rb::Builtin::ArgumentError,
+                "a hidden ivar's name holds a NUL byte",
+            ));
+        };
+        HiddenId::intern(ruby, spelled).map(OwnedId)
+    }
+
+    #[inline]
+    pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
+        self.0.as_raw()
+    }
+}

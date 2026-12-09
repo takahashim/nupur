@@ -31,8 +31,8 @@ pub use global::{Opaque, RbConst, Shareable};
 pub use object::freeze;
 pub use ruby::Ruby;
 pub use value::{
-    ExceptionClass, Float, HashKey, HiddenId, Id, Integer, Kind, RArray, RClass, RHash, RModule,
-    RString, Range, ReprValue, Symbol, Value,
+    ExceptionClass, Float, HashKey, HiddenId, HiddenName, Id, Integer, Kind, OwnedId, RArray,
+    RClass, RHash, RModule, RString, Range, ReprValue, Symbol, Value,
 };
 
 /// The traits a method's module brings into scope with `use ...::prelude::*`.

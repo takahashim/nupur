@@ -41,7 +41,7 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
         &'static self,
         ruby: &crate::rb::Ruby,
         birth: Birth<T, R, N, M>,
-        ivars: &[(crate::rb::HiddenId, Value)],
+        ivars: &[(crate::rb::OwnedId, Value)],
         fill: impl FnOnce(&T, &External) -> Result<(), Error>,
     ) -> Result<Typed<T, N, M>, Error> {
         let klass = birth.klass;
@@ -49,9 +49,12 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
             self.0.shareable_or_refuse(v)?;
         }
         let made = Typed::new(self.0.wrap_unshared(ruby, birth)?);
-        let written = ivars
-            .iter()
-            .try_for_each(|&(id, v)| crate::raw::ivar_set(made.value(), id, v));
+        let written = ivars.iter().try_for_each(|&(id, v)| {
+            // SAFETY: `made` is not yet shared, or is a shareable type's,
+            // whose `ivars` were each checked shareable above; `id` is
+            // the extension's own.
+            unsafe { crate::raw::ivar_set(made.value(), id, v) }
+        });
         // SAFETY: the object just made, which nothing but `made` refers to.
         let hidden = unsafe { Hidden::hide(made, klass) };
         written?;

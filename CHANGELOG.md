@@ -44,6 +44,13 @@ Breaking - what an extension must change:
   no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
   with three keywords ran in about a third of the time.
 - `rb::call::IdConst` gains `symbol` and `name`.
+- A hidden ivar is written under an `rb::OwnedId` (`OwnedId::intern(ruby,
+  name)`), not a `HiddenId`: `ivar_set` and `wrap_hidden`'s `ivars` take
+  one. It spells the name behind a prefix no name Ruby keeps its own state
+  under has, so writing one cannot overwrite an object's encoding or an
+  exception's message, which `HiddenId::intern` (still how a name of Ruby's
+  own is read - `mesg`, `__members__`) would let a safe call do.
+  `ivar_get` takes either.
 - `table::IntTable::from_value` is the layer's: a table is read back with
   `Typed::table`, and a Hash of the caller's is no table.
 

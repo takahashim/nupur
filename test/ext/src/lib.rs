@@ -586,9 +586,22 @@ fn struct_members_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
 
 /// Set the hidden ivar `kept` of `obj` to `v`, and read it back.
 fn set_kept_ivar(ruby: &Ruby, obj: Value, v: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"kept")?;
+    let id = nupur::rb::OwnedId::intern(ruby, c"kept")?;
     nupur::rb::object::ivar_set(obj, id, v)?;
     Ok(nupur::rb::object::ivar_get(obj, id))
+}
+
+/// Write a hidden ivar named `encoding` - the name CRuby keeps a String's
+/// encoding under - to `str`, and answer the String's encoding: unchanged,
+/// since an extension's own names carry a prefix.
+fn shadow_encoding_ivar(ruby: &Ruby, str: Value) -> Result<Value, Error> {
+    let id = nupur::rb::OwnedId::intern(ruby, c"encoding")?;
+    nupur::rb::object::ivar_set(str, id, ruby.qnil())?;
+    Ok(nupur::build::int(
+        ruby,
+        i64::from(nupur::encoding::Encoding::of(string_arg(str)?).is_ascii8bit()),
+    )?
+    .as_value())
 }
 
 /// `m::name`, by `Module::const_get`, for a name past ASCII.
@@ -825,7 +838,7 @@ static REVEALED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
 /// `Revealed.new(n, v, extra)`: an object holding `n`, keeping `v` in its
 /// slot, made through `wrap_hidden` with `extra` in a hidden ivar.
 fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
     let made = REVEALED.wrap_hidden(
         ruby,
         Birth::new(
@@ -858,7 +871,7 @@ fn revealed_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error>
 
 /// `#extra`: the hidden ivar `new` wrote.
 fn revealed_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
     Ok(nupur::rb::object::ivar_get(
         REVEALED.check(this)?.value(),
         id,
@@ -900,7 +913,7 @@ fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
 /// `Shared.hidden_new(n, v, extra)`: as `new`, through `wrap_hidden`, with
 /// `extra` in a hidden ivar.
 fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
     let made = SHARED.wrap_hidden(
         ruby,
         Birth::new(
@@ -940,7 +953,7 @@ fn shared_held(_: &Ruby, this: Value) -> Result<Value, Error> {
 }
 
 fn shared_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
+    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
     Ok(nupur::rb::object::ivar_get(SHARED.check(this)?.value(), id))
 }
 
@@ -1299,6 +1312,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("stack_clear_deep", function!(stack_clear_deep, 1))?;
     m.define_module_function("struct_members_ivar", function!(struct_members_ivar, 1))?;
     m.define_module_function("set_kept_ivar", function!(set_kept_ivar, 2))?;
+    m.define_module_function("shadow_encoding_ivar", function!(shadow_encoding_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;

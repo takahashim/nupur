@@ -127,7 +127,8 @@ pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
         let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
         // SAFETY: `rb_hash_new_capa` made a Hash.
         let hs = unsafe { nupur_sys::non_raising::Hsh::new_unchecked(h) };
-        // SAFETY: the Hash made just now, which nothing else holds.
+        // SAFETY: the Hash made just now, which nothing else holds, and keys
+        // checked plain (`pairs_or_refuse` above): none runs Ruby code.
         unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs) };
         h
     })?;
@@ -166,7 +167,7 @@ impl HiddenHash {
     #[inline]
     pub(crate) fn bulk_insert(&self, pairs: &[Value]) -> Result<(), Error> {
         pairs_or_refuse(pairs)?;
-        bulk_insert_hidden(self.0, pairs)
+        bulk_insert_hidden(self, pairs)
     }
 
     /// A hidden Hash holding `pairs`, made in one protected call
@@ -189,7 +190,9 @@ impl HiddenHash {
         let class = ruby.class_hash().as_value().as_sys();
         call_allocating(|inside| {
             // SAFETY: a Hash hidden by `HiddenHash`: no Ruby code can have it
-            // frozen or be walking it; shown as the Hash class after.
+            // frozen or be walking it; every key is plain (`pairs_or_refuse`
+            // above), so none runs Ruby as it is inserted; shown as the Hash
+            // class after.
             unsafe {
                 nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
                 nupur_sys::raising::rb_obj_reveal(inside, h, class)
@@ -205,13 +208,16 @@ impl HiddenHash {
     }
 }
 
-/// `rb_hash_bulk_insert` of `pairs`, checked, into `h` - a [`HiddenHash`]'s
-/// alone, which no Ruby code can have frozen or be walking.
+/// `rb_hash_bulk_insert` of `pairs`, checked, into a [`HiddenHash`], which
+/// no Ruby code can have frozen or be walking. Every key is one Ruby hashes
+/// in C (`pairs_or_refuse`, which the callers make first): no Ruby code runs
+/// as they are inserted.
 #[inline]
-fn bulk_insert_hidden(h: RHash, pairs: &[Value]) -> Result<(), Error> {
+fn bulk_insert_hidden(h: &HiddenHash, pairs: &[Value]) -> Result<(), Error> {
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
-    let h = h.proof();
-    // SAFETY: a `HiddenHash`'s, as this function's contract says.
+    let h = h.0.proof();
+    // SAFETY: a hidden Hash (by the type), and keys checked plain by the
+    // caller (`pairs_or_refuse`).
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) })
 }
 
