@@ -90,12 +90,12 @@ UNSAFE_ISLANDS = {
 # inner `allow` can override. Kept SORTED, for the same reason.
 FORBID_FILES = %w[
   nupur/abi.rs nupur/args.rs nupur/build.rs
-  nupur/cname.rs nupur/describe.rs nupur/hash.rs
-  nupur/heap.rs nupur/machine.rs nupur/msg.rs
-  nupur/raw/check.rs nupur/raw/define.rs nupur/rb/call.rs
-  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
-  nupur/rb/kept.rs nupur/rb/value/ancestry.rs nupur/stack.rs
-  nupur/sys/int.rs nupur/table.rs
+  nupur/cname.rs nupur/describe.rs nupur/encoding.rs
+  nupur/hash.rs nupur/heap.rs nupur/machine.rs
+  nupur/msg.rs nupur/raw/check.rs nupur/raw/define.rs
+  nupur/rb/call.rs nupur/rb/class.rs nupur/rb/convert.rs
+  nupur/rb/error.rs nupur/rb/kept.rs nupur/rb/value/ancestry.rs
+  nupur/stack.rs nupur/sys/int.rs nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

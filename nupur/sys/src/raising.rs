@@ -260,7 +260,10 @@ impl FromC<VALUE> for Value {
     #[inline(always)]
     unsafe fn from_c(c: VALUE) -> Value {
         // SAFETY: what a C call of Ruby's returned, under the protection: a
-        // live value on this frame, or a special constant (`Qundef`).
+        // live value on this frame, or an immediate. Never `Qundef`: a
+        // function that answers it as "no value" (as `rb_hash_lookup2` does)
+        // is wrapped by hand, which turns it into `None` before a `Value`
+        // is made.
         unsafe { Value::from_raw(c) }
     }
 }

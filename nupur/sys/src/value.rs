@@ -68,7 +68,9 @@ impl Value {
     /// # Safety
     ///
     /// `v` is a live Ruby value, on a Ruby thread holding the GVL, kept where
-    /// the GC finds it for as long as the `Value` is used.
+    /// the GC finds it for as long as the `Value` is used. It is not
+    /// `Qundef`, the C API's "no value": no safe code can make one, and the
+    /// safe wrappers over C (`CLASS_OF` and the like) rely on it.
     #[inline(always)]
     pub(crate) const unsafe fn from_raw(v: VALUE) -> Value {
         Value(v, PhantomData)

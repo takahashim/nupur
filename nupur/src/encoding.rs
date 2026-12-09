@@ -1,7 +1,6 @@
 //! A Ruby encoding, as the layer reads and converts Strings by it.
 
-#![allow(unsafe_code)]
-#![allow(clippy::missing_safety_doc)]
+#![forbid(unsafe_code)]
 
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicI32, Ordering};
