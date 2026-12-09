@@ -81,12 +81,13 @@ pub fn utf8_str_filled(
     // SAFETY: filled below, or emptied by `EmptyUnlessFilled` on every other
     // way out, before Ruby code can see it.
     let str = unsafe { crate::raw::utf8_str_unwritten(ruby, len) }?;
-    // SAFETY: `str` is the String just made, of `len` bytes (`rstring_ptr`
-    // is its buffer, the room `rb_str_new` allocated), referenced only from
-    // this frame. Seen as `MaybeUninit`, so nothing reads it unwritten.
+    // SAFETY: `str` is the String just made, of `len` bytes (`string_parts`'s
+    // pointer is its buffer, the room `rb_str_new` allocated), referenced only
+    // from this frame. Seen as `MaybeUninit`, so nothing reads it unwritten.
     let buf: &mut [core::mem::MaybeUninit<u8>] = unsafe {
-        let dst =
-            nupur_sys::non_raising::rstring_ptr(str.as_sys()) as *mut core::mem::MaybeUninit<u8>;
+        let dst = nupur_sys::non_raising::string_parts(str.as_sys())
+            .map_or(core::ptr::null(), |(p, _)| p)
+            as *mut core::mem::MaybeUninit<u8>;
         if len == 0 || dst.is_null() {
             &mut []
         } else {

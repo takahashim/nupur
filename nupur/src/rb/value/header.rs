@@ -23,9 +23,8 @@ impl RString {
     /// The header's flags word.
     #[inline]
     fn flags(self) -> usize {
-        // SAFETY: a String is a heap object, whose header starts with
-        // `RBasic`; reading its flags runs no Ruby.
-        unsafe { nupur_sys::non_raising::rbasic_flags(self.as_sys()) }
+        /* A String, by type: never `None`. Reading its flags runs no Ruby. */
+        nupur_sys::non_raising::string_flags(self.as_sys()).unwrap_or(0)
     }
 
     /// The String's cached coderange - a read of its header flags, which

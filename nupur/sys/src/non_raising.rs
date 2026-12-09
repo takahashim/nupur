@@ -100,9 +100,16 @@ fn rbasic(v: Value) -> *mut rb_sys::RBasic {
 ///
 /// `v` is a heap object (not an immediate), whose header is `RBasic`.
 #[inline(always)]
-pub unsafe fn rbasic_flags(v: Value) -> usize {
+unsafe fn rbasic_flags(v: Value) -> usize {
     // SAFETY: the contract.
     crate::int::word(unsafe { (*rbasic(v)).flags })
+}
+
+/// A String's header flags word, as bits: `None` for anything but a String.
+#[inline(always)]
+pub fn string_flags(v: Value) -> Option<usize> {
+    // SAFETY: a String is a heap object, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_STRING).then(|| unsafe { rbasic_flags(v) })
 }
 
 /// A heap object's class as its header holds it (`RBasic::klass`): no
@@ -237,23 +244,44 @@ pub fn bignum_negative_p(v: Value) -> Option<bool> {
         .then(|| unsafe { get_default().bignum_negative_p(v.as_raw()) })
 }
 
-/// `RSTRING_LEN`, as a `usize`.
+/// `RSTRING_LEN`, as a `usize`: `None` for anything but a String.
 #[inline(always)]
-pub unsafe fn rstring_len(v: Value) -> usize {
+pub fn string_len(v: Value) -> Option<usize> {
+    // SAFETY: a String, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_STRING).then(|| unsafe { rstring_len(v) })
+}
+
+/// A String's buffer and length in bytes (`RSTRING_PTR`, `RSTRING_LEN`):
+/// `None` for anything but a String. The pointer is good only while
+/// nothing can move, grow or free the buffer.
+#[inline(always)]
+pub fn string_parts(v: Value) -> Option<(*const core::ffi::c_char, usize)> {
+    // SAFETY: a String, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_STRING)
+        .then(|| unsafe { (rstring_ptr(v), rstring_len(v)) })
+}
+
+#[inline(always)]
+unsafe fn rstring_len(v: Value) -> usize {
     // SAFETY: the caller's: a live String.
     crate::int::len(unsafe { get_default().rstring_len(v.as_raw()) })
 }
 
-/// `RSTRING_PTR`.
 #[inline(always)]
-pub unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
+unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
     // SAFETY: the caller's: a live String.
     unsafe { get_default().rstring_ptr(v.as_raw()) }
 }
 
-/// `RARRAY_LEN`, as a `usize`.
+/// `RARRAY_LEN`, as a `usize`: `None` for anything but an Array.
 #[inline(always)]
-pub unsafe fn rarray_len(v: Value) -> usize {
+pub fn array_len(v: Value) -> Option<usize> {
+    // SAFETY: an Array, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_ARRAY).then(|| unsafe { rarray_len(v) })
+}
+
+#[inline(always)]
+unsafe fn rarray_len(v: Value) -> usize {
     // SAFETY: the caller's: a live Array.
     crate::int::len(unsafe { get_default().rarray_len(v.as_raw()) })
 }
@@ -264,13 +292,10 @@ pub unsafe fn rarray_len(v: Value) -> usize {
 /// pointer is read and used at once, with nothing between that could move
 /// the elements or change the length.
 ///
-/// # Safety
-///
-/// `ary` is an Array.
+/// `None` past the end, and for anything but an Array.
 #[inline(always)]
-pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
-    // SAFETY: the contract: a live Array.
-    if i >= unsafe { rarray_len(ary) } {
+pub fn array_get(ary: Value, i: usize) -> Option<Value> {
+    if i >= array_len(ary)? {
         return None;
     }
     // SAFETY: `i` is below the length just read, so the element at it is
@@ -286,11 +311,12 @@ pub fn rhash_size(v: Value) -> Option<usize> {
         .then(|| unsafe { get_default().rhash_size(v.as_raw()) })
 }
 
-/// `NUM2DBL` of a Float.
+/// `NUM2DBL` of a Float: `None` for anything else, which `NUM2DBL` would
+/// convert by a method call.
 #[inline(always)]
-pub unsafe fn num2dbl(v: Value) -> f64 {
-    // SAFETY: the caller's: a live Float.
-    unsafe { get_default().num2dbl(v.as_raw()) }
+pub fn float_value(v: Value) -> Option<f64> {
+    // SAFETY: a Float (flonum or heap), as the type just read says.
+    float_type_p(v).then(|| unsafe { get_default().num2dbl(v.as_raw()) })
 }
 
 /// `RTYPEDDATA_GET_DATA`.

@@ -250,8 +250,8 @@ impl RString {
     /// The length in bytes.
     #[inline]
     pub fn len(self) -> usize {
-        // SAFETY: `self` is a live String.
-        unsafe { non_raising::rstring_len(self.0 .0) }
+        /* A String, by type: never `None`. */
+        non_raising::string_len(self.0 .0).unwrap_or(0)
     }
 
     /// Empty?
@@ -268,17 +268,14 @@ impl RString {
     /// is held.
     #[inline]
     pub(crate) unsafe fn as_slice(&self) -> &[u8] {
-        // SAFETY: `self` is a live String; the caller's contract.
-        unsafe {
-            let (p, n) = (
-                non_raising::rstring_ptr(self.0 .0),
-                non_raising::rstring_len(self.0 .0),
-            );
-            if n == 0 || p.is_null() {
-                return &[];
-            }
-            core::slice::from_raw_parts(p as *const u8, n)
+        let Some((p, n)) = non_raising::string_parts(self.0 .0) else {
+            return &[];
+        };
+        if n == 0 || p.is_null() {
+            return &[];
         }
+        // SAFETY: a live String, by type; the caller's contract.
+        unsafe { core::slice::from_raw_parts(p as *const u8, n) }
     }
 }
 
@@ -286,8 +283,8 @@ impl RArray {
     /// The length.
     #[inline]
     pub fn len(self) -> usize {
-        // SAFETY: `self` is a live Array.
-        unsafe { non_raising::rarray_len(self.0 .0) }
+        /* An Array, by type: never `None`. */
+        non_raising::array_len(self.0 .0).unwrap_or(0)
     }
 
     /// Empty?
@@ -300,9 +297,7 @@ impl RArray {
     /// length check), raising nothing.
     #[inline]
     pub fn entry(self, i: usize) -> Value {
-        // SAFETY: `self` is a live Array.
-        unsafe { non_raising::rarray_get(self.0 .0, i) }
-            .map_or_else(|| Value(self.0 .0.ruby().qnil()), Value)
+        non_raising::array_get(self.0 .0, i).map_or_else(|| Value(self.0 .0.ruby().qnil()), Value)
     }
 
     /// The elements, read one at a time, the length read afresh before
@@ -391,8 +386,8 @@ impl Float {
     /// As an `f64`.
     #[inline]
     pub fn to_f64(self) -> f64 {
-        // SAFETY: `self` is a live Float.
-        unsafe { non_raising::num2dbl(self.0 .0) }
+        /* A Float, by type: never `None`. */
+        non_raising::float_value(self.0 .0).unwrap_or(0.0)
     }
 }
 
