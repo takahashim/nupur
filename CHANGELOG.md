@@ -14,6 +14,11 @@ Breaking - what an extension must change:
   shareable when the object is one Ractors share - a class, a module:
   Ruby checks `@` names alone, and a hidden ivar handed the value to every
   Ractor. Make the value shareable first (`Ractor.make_shareable`).
+- `Init_` is made by `nupur::init!(Init_name, check, init)`, in place of
+  a hand-written `#[no_mangle] extern "C" fn` calling
+  `rb::method::run_init`: `gvl_token_outside_entry` now reports
+  `run_init` outside `init!`'s expansion. The extension's last `unsafe`
+  goes with it, so it may `forbid(unsafe_code)`.
 - `table::IntTable::from_value` is the layer's: a table is read back with
   `Typed::table`, and a Hash of the caller's is no table.
 

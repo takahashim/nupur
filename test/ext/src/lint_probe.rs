@@ -79,6 +79,17 @@ mod entry {
             Func::cary(bare_cary), //~ gvl_token_outside_entry
         ]
     }
+
+    /// An `Init_` written by hand, not by `init!`: a function any code of
+    /// the extension could call, with or without the GVL.
+    #[allow(non_snake_case)]
+    extern "C" fn Init_by_hand() {
+        unsafe { nupur::rb::method::run_init(check, check) } //~ gvl_token_outside_entry
+    }
+
+    fn check(_: &nupur::rb::Ruby) -> Result<(), nupur::rb::Error> {
+        Ok(())
+    }
 }
 
 struct Dropped;

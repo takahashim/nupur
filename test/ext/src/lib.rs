@@ -2,6 +2,9 @@
 //! put where a spec can reach it (`../spec/nupur_spec.rb`). Nothing but
 //! the layer: this is what an extension written on the layer alone sees.
 
+// Written on the layer alone, it needs no `unsafe`: `init!` holds the one
+// its entry would. Only the lint probe writes one, to be reported.
+#![deny(unsafe_code)]
 // This extension exists to check that the layer yields to and calls the
 // caller's Ruby correctly, so it does what an extension otherwise may not.
 #![cfg_attr(
@@ -15,6 +18,7 @@
 // The probe is the one place the rule must stay live.
 #[cfg(nupur_test_lint_probe)]
 #[cfg_attr(dylint_lib = "nupur_lints", deny(runs_callers_ruby))]
+#[allow(unsafe_code)]
 mod lint_probe;
 
 mod oom;
@@ -1331,9 +1335,4 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     Ok(())
 }
 
-#[no_mangle]
-#[allow(non_snake_case)]
-pub extern "C" fn Init_nupur_test() {
-    // SAFETY: Ruby calls `Init_nupur_test` on its thread, with the GVL held.
-    unsafe { nupur::rb::method::run_init(check, init) };
-}
+nupur::init!(Init_nupur_test, check, init);

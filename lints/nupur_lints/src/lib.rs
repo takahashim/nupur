@@ -229,8 +229,8 @@ declare_lint! {
 declare_lint! {
     /// ### What it does
     /// Reports a call of `rb::method::finish` / `finish_cary` outside a
-    /// `method!` / `function!` expansion, of `rb::method::run_init` outside an
-    /// `extern "C" fn Init_*`, and of `nupur_sys`'s `Ruby::assume_gvl`
+    /// `method!` / `function!` expansion, of `rb::method::run_init` outside
+    /// the `Init_*` that `init!` makes, and of `nupur_sys`'s `Ruby::assume_gvl`
     /// outside `rb::method::entry_token`; and of `rb::method::Func`'s
     /// makers (`new0`..`new4`, `cary`) outside a `method!` / `function!`
     /// expansion.

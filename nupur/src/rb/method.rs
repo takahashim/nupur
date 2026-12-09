@@ -496,7 +496,37 @@ pub fn unfinished() -> bool {
     UNFINISHED.load(Ordering::Relaxed)
 }
 
-/// What the extension's `Init_` runs its two phases through.
+/// `init!(Init_name, check, init)`: the extension's `Init_name`, the
+/// function Ruby calls as it loads the extension - `no_mangle`, `extern
+/// "C"` - running `check` and then `init` ([`run_init`]). Its `unsafe` is
+/// the layer's, in the expansion, so an extension may
+/// `forbid(unsafe_code)`: that Ruby calls the function holding the GVL is
+/// true of the one Ruby looks up, which is this, and no other function may
+/// make the token (`nupur_lints`'s `gvl_token_outside_entry`).
+///
+/// ```ignore
+/// nupur::init!(Init_my_ext, check, init);
+/// ```
+#[macro_export]
+macro_rules! init {
+    ($name:ident, $check:expr, $init:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        #[allow(non_snake_case)]
+        pub extern "C" fn $name() {
+            /* Bound outside the `unsafe` block, as `method!`'s `f`. */
+            let (check, init): (
+                fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
+                fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
+            ) = ($check, $init);
+            // SAFETY: this is the `Init_` function Ruby calls as it loads the
+            // extension, on its thread with the GVL held.
+            unsafe { $crate::rb::method::run_init(check, init) }
+        }
+    };
+}
+
+/// What the extension's `Init_` runs its two phases through, in the
+/// expansion of [`init!`](crate::init) alone.
 ///
 /// `check` runs first and defines nothing - a check that the binary suits
 /// the running Ruby, say - so its `Err` is raised as it is: a `LoadError`
@@ -514,7 +544,8 @@ pub fn unfinished() -> bool {
 ///
 /// # Safety
 /// Called only from the extension's `Init_` function, which Ruby calls on its
-/// thread with the GVL held: as [`finish`], this makes the token.
+/// thread with the GVL held: as [`finish`], this makes the token. Only
+/// [`init!`](crate::init)'s expansion calls it (`nupur_lints`).
 #[doc(hidden)]
 pub unsafe fn run_init(
     check: fn(&Ruby) -> Result<(), Error>,

@@ -169,7 +169,7 @@
 //! - **The GVL's token is made only where Ruby calls in.** That Ruby called
 //!   the code in, holding the GVL, is a fact about the caller, which no type
 //!   states. [`rb::method::run_init`] is called from the extension's
-//!   `extern "C" fn Init_*` alone, [`rb::method::finish`] from the
+//!   `Init_*` that [`init!`] makes alone, [`rb::method::finish`] from the
 //!   `method!` / `function!` expansions alone, and `nupur_sys`'s maker
 //!   (`Ruby::assume_gvl`) from `rb::method::entry_token` alone. Checked by
 //!   `gvl_token_outside_entry`, not the compiler: `assume_gvl` is `pub`.
