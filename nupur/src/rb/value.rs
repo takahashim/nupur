@@ -78,8 +78,7 @@ pub trait ReprValue: Copy {
     #[inline]
     fn is_frozen(self) -> bool {
         let v = self.as_value().0;
-        // SAFETY: `v` is a live value; a non-immediate has a header to read.
-        non_raising::special_const_p(v) || unsafe { non_raising::frozen_p(v) }
+        non_raising::frozen_value_p(v)
     }
 
     /// Whether this is the same object (or immediate) as `other`: Ruby's
@@ -106,9 +105,7 @@ pub trait ReprValue: Copy {
     #[inline]
     fn has_class(self, class: RClass) -> bool {
         let v = self.as_value().0;
-        // SAFETY: `v` is a live value; a non-immediate has a header to read.
-        !non_raising::special_const_p(v)
-            && unsafe { non_raising::rbasic_klass(v) }.is(class.as_value().0)
+        non_raising::header_klass(v).is_some_and(|k| k.is(class.as_value().0))
     }
 
     /// `Ok` unfrozen, and Ruby's own `FrozenError` frozen - the message
@@ -319,8 +316,8 @@ impl RHash {
     /// The number of pairs.
     #[inline]
     pub fn len(self) -> usize {
-        // SAFETY: `self` is a live Hash.
-        unsafe { non_raising::rhash_size(self.0 .0) }
+        /* A Hash, by type: never `None`. */
+        non_raising::rhash_size(self.0 .0).unwrap_or(0)
     }
 
     /// Empty?

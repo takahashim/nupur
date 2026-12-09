@@ -107,8 +107,8 @@ impl Integer {
     pub fn is_negative(self) -> bool {
         match self.fixnum() {
             Some(n) => n < 0,
-            // SAFETY: a non-Fixnum Integer is a live Bignum.
-            None => unsafe { non_raising::bignum_negative_p(self.0 .0) },
+            /* A non-Fixnum Integer is a Bignum: never `None`. */
+            None => non_raising::bignum_negative_p(self.0 .0).unwrap_or(false),
         }
     }
 }

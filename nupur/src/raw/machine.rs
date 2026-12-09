@@ -262,7 +262,7 @@ fn run_in(
                                 nopen += 1;
                             }
                         }
-                        if unique && nupur_sys::non_raising::rhash_size(h) != n / 2 {
+                        if unique && nupur_sys::non_raising::rhash_size(h) != Some(n / 2) {
                             return Err(Halt::Duplicate);
                         }
                         None
@@ -276,10 +276,12 @@ fn run_in(
                             return Err(Halt::Refused("extends no open Hash"));
                         }
                         let h = at(top, fl - 1)?;
-                        let before = nupur_sys::non_raising::rhash_size(h);
+                        let Some(before) = nupur_sys::non_raising::rhash_size(h) else {
+                            return Err(Halt::Refused("extends no open Hash"));
+                        };
                         c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
                         top = from;
-                        if unique && nupur_sys::non_raising::rhash_size(h) != before + n / 2 {
+                        if unique && nupur_sys::non_raising::rhash_size(h) != Some(before + n / 2) {
                             return Err(Halt::Duplicate);
                         }
                         None

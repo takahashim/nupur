@@ -106,15 +106,13 @@ pub unsafe fn rbasic_flags(v: Value) -> usize {
 }
 
 /// A heap object's class as its header holds it (`RBasic::klass`): no
-/// method call, no singleton class made.
-///
-/// # Safety
-///
-/// As [`rbasic_flags`].
+/// method call, no singleton class made. `None` for an immediate, which
+/// has no header.
 #[inline(always)]
-pub unsafe fn rbasic_klass(v: Value) -> Value {
-    // SAFETY: the contract; the class lives as long as its instance.
-    unsafe { Value::from_raw((*rbasic(v)).klass) }
+pub fn header_klass(v: Value) -> Option<Value> {
+    // SAFETY: a heap object, as `special_const_p` has just found; the class
+    // lives as long as its instance.
+    (!special_const_p(v)).then(|| unsafe { Value::from_raw((*rbasic(v)).klass) })
 }
 
 /// Whether `v` is a hidden object: a heap object whose header holds no
@@ -122,8 +120,7 @@ pub unsafe fn rbasic_klass(v: Value) -> Value {
 /// immediate is not.
 #[inline(always)]
 pub fn hidden_p(v: Value) -> bool {
-    // SAFETY: a live value; a non-immediate has a header to read.
-    !special_const_p(v) && unsafe { rbasic_klass(v) }.as_raw() == 0
+    header_klass(v).is_some_and(|k| k.as_raw() == 0)
 }
 
 /// Whether `v` is marked shareable between Ractors: an immediate, or a heap
@@ -196,11 +193,12 @@ pub fn fixnum_value(v: Value) -> Option<i64> {
         .then(|| i64::from(api.fix2long(v.as_raw())))
 }
 
-/// `RB_OBJ_FROZEN` of a heap object.
+/// `RB_OBJ_FROZEN`: an immediate (a Fixnum, a Symbol, `nil`) is always
+/// frozen, and only a heap object has a header to read.
 #[inline(always)]
-pub unsafe fn frozen_p(v: Value) -> bool {
-    // SAFETY: the caller's: a non-immediate value.
-    unsafe { get_default().frozen_p(v.as_raw()) }
+pub fn frozen_value_p(v: Value) -> bool {
+    // SAFETY: a heap object, as `special_const_p` has just found.
+    special_const_p(v) || unsafe { get_default().frozen_p(v.as_raw()) }
 }
 
 /// `rb_type`.
@@ -231,11 +229,12 @@ pub fn float_type_p(v: Value) -> bool {
     unsafe { get_default().float_type_p(v.as_raw()) }
 }
 
-/// `RBIGNUM_NEGATIVE_P`.
+/// `RBIGNUM_NEGATIVE_P`: `None` for anything but a Bignum.
 #[inline(always)]
-pub unsafe fn bignum_negative_p(v: Value) -> bool {
-    // SAFETY: the caller's: a live Bignum.
-    unsafe { get_default().bignum_negative_p(v.as_raw()) }
+pub fn bignum_negative_p(v: Value) -> Option<bool> {
+    // SAFETY: a Bignum, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_BIGNUM)
+        .then(|| unsafe { get_default().bignum_negative_p(v.as_raw()) })
 }
 
 /// `RSTRING_LEN`, as a `usize`.
@@ -279,11 +278,12 @@ pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
     Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(ary.as_raw()).add(i)) })
 }
 
-/// `RHASH_SIZE`.
+/// `RHASH_SIZE`: `None` for anything but a Hash.
 #[inline(always)]
-pub unsafe fn rhash_size(v: Value) -> usize {
-    // SAFETY: the caller's: a live Hash.
-    unsafe { get_default().rhash_size(v.as_raw()) }
+pub fn rhash_size(v: Value) -> Option<usize> {
+    // SAFETY: a Hash, as the type just read says.
+    (rb_type(v) == ruby_value_type::RUBY_T_HASH)
+        .then(|| unsafe { get_default().rhash_size(v.as_raw()) })
 }
 
 /// `NUM2DBL` of a Float.
