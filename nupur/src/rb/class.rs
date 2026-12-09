@@ -72,7 +72,7 @@ pub trait Module: ReprValue + sealed::Sealed {
 
     /// An exception class `name < superclass` under this module.
     fn define_error(self, name: &str, superclass: ExceptionClass) -> Result<ExceptionClass, Error> {
-        let sup = RClass::from_known(superclass.as_value());
+        let sup = superclass.as_class();
         let class = crate::raw::define_class_under(self, &CName::of(name)?, sup)?;
         /* A class under an exception class is one; checked all the same. */
         ExceptionClass::from_value(class.as_value()).ok_or_else(|| {
@@ -200,14 +200,47 @@ impl ReprValue for Namespace {
 
 impl Module for Namespace {}
 
-mod sealed {
+pub(crate) mod sealed {
+    use super::{DataClass, Namespace, RClass, RModule};
+    use nupur_sys::non_raising::Nsp;
+
     /// What makes a [`super::Module`]: the layer's class and module handles
-    /// alone.
-    pub trait Sealed {}
-    impl Sealed for super::RClass {}
-    impl Sealed for super::RModule {}
-    impl Sealed for super::DataClass {}
-    impl Sealed for super::Namespace {}
+    /// alone, each of which proves it a namespace.
+    pub trait Sealed {
+        /// The proof that it is a Class or a Module.
+        fn namespace(self) -> Nsp;
+    }
+
+    impl Sealed for RClass {
+        #[inline]
+        fn namespace(self) -> Nsp {
+            self.proof().namespace()
+        }
+    }
+
+    impl Sealed for RModule {
+        #[inline]
+        fn namespace(self) -> Nsp {
+            self.proof().namespace()
+        }
+    }
+
+    impl Sealed for DataClass {
+        #[inline]
+        fn namespace(self) -> Nsp {
+            self.0.proof().namespace()
+        }
+    }
+
+    impl Sealed for Namespace {
+        #[inline]
+        fn namespace(self) -> Nsp {
+            match self {
+                Namespace::Class(c) => c.namespace(),
+                Namespace::Module(m) => m.namespace(),
+            }
+        }
+    }
 }
 
 impl Module for RClass {}

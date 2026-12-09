@@ -33,9 +33,9 @@
 
 use core::ffi::{c_int, c_void};
 
-use crate::c_args::{CArgs, CBytes, CPairs, CValues};
+use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Hsh, Str, Sym};
+use crate::non_raising::{Ary, Big, Cls, Hsh, Mdl, Nsp, Str, Sym};
 use crate::protect::Protected;
 use crate::value::{Id, Value};
 use crate::{rb_encoding, size_t};
@@ -92,6 +92,34 @@ impl IntoC<VALUE> for Sym {
     }
 }
 
+impl IntoC<VALUE> for Cls {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Mdl {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Nsp {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<*const core::ffi::c_char> for AsciiName<'_> {
+    #[inline(always)]
+    fn into_c(self) -> *const core::ffi::c_char {
+        self.ptr()
+    }
+}
+
 impl IntoC<VALUE> for Ary {
     #[inline(always)]
     fn into_c(self) -> VALUE {
@@ -124,18 +152,6 @@ impl IntoC<*mut VALUE> for *mut Value {
     #[inline(always)]
     fn into_c(self) -> *mut VALUE {
         self.cast()
-    }
-}
-
-/// A method's trampoline, as `rb_define_method` takes it: `Value` is
-/// `repr(transparent)`, so the pointer is the one C calls.
-impl IntoC<Option<unsafe extern "C" fn() -> VALUE>> for Option<unsafe extern "C" fn() -> Value> {
-    #[inline(always)]
-    fn into_c(self) -> Option<unsafe extern "C" fn() -> VALUE> {
-        // SAFETY: the same function pointer; its return is a `VALUE` to C.
-        self.map(|f| unsafe {
-            core::mem::transmute::<unsafe extern "C" fn() -> Value, unsafe extern "C" fn() -> VALUE>(f)
-        })
     }
 }
 
@@ -265,19 +281,8 @@ raising! {
     fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
-    fn rb_autoload_p(space: Value, name: Id) -> Value;
     fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
-    fn rb_const_defined_at(space: Value, name: Id) -> core::ffi::c_int;
-    fn rb_const_get(space: Value, name: Id) -> Value;
-    fn rb_const_set(space: Value, name: Id, val: Value);
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
-    fn rb_define_class_under(outer: Value, name: *const core::ffi::c_char, super_: Value) -> Value;
-    fn rb_define_method(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
-    fn rb_define_module(name: *const core::ffi::c_char) -> Value;
-    fn rb_define_module_function(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
-    fn rb_define_module_under(outer: Value, name: *const core::ffi::c_char) -> Value;
-    fn rb_define_private_method(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
-    fn rb_define_singleton_method(obj: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
     fn rb_enc_associate(obj: Value, enc: *const rb_encoding) -> Value;
     fn rb_enc_find_index(name: *const core::ffi::c_char) -> core::ffi::c_int;
     fn rb_enc_from_encoding(enc: *const rb_encoding) -> Value;
@@ -285,7 +290,6 @@ raising! {
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
-    fn rb_include_module(klass: Value, module: Value);
     fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Id;
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
@@ -293,11 +297,19 @@ raising! {
     fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
     fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
     fn rb_to_encoding(obj: Value) -> *mut rb_encoding;
-    fn rb_undef_alloc_func(klass: Value);
 }
 
 safe_raising! {
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
+    fn rb_autoload_p(space: Nsp, name: Id) -> Value;
+    fn rb_const_defined_at(space: Nsp, name: Id) -> core::ffi::c_int;
+    fn rb_const_get(space: Nsp, name: Id) -> Value;
+    fn rb_const_set(space: Nsp, name: Id, val: Value);
+    fn rb_define_class_under(outer: Nsp, name: AsciiName, super_: Cls) -> Value;
+    fn rb_define_module(name: AsciiName) -> Value;
+    fn rb_define_module_under(outer: Nsp, name: AsciiName) -> Value;
+    fn rb_include_module(klass: Nsp, module: Mdl);
+    fn rb_undef_alloc_func(klass: Cls);
     fn rb_ary_push(ary: Ary, elem: Value) -> Value;
     fn rb_enc_str_coderange(str_: Str) -> core::ffi::c_int;
     fn rb_float_new(d: f64) -> Value;
@@ -437,4 +449,48 @@ pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
 pub fn rb_utf8_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
     // SAFETY: as `rb_str_new`.
     unsafe { Value::from_raw(rb_sys::rb_utf8_str_new(bytes.ptr(), bytes.len().get())) }
+}
+
+/* ---- the method definitions: a name, and a function with its arity ---- */
+
+/// `rb_define_method`, inside the protection.
+#[inline(always)]
+pub fn rb_define_method(_: &Protected, klass: Nsp, name: AsciiName<'_>, func: MethodFn) {
+    // SAFETY: a class or module, an ASCII name, and a function of the arity
+    // it is given with, by their types; the token is the protection and the
+    // GVL.
+    unsafe { rb_sys::rb_define_method(klass.into_c(), name.ptr(), Some(func.ptr()), func.arity()) }
+}
+
+/// `rb_define_private_method`, inside the protection.
+#[inline(always)]
+pub fn rb_define_private_method(_: &Protected, klass: Nsp, name: AsciiName<'_>, func: MethodFn) {
+    // SAFETY: as `rb_define_method`.
+    unsafe {
+        rb_sys::rb_define_private_method(klass.into_c(), name.ptr(), Some(func.ptr()), func.arity())
+    }
+}
+
+/// `rb_define_module_function`, inside the protection.
+#[inline(always)]
+pub fn rb_define_module_function(_: &Protected, klass: Nsp, name: AsciiName<'_>, func: MethodFn) {
+    // SAFETY: as `rb_define_method`.
+    unsafe {
+        rb_sys::rb_define_module_function(
+            klass.into_c(),
+            name.ptr(),
+            Some(func.ptr()),
+            func.arity(),
+        )
+    }
+}
+
+/// `rb_define_singleton_method`, inside the protection.
+#[inline(always)]
+pub fn rb_define_singleton_method(_: &Protected, obj: Value, name: AsciiName<'_>, func: MethodFn) {
+    // SAFETY: as `rb_define_method`; an object with no singleton class (an
+    // immediate) is the C's `TypeError`, raised inside the protection.
+    unsafe {
+        rb_sys::rb_define_singleton_method(obj.into_c(), name.ptr(), Some(func.ptr()), func.arity())
+    }
 }

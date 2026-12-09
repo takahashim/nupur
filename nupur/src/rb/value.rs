@@ -271,19 +271,20 @@ proven!(
 handle!(
     /// A Range (or an instance of a subclass).
     Range,
-    |v| v.is_kind_of(RClass::from_known(Value::from_sys(non_raising::rb_cRange(
-        v.0.ruby()
-    ))))
+    // SAFETY: `rb_cRange` is a Class.
+    |v| v.is_kind_of(unsafe {
+        RClass::from_known(Value::from_sys(non_raising::rb_cRange(v.0.ruby())))
+    })
 );
-handle!(
+proven!(
     /// A Class.
     RClass,
-    |v| of_type(v, ruby_value_type::RUBY_T_CLASS)
+    non_raising::Cls
 );
-handle!(
+proven!(
     /// A Module that is not a Class.
     RModule,
-    |v| of_type(v, ruby_value_type::RUBY_T_MODULE)
+    non_raising::Mdl
 );
 handle!(
     /// A Class deriving from `Exception`, for raising.
@@ -294,6 +295,16 @@ handle!(
     |v| of_type(v, ruby_value_type::RUBY_T_CLASS)
         && class_inherits(v, Value::from_sys(non_raising::rb_eException(v.0.ruby())))
 );
+
+impl ExceptionClass {
+    /// The Class it is: an exception class is a Class by its test.
+    #[inline]
+    pub(crate) fn as_class(self) -> RClass {
+        // SAFETY: an `ExceptionClass` is a Class (`RUBY_T_CLASS`) by its
+        // test, and a type never changes.
+        unsafe { RClass::from_known(self.0) }
+    }
+}
 
 impl RString {
     /// The length in bytes.
@@ -396,7 +407,9 @@ pub(crate) fn plain_key(k: Value) -> bool {
     if Symbol::from_value(k).is_some() {
         return true;
     }
-    let string = RClass::from_known(Value::from_sys(non_raising::rb_cString(k.0.ruby())));
+    // SAFETY: `rb_cString` is a Class.
+    let string =
+        unsafe { RClass::from_known(Value::from_sys(non_raising::rb_cString(k.0.ruby()))) };
     RString::from_value(k).is_some_and(|s| s.has_class(string))
 }
 

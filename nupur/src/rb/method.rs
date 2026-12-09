@@ -50,10 +50,7 @@ unsafe fn entry_token() -> Ruby {
 
 /// A trampoline and its arity, for `define_method` and its kin.
 #[derive(Clone, Copy)]
-pub struct Func {
-    pub(crate) ptr: unsafe extern "C" fn() -> nupur_sys::value::Value,
-    pub(crate) arity: c_int,
-}
+pub struct Func(pub(crate) nupur_sys::c_args::MethodFn);
 
 /// Ruby's argument array for an arity -1 method: made only by Ruby, as the
 /// second parameter of a trampoline, and good for that call.
@@ -188,10 +185,7 @@ impl Func {
         const { assert!(core::mem::size_of::<F>() == core::mem::size_of::<fn()>()) };
         // SAFETY: a function pointer, cast to the generic type Ruby's
         // `rb_define_method` takes, which calls it with `arity`'s signature.
-        Func {
-            ptr: unsafe { core::mem::transmute_copy(&f) },
-            arity,
-        }
+        Func(unsafe { nupur_sys::c_args::MethodFn::new(core::mem::transmute_copy(&f), arity) })
     }
 
     #[doc(hidden)]

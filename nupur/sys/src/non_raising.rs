@@ -694,6 +694,41 @@ kind!(
     symbol_p
 );
 kind!(
+    /// A Class.
+    Cls,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_CLASS
+);
+kind!(
+    /// A Module that is not a Class.
+    Mdl,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_MODULE
+);
+kind!(
+    /// A Class or a Module: what holds constants and methods.
+    Nsp,
+    |v| matches!(
+        rb_type(v),
+        ruby_value_type::RUBY_T_CLASS | ruby_value_type::RUBY_T_MODULE
+    )
+);
+
+impl Cls {
+    /// The Class as a namespace.
+    #[inline(always)]
+    pub const fn namespace(self) -> Nsp {
+        Nsp(self.0)
+    }
+}
+
+impl Mdl {
+    /// The Module as a namespace.
+    #[inline(always)]
+    pub const fn namespace(self) -> Nsp {
+        Nsp(self.0)
+    }
+}
+
+kind!(
     /// A Hash.
     Hsh,
     |v| rb_type(v) == ruby_value_type::RUBY_T_HASH

@@ -2,6 +2,8 @@
 //! every mutator of Ruby's C makes with the caller's Ruby, made here without
 //! it, and Ruby's own of a pending interrupt.
 
+#![forbid(unsafe_code)]
+
 use super::*;
 
 /// `FrozenError` for a frozen `v`, returned rather than raised: the check

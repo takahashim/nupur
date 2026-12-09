@@ -52,7 +52,6 @@ UNSAFE_ISLANDS = {
   "nupur/encoding.rs" => 6,
   "nupur/gvl.rs" => 9,
   "nupur/raw/data.rs" => 4,
-  "nupur/raw/define.rs" => 13,
   "nupur/raw/exception.rs" => 4,
   "nupur/raw/invoke.rs" => 1,
   "nupur/raw/iterate.rs" => 13,
@@ -64,21 +63,22 @@ UNSAFE_ISLANDS = {
   "nupur/raw/symbol.rs" => 1,
   "nupur/raw/values.rs" => 12,
   "nupur/rb/global.rs" => 2,
-  "nupur/rb/method.rs" => 34,
+  "nupur/rb/method.rs" => 33,
   "nupur/rb/method/frame.rs" => 2,
   "nupur/rb/object.rs" => 3,
-  "nupur/rb/value.rs" => 11,
+  "nupur/rb/ruby.rs" => 1,
+  "nupur/rb/value.rs" => 14,
   "nupur/rb/value/ancestry.rs" => 2,
   "nupur/rb/value/header.rs" => 1,
   "nupur/slots.rs" => 5,
   "nupur/string/make.rs" => 6,
   "nupur/string/read.rs" => 6,
-  "nupur/sys/c_args.rs" => 3,
+  "nupur/sys/c_args.rs" => 10,
   "nupur/sys/data_type.rs" => 9,
   "nupur/sys/no_unwind.rs" => 2,
   "nupur/sys/non_raising.rs" => 62,
   "nupur/sys/protect.rs" => 26,
-  "nupur/sys/raising.rs" => 41,
+  "nupur/sys/raising.rs" => 35,
   "nupur/sys/value.rs" => 12,
   "nupur/typed/body.rs" => 8,
   "nupur/typed/callbacks.rs" => 13,
@@ -96,9 +96,10 @@ FORBID_FILES = %w[
   nupur/abi.rs nupur/args.rs nupur/build.rs
   nupur/cname.rs nupur/describe.rs nupur/hash.rs
   nupur/heap.rs nupur/machine.rs nupur/msg.rs
-  nupur/rb/call.rs nupur/rb/class.rs nupur/rb/convert.rs
-  nupur/rb/error.rs nupur/rb/kept.rs nupur/stack.rs
-  nupur/sys/int.rs nupur/table.rs
+  nupur/raw/check.rs nupur/raw/define.rs nupur/rb/call.rs
+  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
+  nupur/rb/kept.rs nupur/stack.rs nupur/sys/int.rs
+  nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

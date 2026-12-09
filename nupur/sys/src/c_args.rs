@@ -173,3 +173,62 @@ impl<'a> CBytes<'a> {
         self.ptr
     }
 }
+
+/// A name `rb_define_*` takes: those intern it with `rb_intern`, as
+/// US-ASCII, so a name past ASCII would define a method or constant no Ruby
+/// source can name. Made only of an ASCII C string.
+#[derive(Clone, Copy)]
+pub struct AsciiName<'a>(&'a core::ffi::CStr);
+
+impl<'a> AsciiName<'a> {
+    /// `name`, or `None` for one past ASCII.
+    #[inline(always)]
+    pub fn new(name: &'a core::ffi::CStr) -> Option<AsciiName<'a>> {
+        name.to_bytes().is_ascii().then_some(AsciiName(name))
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> *const core::ffi::c_char {
+        self.0.as_ptr()
+    }
+}
+
+/// A method's function and its arity, as `rb_define_method` takes them: a
+/// function Ruby calls with `arity` arguments, in the C signature that
+/// arity has (`-1`: `(int argc, VALUE *argv, VALUE self)`).
+#[derive(Clone, Copy)]
+pub struct MethodFn {
+    ptr: unsafe extern "C" fn() -> rb_sys::VALUE,
+    arity: c_int,
+}
+
+impl MethodFn {
+    /// `ptr`, a function of `arity`'s signature.
+    ///
+    /// # Safety
+    /// `ptr` is a function Ruby may call with `arity` arguments in the C
+    /// signature that arity has: for `n >= 0`, a receiver and `n` `VALUE`s;
+    /// for `-1`, `(int argc, VALUE *argv, VALUE self)`.
+    #[inline(always)]
+    pub unsafe fn new(ptr: unsafe extern "C" fn() -> Value, arity: c_int) -> MethodFn {
+        // SAFETY: the same function pointer; `Value` is `repr(transparent)`
+        // over `VALUE`, which is what C sees it return.
+        let ptr = unsafe {
+            core::mem::transmute::<
+                unsafe extern "C" fn() -> Value,
+                unsafe extern "C" fn() -> rb_sys::VALUE,
+            >(ptr)
+        };
+        MethodFn { ptr, arity }
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> unsafe extern "C" fn() -> rb_sys::VALUE {
+        self.ptr
+    }
+
+    #[inline(always)]
+    pub(crate) fn arity(self) -> c_int {
+        self.arity
+    }
+}
