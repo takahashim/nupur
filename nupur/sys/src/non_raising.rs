@@ -51,7 +51,6 @@ macro_rules! with_gvl {
 with_gvl! {
     fn rb_ascii8bit_encindex() -> c_int;
     fn rb_block_given_p() -> c_int;
-    fn rb_enc_from_index(idx: c_int) -> *mut rb_encoding;
     fn rb_ext_ractor_safe(flag: bool);
     fn rb_gc_adjust_memory_usage(diff: ssize_t);
     fn rb_keyword_given_p() -> c_int;
@@ -63,7 +62,6 @@ with_gvl! {
     ) -> *mut c_void;
     fn rb_usascii_encindex() -> c_int;
     fn rb_utf8_encindex() -> c_int;
-    fn rb_utf8_encoding() -> *mut rb_encoding;
 }
 
 /// `rb_obj_hide`: take `obj`'s class away.
@@ -338,44 +336,6 @@ pub unsafe fn str_unlocktmp_of_locked(str: Value) {
     }
 }
 
-/// `rb_enc_get` of a String: the encoding it is tagged with.
-///
-/// # Safety
-///
-/// `str` is a String (not a File, whose encoding is a method call, nor
-/// a Symbol, whose is a String made).
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "rb_enc_get raises for a File (a method call) or a Symbol (a String made); the contract is a String, whose tag it reads"
-    )
-)]
-pub unsafe fn enc_get_of_string(str: Value) -> *mut rb_encoding {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_get(str.as_raw()) }
-}
-
-/// `rb_enc_get_index` of a String: its encoding's index, looked up past
-/// the ones its flags hold inline.
-///
-/// # Safety
-///
-/// `str` is a String.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "rb_enc_get_index raises for a File or a Symbol, as rb_enc_get; the contract is a String, whose index is an ivar read when it is not inline"
-    )
-)]
-pub unsafe fn enc_get_index_of_string(str: Value) -> c_int {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_get_index(str.as_raw()) }
-}
-
 /// `rb_attr_get` of a hidden ivar: one whose name has no `@`. A hidden
 /// object is answered as `nil`, as an ivar never set is: Ruby keeps objects
 /// of its own under such names (a Struct class's `__members__`, an Array
@@ -518,25 +478,6 @@ pub unsafe fn xfree_in_dfree(ptr: *mut c_void) {
 }
 
 /* ---- what needs no proof of the GVL ---- */
-
-/// `rb_enc_to_index`: an encoding's index - a read of the encoding's own
-/// struct, which needs no GVL.
-///
-/// # Safety
-///
-/// `enc` is one of Ruby's encodings, which live for the process.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "reads a field of an encoding, which lives for the process and is never written"
-    )
-)]
-pub unsafe fn rb_enc_to_index(enc: *const rb_encoding) -> c_int {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_to_index(enc) }
-}
 
 /// `ruby_native_thread_p`: whether this thread is one Ruby made. The one
 /// read that needs no proof - it is the question of whether there is one -
@@ -804,4 +745,100 @@ pub fn bignum_negative_p(b: Big) -> bool {
 pub fn bignum_absint_size(b: Big) -> size_t {
     // SAFETY: a Bignum, by its kind.
     unsafe { rb_sys::rb_absint_size(b.0.as_raw(), core::ptr::null_mut()) }
+}
+
+/* ---- encodings ---- */
+
+/// One of Ruby's encodings: a `rb_encoding` that lives for the process and is
+/// never written. Made only of what a call of Ruby's answered with - the
+/// UTF-8 encoding, a String's, one looked up - so it is no pointer of
+/// anyone's making.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Enc(core::ptr::NonNull<rb_encoding>);
+
+impl Enc {
+    /// The encoding at `p`, which a C call answered with.
+    #[inline(always)]
+    pub(crate) fn from_c(p: *const rb_encoding) -> Option<Enc> {
+        core::ptr::NonNull::new(p.cast_mut()).map(Enc)
+    }
+
+    #[inline(always)]
+    pub(crate) fn as_ptr(self) -> *const rb_encoding {
+        self.0.as_ptr()
+    }
+
+    /// `rb_enc_to_index`: its index, as a String's flags carry it.
+    #[inline(always)]
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        allow(
+            ffi_without_gvl_proof,
+            reason = "reads a field of an encoding, which lives for the process and is never written"
+        )
+    )]
+    pub fn index(self) -> c_int {
+        // SAFETY: one of Ruby's encodings, which live for the process; the
+        // read of its index field raises nothing and needs no GVL, for the
+        // field is never written.
+        unsafe { rb_sys::rb_enc_to_index(self.as_ptr()) }
+    }
+
+    /// The encoding's name, as Ruby spells it.
+    #[inline]
+    pub fn name(self) -> &'static core::ffi::CStr {
+        // SAFETY: a live encoding's name is a NUL-terminated C string that
+        // lives as long as the encoding, which is the process.
+        unsafe { core::ffi::CStr::from_ptr((*self.as_ptr()).name) }
+    }
+}
+
+/// `rb_utf8_encoding`: Ruby's UTF-8, an immutable global.
+#[inline(always)]
+pub fn utf8_encoding(_: &Ruby) -> Enc {
+    // SAFETY: an immutable global, answered with the GVL held (`&Ruby`); a
+    // pointer to a static, never null.
+    unsafe { Enc(core::ptr::NonNull::new_unchecked(rb_sys::rb_utf8_encoding())) }
+}
+
+/// `rb_enc_from_index`: the encoding of index `idx`, or `None` for none.
+#[inline(always)]
+pub fn enc_from_index(_: &Ruby, idx: c_int) -> Option<Enc> {
+    // SAFETY: a table read with the GVL held (`&Ruby`); a negative or unknown
+    // index answers null.
+    Enc::from_c(unsafe { rb_sys::rb_enc_from_index(idx) })
+}
+
+/// `rb_enc_get` of a String: the encoding it is tagged with.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_enc_get raises for a File (a method call) or a Symbol (a String made); a Str is a String, whose tag it reads"
+    )
+)]
+pub fn string_encoding(s: Str) -> Enc {
+    // SAFETY: a String, by its kind; Ruby answers the encoding its tag names,
+    // one of its table's, never null.
+    unsafe {
+        Enc(core::ptr::NonNull::new_unchecked(rb_sys::rb_enc_get(
+            s.0.as_raw(),
+        )))
+    }
+}
+
+/// `rb_enc_get_index` of a String: its encoding's index, looked up past the
+/// ones its flags hold inline.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_enc_get_index raises for a File or a Symbol, as rb_enc_get; a Str is a String, whose index is an ivar read when it is not inline"
+    )
+)]
+pub fn string_encoding_index(s: Str) -> c_int {
+    // SAFETY: a String, by its kind.
+    unsafe { rb_sys::rb_enc_get_index(s.0.as_raw()) }
 }

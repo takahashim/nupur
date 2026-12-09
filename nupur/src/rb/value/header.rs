@@ -8,7 +8,7 @@
 
 use core::ffi::c_int;
 
-use super::{AsSys, RString};
+use super::RString;
 
 /// A String's coderange, as Ruby caches it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,8 +55,7 @@ impl RString {
         let bits = (self.flags() & RUBY_ENCODING_MASK as usize) >> RUBY_ENCODING_SHIFT as u32;
         let inline = c_int::try_from(bits).unwrap_or(c_int::MAX);
         if inline == RUBY_ENCODING_INLINE_MAX as c_int {
-            // SAFETY: a live String, by type.
-            unsafe { nupur_sys::non_raising::enc_get_index_of_string(self.as_sys()) }
+            nupur_sys::non_raising::string_encoding_index(self.proof())
         } else {
             inline
         }

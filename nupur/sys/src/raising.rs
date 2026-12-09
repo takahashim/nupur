@@ -35,10 +35,10 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Cls, Hsh, Mdl, Nsp, Str, Sym};
+use crate::non_raising::{Ary, Big, Cls, Enc, Hsh, Mdl, Nsp, Str, Sym};
 use crate::protect::Protected;
+use crate::size_t;
 use crate::value::{Id, Value};
-use crate::{rb_encoding, size_t};
 use rb_sys::VALUE;
 use rb_sys::{rb_data_type_t, rb_enumerator_size_func};
 
@@ -117,6 +117,20 @@ impl IntoC<*const core::ffi::c_char> for AsciiName<'_> {
     #[inline(always)]
     fn into_c(self) -> *const core::ffi::c_char {
         self.ptr()
+    }
+}
+
+impl IntoC<*const crate::rb_encoding> for Enc {
+    #[inline(always)]
+    fn into_c(self) -> *const crate::rb_encoding {
+        self.as_ptr()
+    }
+}
+
+impl IntoC<*const core::ffi::c_char> for &core::ffi::CStr {
+    #[inline(always)]
+    fn into_c(self) -> *const core::ffi::c_char {
+        self.as_ptr()
     }
 }
 
@@ -283,24 +297,20 @@ raising! {
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
     fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
-    fn rb_enc_associate(obj: Value, enc: *const rb_encoding) -> Value;
-    fn rb_enc_find_index(name: *const core::ffi::c_char) -> core::ffi::c_int;
-    fn rb_enc_from_encoding(enc: *const rb_encoding) -> Value;
-    fn rb_enc_interned_str(ptr: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Value;
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
-    fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Id;
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
     fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
     fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
-    fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
-    fn rb_to_encoding(obj: Value) -> *mut rb_encoding;
 }
 
 safe_raising! {
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
+    fn rb_enc_associate(obj: Str, enc: Enc) -> Value;
+    fn rb_enc_from_encoding(enc: Enc) -> Value;
+    fn rb_str_encode(str_: Str, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
     fn rb_autoload_p(space: Nsp, name: Id) -> Value;
     fn rb_const_defined_at(space: Nsp, name: Id) -> core::ffi::c_int;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
@@ -493,4 +503,45 @@ pub fn rb_define_singleton_method(_: &Protected, obj: Value, name: AsciiName<'_>
     unsafe {
         rb_sys::rb_define_singleton_method(obj.into_c(), name.ptr(), Some(func.ptr()), func.arity())
     }
+}
+
+/* ---- the calls that take or answer an encoding ---- */
+
+/// `rb_enc_find_index`, inside the protection: the index of the encoding
+/// named `name`, negative for none; it may autoload one.
+#[inline(always)]
+pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> core::ffi::c_int {
+    // SAFETY: a NUL-terminated name, by its type; the token is the
+    // protection and the GVL.
+    unsafe { rb_sys::rb_enc_find_index(name.as_ptr()) }
+}
+
+/// `rb_enc_interned_str`, inside the protection.
+#[inline(always)]
+pub fn rb_enc_interned_str(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Value {
+    // SAFETY: `bytes` valid for its length, a live encoding, by their types;
+    // the token is the protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_enc_interned_str(
+            bytes.ptr(),
+            bytes.len().get(),
+            enc.as_ptr(),
+        ))
+    }
+}
+
+/// `rb_intern3`, inside the protection: the name of `bytes` in `enc`.
+#[inline(always)]
+pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
+    // SAFETY: as `rb_enc_interned_str`.
+    Id::from_raw(unsafe { rb_sys::rb_intern3(bytes.ptr(), bytes.len().get(), enc.as_ptr()) })
+}
+
+/// `rb_to_encoding`, inside the protection: the encoding `obj` (an
+/// `Encoding`, or a name) names. `None` is never answered: a name Ruby does
+/// not know raises.
+#[inline(always)]
+pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
+    // SAFETY: a value; the token is the protection and the GVL.
+    Enc::from_c(unsafe { rb_sys::rb_to_encoding(obj.into_c()) })
 }

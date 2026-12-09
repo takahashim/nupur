@@ -6,13 +6,12 @@ use super::*;
 /// cannot grow (interning valid UTF-8 raises nothing else).
 #[inline]
 pub(crate) fn intern(_: &Ruby, name: &str) -> Result<Id, Error> {
-    let (p, n) = c_bytes(name.as_bytes(), "a name too long for the C API")?;
-    call_allocating(|inside| unsafe {
+    let b = c_text(name.as_bytes(), "a name too long for the C API")?;
+    call_allocating(|inside| {
         nupur_sys::raising::rb_intern3(
             inside,
-            p,
-            n,
-            nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()),
+            b,
+            nupur_sys::non_raising::utf8_encoding(inside.ruby()),
         )
     })
     .map(Id::from_raw)

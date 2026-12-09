@@ -42,7 +42,7 @@
 /* Every wrapper's contract is the module's, stated once above. */
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use crate::rb::value::AsSys;
 use crate::rb::ReprValue;
@@ -103,25 +103,6 @@ made! {
 #[inline]
 fn typed<T: Made>(v: nupur_sys::value::Value) -> Result<T, Error> {
     T::of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(T::NOT_MADE))
-}
-
-/// A length or count for the C API's `long` or `int` (whichever the call's
-/// parameter is); `ArgumentError` with `what` for one it cannot hold - a
-/// `long` past 2^31 on Windows. `what` is the whole message, a literal, as
-/// [`typed`]'s is.
-#[inline]
-fn c_len<L: TryFrom<usize>>(n: usize, what: &'static str) -> Result<L, Error> {
-    L::try_from(n).map_err(|_| crate::rb::error::arg_error(what))
-}
-
-/// `bytes` as the pointer and length a C call takes; `ArgumentError` with
-/// `what` for a length its `long` cannot hold ([`c_len`]).
-#[inline]
-fn c_bytes<L: TryFrom<usize>>(
-    bytes: &[u8],
-    what: &'static str,
-) -> Result<(*const c_char, L), Error> {
-    Ok((bytes.as_ptr().cast(), c_len(bytes.len(), what)?))
 }
 
 /// Whether a text of `len` bytes has a length a `long` holds:

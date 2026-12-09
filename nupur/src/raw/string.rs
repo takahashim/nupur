@@ -79,10 +79,8 @@ pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString,
 /// `rb_enc_interned_str` of `bytes` in `enc`: raises `NoMemoryError`.
 #[inline]
 pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, Error> {
-    let ((p, n), e) = (c_bytes(bytes, "string too large")?, enc.as_raw());
-    let v = call_allocating(|inside| unsafe {
-        nupur_sys::raising::rb_enc_interned_str(inside, p, n, e)
-    })?;
+    let (b, e) = (c_text(bytes, "string too large")?, enc.proof());
+    let v = call_allocating(|inside| nupur_sys::raising::rb_enc_interned_str(inside, b, e))?;
     typed::<RString>(v)
 }
 
@@ -118,8 +116,8 @@ pub(crate) fn str_locktmp(s: RString) -> Result<(), Error> {
 #[inline]
 pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error> {
     check_frozen(s.as_value())?;
-    let (v, e) = (s.as_sys(), enc.as_raw());
-    let r = call(|inside| unsafe { nupur_sys::raising::rb_enc_associate(inside, v, e) })?;
+    let (v, e) = (s.proof(), enc.proof());
+    let r = call(|inside| nupur_sys::raising::rb_enc_associate(inside, v, e))?;
     typed::<RString>(r)
 }
 
@@ -129,11 +127,11 @@ pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error>
 /// String's allocation raises `NoMemoryError`.
 #[inline]
 pub(crate) fn str_encode(s: RString, enc: Encoding, flags: c_int) -> Result<RString, Error> {
-    let (v, e) = (s.as_sys(), enc.as_raw());
+    let (v, e) = (s.proof(), enc.proof());
     /* The Encoding object first, in a protection of its own: one C call
      * that can raise to each. */
-    let to = call(|inside| unsafe { nupur_sys::raising::rb_enc_from_encoding(inside, e) })?;
-    let r = call_allocating(|inside| unsafe {
+    let to = call(|inside| nupur_sys::raising::rb_enc_from_encoding(inside, e))?;
+    let r = call_allocating(|inside| {
         nupur_sys::raising::rb_str_encode(inside, v, to, flags, inside.ruby().qnil())
     })?;
     typed::<RString>(r)
@@ -151,9 +149,9 @@ pub(crate) fn to_encoding(ruby: &Ruby, v: Value) -> Result<Encoding, Error> {
         ));
     }
     let r = v.as_sys();
-    let e = call(|inside| unsafe { nupur_sys::raising::rb_to_encoding(inside, r) })?;
-    // SAFETY: Ruby's encodings live for the process.
-    Ok(unsafe { Encoding::from_raw(e) })
+    let e = call(|inside| nupur_sys::raising::rb_to_encoding(inside, r))?;
+    e.map(Encoding::from_sys)
+        .ok_or_else(|| crate::rb::error::internal_error("rb_to_encoding answered no encoding"))
 }
 
 /// `rb_enc_find_index` + `rb_enc_from_index`: may autoload the encoding,
@@ -161,16 +159,9 @@ pub(crate) fn to_encoding(ruby: &Ruby, v: Value) -> Result<Encoding, Error> {
 /// does not know. Not `rb_enc_find`, which answers ASCII-8BIT for one.
 #[inline]
 pub(crate) fn enc_find(_: &Ruby, name: &core::ffi::CStr) -> Result<Option<Encoding>, Error> {
-    let p = name.as_ptr();
-    let e = call(|inside| unsafe {
-        let index = nupur_sys::raising::rb_enc_find_index(inside, p);
-        if index < 0 {
-            core::ptr::null_mut()
-        } else {
-            nupur_sys::non_raising::rb_enc_from_index(inside.ruby(), index)
-        }
+    let e = call(|inside| {
+        let index = nupur_sys::raising::rb_enc_find_index(inside, name);
+        nupur_sys::non_raising::enc_from_index(inside.ruby(), index)
     })?;
-    // SAFETY: a non-null answer is one of Ruby's encodings, which live for
-    // the process.
-    Ok((!e.is_null()).then(|| unsafe { Encoding::from_raw(e) }))
+    Ok(e.map(Encoding::from_sys))
 }

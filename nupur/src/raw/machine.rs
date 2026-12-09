@@ -102,7 +102,7 @@ fn run_in(
     let opens = core::ptr::from_mut(opens);
     call_allocating(|inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
-        let utf8 = unsafe { nupur_sys::non_raising::rb_utf8_encoding(inside.ruby()) };
+        let utf8 = nupur_sys::non_raising::utf8_encoding(inside.ruby());
         // SAFETY: the machine's, lent for the call; nothing else reaches it
         // while the run goes.
         let opens = unsafe { &mut *opens };
@@ -215,12 +215,15 @@ fn run_in(
                     }
                     Op::Interned(t) => {
                         fits(t)?;
-                        let (p, l) = (t.as_ptr().cast(), capacity(t.len()));
-                        Some(c::rb_enc_interned_str(inside, p, l, utf8))
+                        let b = nupur_sys::c_args::CBytes::new(t)
+                            .ok_or(Halt::Refused("makes a string too large"))?;
+                        Some(c::rb_enc_interned_str(inside, b, utf8))
                     }
                     Op::Symbol(t) => {
                         fits(t)?;
-                        let id = c::rb_intern3(inside, t.as_ptr().cast(), capacity(t.len()), utf8);
+                        let b = nupur_sys::c_args::CBytes::new(t)
+                            .ok_or(Halt::Refused("makes a string too large"))?;
+                        let id = c::rb_intern3(inside, b, utf8);
                         Some(c::rb_id2sym(inside, id))
                     }
                     Op::Int(n) => Some(c::rb_ll2inum(inside, n)),
