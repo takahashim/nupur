@@ -39,14 +39,11 @@ fn is_builtin(builtin: &AtomicI32, index: c_int) -> bool {
 /// `rb::method::run_init` does, before the extension's own `Init_` code.
 pub(crate) fn init(ruby: &crate::rb::Ruby) {
     let gvl = ruby.sys();
-    // SAFETY: at `Init_`; each returns a constant.
-    let (utf8, usascii, ascii8bit) = unsafe {
-        (
-            nupur_sys::non_raising::rb_utf8_encindex(gvl),
-            nupur_sys::non_raising::rb_usascii_encindex(gvl),
-            nupur_sys::non_raising::rb_ascii8bit_encindex(gvl),
-        )
-    };
+    let (utf8, usascii, ascii8bit) = (
+        nupur_sys::non_raising::rb_utf8_encindex(gvl),
+        nupur_sys::non_raising::rb_usascii_encindex(gvl),
+        nupur_sys::non_raising::rb_ascii8bit_encindex(gvl),
+    );
     UTF8.store(utf8, Ordering::Relaxed);
     USASCII.store(usascii, Ordering::Relaxed);
     ASCII8BIT.store(ascii8bit, Ordering::Relaxed);

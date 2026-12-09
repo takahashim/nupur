@@ -49,9 +49,8 @@ end
 # two entries for one file cannot both stand: a Ruby Hash literal takes the last
 # duplicate silently.
 UNSAFE_ISLANDS = {
-  "nupur/encoding.rs" => 1,
   "nupur/gvl.rs" => 9,
-  "nupur/raw/data.rs" => 4,
+  "nupur/raw/data.rs" => 2,
   "nupur/raw/exception.rs" => 4,
   "nupur/raw/invoke.rs" => 1,
   "nupur/raw/iterate.rs" => 13,
@@ -60,7 +59,7 @@ UNSAFE_ISLANDS = {
   "nupur/raw/object.rs" => 6,
   "nupur/raw/protect.rs" => 9,
   "nupur/raw/string.rs" => 4,
-  "nupur/raw/values.rs" => 14,
+  "nupur/raw/values.rs" => 11,
   "nupur/rb/global.rs" => 2,
   "nupur/rb/method.rs" => 33,
   "nupur/rb/method/frame.rs" => 2,
@@ -73,9 +72,9 @@ UNSAFE_ISLANDS = {
   "nupur/sys/c_args.rs" => 10,
   "nupur/sys/data_type.rs" => 9,
   "nupur/sys/no_unwind.rs" => 2,
-  "nupur/sys/non_raising.rs" => 61,
+  "nupur/sys/non_raising.rs" => 64,
   "nupur/sys/protect.rs" => 25,
-  "nupur/sys/raising.rs" => 46,
+  "nupur/sys/raising.rs" => 47,
   "nupur/sys/value.rs" => 12,
   "nupur/typed/body.rs" => 8,
   "nupur/typed/callbacks.rs" => 13,

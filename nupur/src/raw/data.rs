@@ -5,11 +5,11 @@ use nupur_sys::data_type::DataType;
 
 /// `rb_check_typeddata`: raises `TypeError` for a value that is not of `ty`.
 #[inline]
-pub(crate) unsafe fn check_typeddata(
+pub(crate) fn check_typeddata(
     v: nupur_sys::value::Value,
-    ty: &'static DataType,
+    ty: &DataType,
 ) -> Result<*mut c_void, Error> {
-    call(|inside| unsafe { nupur_sys::raising::rb_check_typeddata(inside, v, ty) })
+    call(|inside| nupur_sys::raising::rb_check_typeddata(inside, v, ty))
 }
 
 /// `rb_data_typed_object_zalloc`: raises `NoMemoryError`. For an embeddable

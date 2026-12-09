@@ -6,7 +6,6 @@
 
 #![allow(unsafe_code)]
 
-use crate::rb::value::AsSys;
 use crate::rb::{Error, RString, Ruby, Value};
 
 /// A UTF-8 String holding a copy of `text`; a failed allocation is `Err`
@@ -22,7 +21,7 @@ pub fn utf8_str(ruby: &Ruby, text: &str) -> Result<RString, Error> {
     // SAFETY: `s` was made just now from `text`'s bytes and is referenced
     // only from this frame; a `&str` is valid UTF-8, all ASCII when
     // `is_ascii` says so.
-    unsafe { nupur_sys::non_raising::str_mark_coderange(s.as_sys(), text.is_ascii()) };
+    unsafe { nupur_sys::non_raising::str_mark_coderange(s.proof(), text.is_ascii()) };
     Ok(s)
 }
 
@@ -142,7 +141,7 @@ impl Drop for EmptyUnlessFilled {
         crate::no_unwind::must_not_unwind::<crate::no_unwind::DropUnfilled, _>(|| {
             // SAFETY: the String just made, unfrozen and referenced only
             // from `utf8_str_filled`'s frame.
-            unsafe { nupur_sys::non_raising::str_empty_unfrozen(self.0.as_sys()) };
+            unsafe { nupur_sys::non_raising::str_empty_unfrozen(self.0.proof()) };
         })
     }
 }

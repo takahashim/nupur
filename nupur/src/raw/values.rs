@@ -373,7 +373,7 @@ fn heap_float(_: &Ruby, f: f64) -> Result<Float, Error> {
 /// `rb_big2ll`: raises `RangeError` past an `i64`. Of a Bignum, which
 /// `Integer::split` found; a Fixnum is no [`Big`](nupur_sys::non_raising::Big).
 pub(crate) fn big2ll(n: nupur_sys::non_raising::Big) -> Result<i64, Error> {
-    Ok(i64::from(call(|inside| unsafe {
+    Ok(i64::from(call(|inside| {
         nupur_sys::raising::rb_big2ll(inside, n)
     })?))
 }
@@ -382,7 +382,7 @@ pub(crate) fn big2ll(n: nupur_sys::non_raising::Big) -> Result<i64, Error> {
 /// Bignum only: a negative one would wrap, which `Integer::to_u64`, its one
 /// caller, refuses first.
 pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
-    Ok(u64::from(call(|inside| unsafe {
+    Ok(u64::from(call(|inside| {
         nupur_sys::raising::rb_big2ull(inside, n)
     })?))
 }
@@ -391,7 +391,7 @@ pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
 /// Raises `NoMemoryError`. Of a Bignum, which `Integer::split` found;
 /// `Integer::to_decimal` writes a Fixnum itself.
 pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_big2str(inside, n, 10) })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_big2str(inside, n))?;
     typed::<RString>(v)
 }
 

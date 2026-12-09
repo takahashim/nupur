@@ -49,7 +49,6 @@ macro_rules! with_gvl {
 }
 
 with_gvl! {
-    fn rb_ascii8bit_encindex() -> c_int;
     fn rb_block_given_p() -> c_int;
     fn rb_ext_ractor_safe(flag: bool);
     fn rb_gc_adjust_memory_usage(diff: ssize_t);
@@ -60,19 +59,42 @@ with_gvl! {
         ubf: rb_unblock_function_t,
         data2: *mut c_void
     ) -> *mut c_void;
-    fn rb_usascii_encindex() -> c_int;
-    fn rb_utf8_encindex() -> c_int;
+}
+
+/// `rb_ascii8bit_encindex`: the index of the binary encoding, a constant.
+#[inline(always)]
+pub fn rb_ascii8bit_encindex(_: &Ruby) -> c_int {
+    // SAFETY: a constant read; the token is the GVL.
+    unsafe { rb_sys::rb_ascii8bit_encindex() }
+}
+
+/// `rb_usascii_encindex`: the index of US-ASCII, a constant.
+#[inline(always)]
+pub fn rb_usascii_encindex(_: &Ruby) -> c_int {
+    // SAFETY: a constant read; the token is the GVL.
+    unsafe { rb_sys::rb_usascii_encindex() }
+}
+
+/// `rb_utf8_encindex`: the index of UTF-8, a constant.
+#[inline(always)]
+pub fn rb_utf8_encindex(_: &Ruby) -> c_int {
+    // SAFETY: a constant read; the token is the GVL.
+    unsafe { rb_sys::rb_utf8_encindex() }
 }
 
 /// `rb_obj_hide`: take `obj`'s class away.
 ///
 /// # Safety
 ///
-/// `obj` is a heap object no Ruby code holds, and none will be handed while
-/// it is hidden.
+/// `obj` is an object no Ruby code holds, and none will be handed while it
+/// is hidden. An immediate has no header to take the class from: it is left
+/// as it is.
 #[inline(always)]
 pub unsafe fn rb_obj_hide(obj: Value) {
-    // SAFETY: the contract.
+    if special_const_p(obj) {
+        return;
+    }
+    // SAFETY: a heap object, as checked, and the rest the contract.
     unsafe { rb_sys::rb_obj_hide(obj.as_raw()) };
 }
 
@@ -165,7 +187,8 @@ pub fn marked_shareable_p(v: Value) -> bool {
 /// functions take the mark on trust: a wrong one breaks an invariant they
 /// rely on.
 #[inline]
-pub unsafe fn str_mark_coderange(v: Value, ascii: bool) {
+pub unsafe fn str_mark_coderange(v: Str, ascii: bool) {
+    let v = v.as_value();
     use rb_sys::ruby_coderange_type as cr;
     let mark = if ascii {
         cr::RUBY_ENC_CODERANGE_7BIT
@@ -417,9 +440,9 @@ pub fn class_inherited_p_of_modules(sub: Nsp, sup: Nsp) -> bool {
         reason = "rb_str_set_len raises for a frozen, locked or buffer-sharing String or a length past its room; the contract is a String just made, unfrozen, unlocked and unshared, and 0 is within any room"
     )
 )]
-pub unsafe fn str_empty_unfrozen(str: Value) {
+pub unsafe fn str_empty_unfrozen(str: Str) {
     // SAFETY: the contract.
-    unsafe { rb_sys::rb_str_set_len(str.as_raw(), 0) }
+    unsafe { rb_sys::rb_str_set_len(str.as_value().as_raw(), 0) }
 }
 
 /* ---- from a TypedData type's GC callbacks, whose contract is the proof ---- */

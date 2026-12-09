@@ -291,11 +291,7 @@ macro_rules! safe_raising {
 }
 
 raising! {
-    fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
-    fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
-    fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
-    fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
@@ -307,6 +303,9 @@ raising! {
 }
 
 safe_raising! {
+    fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
+    fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
+    fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_enc_associate(obj: Str, enc: Enc) -> Value;
     fn rb_enc_from_encoding(enc: Enc) -> Value;
@@ -568,12 +567,27 @@ pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
     Id::from_raw(unsafe { rb_sys::rb_intern3(bytes.ptr(), bytes.len().get(), enc.as_ptr()) })
 }
 
+/// `rb_big2str(x, 10)`, inside the protection: the decimal digits of a
+/// Bignum, as a new US-ASCII String. The base is fixed: the C reverses a
+/// negative base's sign before it checks it, which overflows for `INT_MIN`.
+#[inline(always)]
+pub fn rb_big2str(_: &Protected, x: Big) -> Value {
+    // SAFETY: a Bignum, which `Big` proves; a valid base; the token is the
+    // protection and the GVL.
+    unsafe { FromC::from_c(rb_sys::rb_big2str(x.into_c(), 10)) }
+}
+
 /// `rb_to_encoding`, inside the protection: the encoding `obj` (an
-/// `Encoding`, or a name) names. `None` is never answered: a name Ruby does
-/// not know raises.
+/// `Encoding`, or a name) names. `None` for a value that is no object
+/// Ruby can call - `Qundef`, or a hidden object - which the C would send a
+/// method to. A name Ruby does not know raises.
 #[inline(always)]
 pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
-    // SAFETY: a value; the token is the protection and the GVL.
+    if obj.is_undef() || crate::non_raising::hidden_p(obj) {
+        return None;
+    }
+    // SAFETY: a value Ruby can call, as checked; the token is the protection
+    // and the GVL.
     Enc::from_c(unsafe { rb_sys::rb_to_encoding(obj.into_c()) })
 }
 
