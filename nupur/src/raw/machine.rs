@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::machine::{Op, OPEN_MAX};
+use crate::slots::Slots;
 
 /// Why a run stopped before its last step.
 #[derive(Clone, Copy)]

@@ -140,14 +140,14 @@ fn stack_here() -> usize {
 /// slots, so a large table costs a call that uses little of it little: a
 /// slot is read only once written.
 pub struct Table<T: Copy, const N: usize> {
-    slots: crate::raw::Sparse<T, N>,
+    slots: crate::slots::Sparse<T, N>,
 }
 
 impl<T: Copy, const N: usize> Table<T, N> {
     #[inline(always)]
     pub const fn new() -> Table<T, N> {
         Table {
-            slots: crate::raw::Sparse::new(),
+            slots: crate::slots::Sparse::new(),
         }
     }
 

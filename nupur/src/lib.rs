@@ -224,6 +224,9 @@ pub(crate) mod raw;
 // A short name as a C string on the stack, as Ruby's C API takes one.
 pub(crate) mod cname;
 
+// Fixed buffers whose unwritten slots stay uninitialized.
+pub(crate) mod slots;
+
 // Every conversion between Rust's integer widths and C's `long` - the
 // layer's own: what it hands an extension is in Rust's widths.
 pub(crate) use nupur_sys::int;

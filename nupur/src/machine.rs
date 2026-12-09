@@ -69,10 +69,10 @@ pub enum Op<'a> {
 /// Like the machine's stack, its buffers are not cleared as it is made: a
 /// step or a value is read only once written.
 pub struct Program<'a, const N: usize, const V: usize> {
-    ops: raw::Slots<Op<'a>, N>,
+    ops: crate::slots::Slots<Op<'a>, N>,
     /// For each step, how many of `values` go on the stack before it.
-    takes: raw::Slots<u32, N>,
-    values: raw::Slots<Value, V>,
+    takes: crate::slots::Slots<u32, N>,
+    values: crate::slots::Slots<Value, V>,
     /// The steps held.
     len: usize,
     /// The values held, and how many of them a step's take counts already.
@@ -84,9 +84,9 @@ impl<'a, const N: usize, const V: usize> Program<'a, N, V> {
     #[inline(always)]
     pub const fn new() -> Program<'a, N, V> {
         Program {
-            ops: raw::Slots::new(),
-            takes: raw::Slots::new(),
-            values: raw::Slots::new(),
+            ops: crate::slots::Slots::new(),
+            takes: crate::slots::Slots::new(),
+            values: crate::slots::Slots::new(),
             len: 0,
             held: 0,
             taken: 0,
@@ -188,7 +188,7 @@ pub(crate) const OPEN_MAX: usize = 64;
 pub struct Machine<'r, const N: usize> {
     ruby: &'r Ruby,
     /// Below `top`, the values; above it, slots left as they were.
-    stack: raw::Slots<Value, N>,
+    stack: crate::slots::Slots<Value, N>,
     top: usize,
     /// The slots of the Hashes open, innermost last.
     opens: [usize; OPEN_MAX],
@@ -200,7 +200,7 @@ impl<'r, const N: usize> Machine<'r, N> {
         Machine {
             ruby,
             /* Not cleared: a slot is read only once written. */
-            stack: raw::Slots::new(),
+            stack: crate::slots::Slots::new(),
             top: 0,
             opens: [0; OPEN_MAX],
             nopen: 0,
