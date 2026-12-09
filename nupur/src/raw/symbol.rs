@@ -41,7 +41,7 @@ pub(crate) fn sym(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
 pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
     let id = id.as_raw();
     let v = call_allocating(|inside| nupur_sys::raising::rb_id2sym(inside, id))?;
-    typed::<Symbol>(v)
+    Ok(Symbol::from_proof(v))
 }
 
 /// `rb_sym2str`: raises `NoMemoryError` when a static Symbol's name String is
@@ -50,5 +50,5 @@ pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
 pub(crate) fn sym2str(sym: Symbol) -> Result<RString, Error> {
     let sym = sym.proof();
     let s = call_allocating(|inside| nupur_sys::raising::rb_sym2str(inside, sym))?;
-    typed::<RString>(s)
+    Ok(RString::from_proof(s))
 }

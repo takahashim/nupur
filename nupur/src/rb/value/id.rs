@@ -1,6 +1,8 @@
 //! Interned names: an [`Id`] as `rb_intern` makes one, and the [`HiddenId`]
 //! of an instance variable no Ruby code can reach.
 
+use std::sync::OnceLock;
+
 use crate::rb::error::Error;
 use crate::rb::ruby::Ruby;
 
@@ -138,5 +140,62 @@ impl OwnedId {
     #[inline]
     pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
         self.0.as_raw()
+    }
+}
+
+/// A [`HiddenId`] interned once and kept, as [`IdConst`](crate::rb::call::IdConst)
+/// keeps an [`Id`]: `HiddenIdConst::new(c"mesg")` in a static, read with
+/// [`get`](HiddenIdConst::get). Only the ID is kept - an interned name is
+/// never collected and is the same integer in every Ractor - so the static
+/// is shared freely. A name that [`HiddenId::intern`] refuses, or a failed
+/// intern, is `Err` at the read, and the next read tries again.
+pub struct HiddenIdConst {
+    name: &'static core::ffi::CStr,
+    id: OnceLock<HiddenId>,
+}
+
+impl HiddenIdConst {
+    pub const fn new(name: &'static core::ffi::CStr) -> HiddenIdConst {
+        HiddenIdConst {
+            name,
+            id: OnceLock::new(),
+        }
+    }
+
+    /// The interned name.
+    #[inline]
+    pub fn get(&self, ruby: &Ruby) -> Result<HiddenId, Error> {
+        if let Some(id) = self.id.get() {
+            return Ok(*id);
+        }
+        let id = HiddenId::intern(ruby, self.name)?;
+        Ok(*self.id.get_or_init(|| id))
+    }
+}
+
+/// An [`OwnedId`] interned once and kept, as [`HiddenIdConst`] keeps a
+/// [`HiddenId`]: `OwnedIdConst::new(c"kept")` in a static, read with
+/// [`get`](OwnedIdConst::get).
+pub struct OwnedIdConst {
+    name: &'static core::ffi::CStr,
+    id: OnceLock<OwnedId>,
+}
+
+impl OwnedIdConst {
+    pub const fn new(name: &'static core::ffi::CStr) -> OwnedIdConst {
+        OwnedIdConst {
+            name,
+            id: OnceLock::new(),
+        }
+    }
+
+    /// The interned name.
+    #[inline]
+    pub fn get(&self, ruby: &Ruby) -> Result<OwnedId, Error> {
+        if let Some(id) = self.id.get() {
+            return Ok(*id);
+        }
+        let id = OwnedId::intern(ruby, self.name)?;
+        Ok(*self.id.get_or_init(|| id))
     }
 }

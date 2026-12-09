@@ -167,12 +167,15 @@ const EXCEPTION_MESSAGE_MAX: usize = 255;
 /// not raise itself.
 pub(crate) struct ExceptionText<'a>(pub &'a Ruby, pub Value);
 
+/// An exception's message, as Ruby keeps it.
+static MESG: crate::rb::HiddenIdConst = crate::rb::HiddenIdConst::new(c"mesg");
+
 impl core::fmt::Display for ExceptionText<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         /* The message is the exception's `mesg`, read as an attribute: calling
          * `#message` would run its class's Ruby. A message that is not a
          * String is answered as "error". */
-        let Some(id) = for_message(|| crate::rb::HiddenId::intern(self.0, c"mesg")) else {
+        let Some(id) = for_message(|| MESG.get(self.0)) else {
             return f.write_str("error");
         };
         /* An attribute read: it runs no Ruby and raises nothing. */

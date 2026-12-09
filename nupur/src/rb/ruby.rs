@@ -30,13 +30,7 @@ macro_rules! globals {
             #[doc = concat!("`", stringify!($global), "`.")]
             #[inline]
             pub fn $method(&self) -> $kind {
-                let v = Value::from_sys(nupur_sys::non_raising::$global(self.sys()));
-                // SAFETY: a global of Ruby's, of the kind the macro names; a
-                // handle with no proof has a safe `from_known`.
-                #[allow(unused_unsafe)]
-                unsafe {
-                    $kind::from_known(v)
-                }
+                $kind::from_proof(nupur_sys::non_raising::$global(self.sys()))
             }
         )*
     };
@@ -79,9 +73,16 @@ impl Ruby {
 
     /* The classes an `Error` can name are `error`'s (`builtins!`), which
      * makes their accessors; these two are ancestors no error is made of. */
-    globals! { ExceptionClass:
-        exception_exception => rb_eException,
-        exception_standard_error => rb_eStandardError,
+    /// `rb_eException`.
+    #[inline]
+    pub fn exception_exception(&self) -> ExceptionClass {
+        ExceptionClass::from_proof(nupur_sys::non_raising::rb_eException(self.sys()))
+    }
+
+    /// `rb_eStandardError`.
+    #[inline]
+    pub fn exception_standard_error(&self) -> ExceptionClass {
+        ExceptionClass::from_proof(nupur_sys::non_raising::rb_eStandardError(self.sys()))
     }
 
     globals! { RClass:

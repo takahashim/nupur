@@ -29,7 +29,7 @@ pub(crate) use header::Coderange;
 mod integer;
 // Interned names: a method's, a constant's, a hidden ivar's.
 mod id;
-pub use id::{HiddenId, HiddenName, Id, OwnedId};
+pub use id::{HiddenId, HiddenIdConst, HiddenName, Id, OwnedId, OwnedIdConst};
 
 /// Any Ruby value.
 #[derive(Clone, Copy)]
@@ -146,12 +146,6 @@ impl<T: ReprValue> AsSys for T {
     }
 }
 
-/// The value of a type `rb_type` names.
-#[inline]
-fn of_type(v: Value, t: ruby_value_type) -> bool {
-    non_raising::rb_type(v.0) == t
-}
-
 macro_rules! handle {
     ($(#[$doc:meta])* $name:ident, $test:expr) => {
         $(#[$doc])*
@@ -221,6 +215,13 @@ macro_rules! proven {
                 $name(unsafe { <$kind>::new_unchecked(v.0) })
             }
 
+            /// The handle of a value `nupur_sys` proved to be of the kind.
+            #[inline(always)]
+            #[allow(dead_code)]
+            pub(crate) fn from_proof(kind: $kind) -> $name {
+                $name(kind)
+            }
+
             /// The proof of the kind, for `nupur_sys`'s reads.
             #[inline(always)]
             #[allow(dead_code)]
@@ -271,10 +272,7 @@ proven!(
 handle!(
     /// A Range (or an instance of a subclass).
     Range,
-    // SAFETY: `rb_cRange` is a Class.
-    |v| v.is_kind_of(unsafe {
-        RClass::from_known(Value::from_sys(non_raising::rb_cRange(v.0.ruby())))
-    })
+    |v| v.is_kind_of(RClass::from_proof(non_raising::rb_cRange(v.0.ruby())))
 );
 proven!(
     /// A Class.
@@ -286,23 +284,17 @@ proven!(
     RModule,
     non_raising::Mdl
 );
-handle!(
+proven!(
     /// A Class deriving from `Exception`, for raising.
     ExceptionClass,
-    /* `rb_eException` read directly, not through `Ruby::exception_exception`:
-     * that is an `ExceptionClass::from_known`, whose debug assertion is this
-     * test, so a debug build would recurse without end. */
-    |v| of_type(v, ruby_value_type::RUBY_T_CLASS)
-        && class_inherits(v, Value::from_sys(non_raising::rb_eException(v.0.ruby())))
+    non_raising::Exc
 );
 
 impl ExceptionClass {
     /// The Class it is: an exception class is a Class by its test.
     #[inline]
     pub(crate) fn as_class(self) -> RClass {
-        // SAFETY: an `ExceptionClass` is a Class (`RUBY_T_CLASS`) by its
-        // test, and a type never changes.
-        unsafe { RClass::from_known(self.0) }
+        RClass(self.0.as_cls())
     }
 }
 
@@ -407,9 +399,7 @@ pub(crate) fn plain_key(k: Value) -> bool {
     if Symbol::from_value(k).is_some() {
         return true;
     }
-    // SAFETY: `rb_cString` is a Class.
-    let string =
-        unsafe { RClass::from_known(Value::from_sys(non_raising::rb_cString(k.0.ruby()))) };
+    let string = RClass::from_proof(non_raising::rb_cString(k.0.ruby()));
     RString::from_value(k).is_some_and(|s| s.has_class(string))
 }
 

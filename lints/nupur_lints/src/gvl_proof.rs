@@ -48,6 +48,7 @@ const PROOF_TYPES: &[&str] = &[
     "Int",
     "Big",
     "Nsp",
+    "Exc",
     /* `raw`'s Hash hidden from Ruby: made of a Hash, which is a value. */
     "HiddenHash",
 ];

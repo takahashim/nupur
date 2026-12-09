@@ -580,13 +580,17 @@ fn push_onto(_: &Ruby, ary: Value, v: Value) -> Result<(), Error> {
 /// The hidden ivar `__members__` of `obj`: a Struct class's is Ruby's own
 /// hidden Array, which `ivar_get` answers as nil.
 fn struct_members_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"__members__")?;
+    static MEMBERS: nupur::rb::HiddenIdConst = nupur::rb::HiddenIdConst::new(c"__members__");
+    let id = MEMBERS.get(ruby)?;
     Ok(nupur::rb::object::ivar_get(obj, id))
 }
 
+static EXTRA: nupur::rb::OwnedIdConst = nupur::rb::OwnedIdConst::new(c"extra");
+
 /// Set the hidden ivar `kept` of `obj` to `v`, and read it back.
 fn set_kept_ivar(ruby: &Ruby, obj: Value, v: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"kept")?;
+    static KEPT: nupur::rb::OwnedIdConst = nupur::rb::OwnedIdConst::new(c"kept");
+    let id = KEPT.get(ruby)?;
     nupur::rb::object::ivar_set(obj, id, v)?;
     Ok(nupur::rb::object::ivar_get(obj, id))
 }
@@ -595,7 +599,8 @@ fn set_kept_ivar(ruby: &Ruby, obj: Value, v: Value) -> Result<Value, Error> {
 /// `HiddenId`, which is not the `OwnedId` of that spelling `set_kept_ivar`
 /// writes under.
 fn bare_kept_ivar(ruby: &Ruby, obj: Value) -> Result<Value, Error> {
-    let id = nupur::rb::HiddenId::intern(ruby, c"kept")?;
+    static KEPT: nupur::rb::HiddenIdConst = nupur::rb::HiddenIdConst::new(c"kept");
+    let id = KEPT.get(ruby)?;
     Ok(nupur::rb::object::ivar_get(obj, id))
 }
 
@@ -833,7 +838,7 @@ static REVEALED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
 /// `Revealed.new(n, v, extra)`: an object holding `n`, keeping `v` in its
 /// slot, made through `wrap_hidden` with `extra` in a hidden ivar.
 fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
+    let id = EXTRA.get(ruby)?;
     let made = REVEALED.wrap_hidden(
         ruby,
         Birth::new(
@@ -866,7 +871,7 @@ fn revealed_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error>
 
 /// `#extra`: the hidden ivar `new` wrote.
 fn revealed_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
+    let id = EXTRA.get(ruby)?;
     Ok(nupur::rb::object::ivar_get(
         REVEALED.check(this)?.value(),
         id,
@@ -908,7 +913,7 @@ fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
 /// `Shared.hidden_new(n, v, extra)`: as `new`, through `wrap_hidden`, with
 /// `extra` in a hidden ivar.
 fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
+    let id = EXTRA.get(ruby)?;
     let made = SHARED.wrap_hidden(
         ruby,
         Birth::new(
@@ -948,7 +953,7 @@ fn shared_held(_: &Ruby, this: Value) -> Result<Value, Error> {
 }
 
 fn shared_extra(ruby: &Ruby, this: Value) -> Result<Value, Error> {
-    let id = nupur::rb::OwnedId::intern(ruby, c"extra")?;
+    let id = EXTRA.get(ruby)?;
     Ok(nupur::rb::object::ivar_get(SHARED.check(this)?.value(), id))
 }
 

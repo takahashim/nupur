@@ -27,7 +27,7 @@ pub(crate) fn define_class_under(
     let v = call_allocating(|inside| {
         nupur_sys::raising::rb_define_class_under(inside, outer, name, sup)
     })?;
-    typed::<RClass>(v)
+    Ok(RClass::from_proof(v))
 }
 
 /// `rb_define_module_under`: raises `TypeError` when `name` is bound to
@@ -41,20 +41,20 @@ pub(crate) fn define_module_under(
     let (outer, name) = (outer.namespace(), ascii_name(name)?);
     let v =
         call_allocating(|inside| nupur_sys::raising::rb_define_module_under(inside, outer, name))?;
-    typed::<RModule>(v)
+    Ok(RModule::from_proof(v))
 }
 
 /// `rb_define_module`: a top-level module; raises as `define_module_under`.
 pub(crate) fn define_module(_: &Ruby, name: &core::ffi::CStr) -> Result<RModule, Error> {
     let name = ascii_name(name)?;
     let v = call_allocating(|inside| nupur_sys::raising::rb_define_module(inside, name))?;
-    typed::<RModule>(v)
+    Ok(RModule::from_proof(v))
 }
 
 /// `rb_module_new`: an anonymous module. Raises `NoMemoryError`.
 pub(crate) fn module_new(_: &Ruby) -> Result<RModule, Error> {
     let v = call_allocating(nupur_sys::raising::rb_module_new)?;
-    typed::<RModule>(v)
+    Ok(RModule::from_proof(v))
 }
 
 /// `rb_include_module`: raises `ArgumentError` for a cyclic include, and
