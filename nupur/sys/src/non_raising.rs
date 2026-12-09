@@ -31,7 +31,7 @@ use core::ffi::{c_int, c_void};
 use rb_sys::stable_api::{get_default, StableApiDefinition};
 
 use crate::data_type::DataType;
-use crate::value::{Root, Ruby, Value};
+use crate::value::{Root, Ruby, Value, QTRUE};
 use crate::{rb_encoding, ruby_value_type, size_t, ssize_t, ID};
 use rb_sys::rb_unblock_function_t;
 use rb_sys::VALUE;
@@ -66,81 +66,6 @@ with_gvl! {
     fn rb_utf8_encoding() -> *mut rb_encoding;
 }
 
-/// `rb_enc_to_index`: an encoding's index - a read of the encoding's own
-/// struct, which needs no GVL.
-///
-/// # Safety
-///
-/// `enc` is one of Ruby's encodings, which live for the process.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "reads a field of an encoding, which lives for the process and is never written"
-    )
-)]
-pub unsafe fn rb_enc_to_index(enc: *const rb_encoding) -> c_int {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_enc_to_index(enc) }
-}
-
-/// `ruby_native_thread_p`: whether this thread is one Ruby made. The one
-/// read that needs no proof - it is the question of whether there is one -
-/// and is safe from any thread.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "asks whether this is a Ruby thread at all, which any thread may ask"
-    )
-)]
-pub fn ruby_native_thread_p() -> bool {
-    // SAFETY: reads the thread-local Ruby keeps for its own threads, and
-    // answers 0 on any other.
-    unsafe { rb_sys::ruby_native_thread_p() != 0 }
-}
-
-/// Whether the stack is nearly spent (`ruby_stack_check`), on a thread Ruby
-/// runs - with the GVL or without it, as each reads its own stack's bounds.
-/// A thread Ruby does not run has no execution context to read, and is
-/// answered "room left", as a build with no probe answers. Safe from any
-/// thread, so it takes no proof.
-#[inline]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "reads the stack only on a thread Ruby made, with the GVL or without it, as `ruby_native_thread_p` answers first"
-    )
-)]
-pub fn ruby_stack_low() -> bool {
-    // SAFETY: `ruby_stack_check` runs only on a thread Ruby made, where it
-    // takes no argument, raises nothing, and reads that thread's bounds.
-    ruby_native_thread_p() && unsafe { rb_sys::ruby_stack_check() != 0 }
-}
-
-/// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
-/// Inline, where `rb_ary_entry` would be a call into Ruby for each
-/// element; the
-/// pointer is read and used at once, with nothing between that could move
-/// the elements or change the length.
-///
-/// # Safety
-///
-/// `ary` is an Array.
-#[inline(always)]
-pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
-    // SAFETY: the contract: a live Array.
-    if i >= unsafe { rarray_len(ary) } {
-        return None;
-    }
-    // SAFETY: `i` is below the length just read, so the element at it is
-    // inside the Array's buffer, and live while the Array is.
-    Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(ary.as_raw()).add(i)) })
-}
-
 /// `rb_obj_hide`: take `obj`'s class away.
 ///
 /// # Safety
@@ -160,6 +85,15 @@ pub fn rb_typeddata_is_kind_of(obj: Value, data_type: &DataType) -> bool {
     unsafe { rb_sys::rb_typeddata_is_kind_of(obj.as_raw(), data_type.as_ptr()) != 0 }
 }
 
+/* ---- a heap object's header ---- */
+
+/// The header every heap object starts with (`RBasic`), at the address a
+/// non-immediate's word is.
+#[inline(always)]
+fn rbasic(v: Value) -> *mut rb_sys::RBasic {
+    v.as_raw() as *mut rb_sys::RBasic
+}
+
 /// A heap object's header flags word (`RBasic::flags`), as bits.
 ///
 /// # Safety
@@ -168,7 +102,7 @@ pub fn rb_typeddata_is_kind_of(obj: Value, data_type: &DataType) -> bool {
 #[inline(always)]
 pub unsafe fn rbasic_flags(v: Value) -> usize {
     // SAFETY: the contract.
-    crate::int::word(unsafe { (*(v.as_raw() as *const rb_sys::RBasic)).flags })
+    crate::int::word(unsafe { (*rbasic(v)).flags })
 }
 
 /// A heap object's class as its header holds it (`RBasic::klass`): no
@@ -180,7 +114,7 @@ pub unsafe fn rbasic_flags(v: Value) -> usize {
 #[inline(always)]
 pub unsafe fn rbasic_klass(v: Value) -> Value {
     // SAFETY: the contract; the class lives as long as its instance.
-    unsafe { Value::from_raw((*(v.as_raw() as *const rb_sys::RBasic)).klass) }
+    unsafe { Value::from_raw((*rbasic(v)).klass) }
 }
 
 /// Whether `v` is a hidden object: a heap object whose header holds no
@@ -190,6 +124,18 @@ pub unsafe fn rbasic_klass(v: Value) -> Value {
 pub fn hidden_p(v: Value) -> bool {
     // SAFETY: a live value; a non-immediate has a header to read.
     !special_const_p(v) && unsafe { rbasic_klass(v) }.as_raw() == 0
+}
+
+/// Whether `v` is marked shareable between Ractors: an immediate, or a heap
+/// object with `RUBY_FL_SHAREABLE`. A flag read, so `false` is not "not
+/// shareable": Ruby marks a frozen object only when it is first asked, and
+/// `rb_ractor_shareable_p_continue` (which walks it, allocating) answers
+/// one not marked yet.
+#[inline(always)]
+pub fn marked_shareable_p(v: Value) -> bool {
+    const SHAREABLE: usize = rb_sys::ruby_fl_type::RUBY_FL_SHAREABLE as usize;
+    // SAFETY: a live value; a non-immediate has a header to read.
+    special_const_p(v) || unsafe { rbasic_flags(v) } & SHAREABLE != 0
 }
 
 /// Marks a String's bytes known valid in its encoding - all ASCII
@@ -215,7 +161,7 @@ pub unsafe fn str_mark_coderange(v: Value, ascii: bool) {
     // SAFETY: the contract: a heap object (a String), seen by this thread
     // alone, whose header is `RBasic`.
     unsafe {
-        let basic = v.as_raw() as *mut rb_sys::RBasic;
+        let basic = rbasic(v);
         (*basic).flags = ((*basic).flags & !mask) | mark;
     }
 }
@@ -244,18 +190,6 @@ pub fn fixnum_p(v: Value) -> bool {
 #[inline(always)]
 pub fn fix2long(v: Value) -> i64 {
     i64::from(get_default().fix2long(v.as_raw()))
-}
-
-/// Whether `v` is marked shareable between Ractors: an immediate, or a heap
-/// object with `RUBY_FL_SHAREABLE`. A flag read, so `false` is not "not
-/// shareable": Ruby marks a frozen object only when it is first asked, and
-/// `rb_ractor_shareable_p_continue` (which walks it, allocating) answers
-/// one not marked yet.
-#[inline(always)]
-pub fn marked_shareable_p(v: Value) -> bool {
-    const SHAREABLE: usize = rb_sys::ruby_fl_type::RUBY_FL_SHAREABLE as usize;
-    // SAFETY: a live value; a non-immediate has a header to read.
-    special_const_p(v) || unsafe { rbasic_flags(v) } & SHAREABLE != 0
 }
 
 /// `RB_OBJ_FROZEN` of a heap object.
@@ -319,6 +253,26 @@ pub unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
 pub unsafe fn rarray_len(v: Value) -> usize {
     // SAFETY: the caller's: a live Array.
     crate::int::len(unsafe { get_default().rarray_len(v.as_raw()) })
+}
+
+/// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
+/// Inline, where `rb_ary_entry` would be a call into Ruby for each
+/// element; the
+/// pointer is read and used at once, with nothing between that could move
+/// the elements or change the length.
+///
+/// # Safety
+///
+/// `ary` is an Array.
+#[inline(always)]
+pub unsafe fn rarray_get(ary: Value, i: usize) -> Option<Value> {
+    // SAFETY: the contract: a live Array.
+    if i >= unsafe { rarray_len(ary) } {
+        return None;
+    }
+    // SAFETY: `i` is below the length just read, so the element at it is
+    // inside the Array's buffer, and live while the Array is.
+    Some(unsafe { Value::from_raw(*get_default().rarray_const_ptr(ary.as_raw()).add(i)) })
 }
 
 /// `RHASH_SIZE`.
@@ -474,8 +428,7 @@ pub unsafe fn attr_get_hidden(obj: Value, id: ID) -> Value {
     // SAFETY: the contract; the ivar's value, live while `obj` is, or `nil`.
     let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id)) };
     if hidden_p(v) {
-        // SAFETY: an immediate.
-        return unsafe { Value::from_raw(rb_sys::Qnil as VALUE) };
+        return obj.ruby().qnil();
     }
     v
 }
@@ -496,7 +449,7 @@ pub unsafe fn attr_get_hidden(obj: Value, id: ID) -> Value {
 )]
 pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
     // SAFETY: the contract.
-    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_raw()) == rb_sys::Qtrue as VALUE }
+    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_raw()) == QTRUE }
 }
 
 /// `rb_class_inherited_p` of two classes or modules: is `sub` `sup` or a
@@ -515,7 +468,7 @@ pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
 )]
 pub unsafe fn class_inherited_p_of_modules(sub: Value, sup: Value) -> bool {
     // SAFETY: the contract.
-    unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == rb_sys::Qtrue as VALUE }
+    unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == QTRUE }
 }
 
 /// `rb_absint_size` of an Integer: the bytes its magnitude takes. Reads its
@@ -554,6 +507,8 @@ pub unsafe fn str_empty_unfrozen(str: Value) {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_str_set_len(str.as_raw(), 0) }
 }
+
+/* ---- from a TypedData type's GC callbacks, whose contract is the proof ---- */
 
 /// `rb_gc_mark`, from a TypedData type's mark callback.
 ///
@@ -609,6 +564,63 @@ pub unsafe fn gc_give_back_in_dfree(n: ssize_t) {
 pub unsafe fn xfree_in_dfree(ptr: *mut c_void) {
     // SAFETY: the contract.
     unsafe { rb_sys::ruby_xfree(ptr) }
+}
+
+/* ---- what needs no proof of the GVL ---- */
+
+/// `rb_enc_to_index`: an encoding's index - a read of the encoding's own
+/// struct, which needs no GVL.
+///
+/// # Safety
+///
+/// `enc` is one of Ruby's encodings, which live for the process.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        ffi_without_gvl_proof,
+        reason = "reads a field of an encoding, which lives for the process and is never written"
+    )
+)]
+pub unsafe fn rb_enc_to_index(enc: *const rb_encoding) -> c_int {
+    // SAFETY: the contract.
+    unsafe { rb_sys::rb_enc_to_index(enc) }
+}
+
+/// `ruby_native_thread_p`: whether this thread is one Ruby made. The one
+/// read that needs no proof - it is the question of whether there is one -
+/// and is safe from any thread.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        ffi_without_gvl_proof,
+        reason = "asks whether this is a Ruby thread at all, which any thread may ask"
+    )
+)]
+pub fn ruby_native_thread_p() -> bool {
+    // SAFETY: reads the thread-local Ruby keeps for its own threads, and
+    // answers 0 on any other.
+    unsafe { rb_sys::ruby_native_thread_p() != 0 }
+}
+
+/// Whether the stack is nearly spent (`ruby_stack_check`), on a thread Ruby
+/// runs - with the GVL or without it, as each reads its own stack's bounds.
+/// A thread Ruby does not run has no execution context to read, and is
+/// answered "room left", as a build with no probe answers. Safe from any
+/// thread, so it takes no proof.
+#[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        ffi_without_gvl_proof,
+        reason = "reads the stack only on a thread Ruby made, with the GVL or without it, as `ruby_native_thread_p` answers first"
+    )
+)]
+pub fn ruby_stack_low() -> bool {
+    // SAFETY: `ruby_stack_check` runs only on a thread Ruby made, where it
+    // takes no argument, raises nothing, and reads that thread's bounds.
+    ruby_native_thread_p() && unsafe { rb_sys::ruby_stack_check() != 0 }
 }
 
 /// The running Ruby's API `MAJOR.MINOR`, read from the `ruby_api_version`

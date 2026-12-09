@@ -115,6 +115,32 @@ impl IntoC<rb_enumerator_size_func> for EnumeratorSize {
     }
 }
 
+/// `rb_hash_foreach`'s callback: a pair of the Hash's, and the walk's own
+/// data. `Value` is `repr(transparent)`, and a pointer is a `VALUE`'s width
+/// (`uintptr_t`), so this is the function C calls.
+pub type HashEach = unsafe extern "C" fn(key: Value, val: Value, arg: *mut c_void) -> c_int;
+
+impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashEach {
+    #[inline(always)]
+    fn into_c(self) -> Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int> {
+        // SAFETY: the same function pointer, as C declares it (see `HashEach`).
+        Some(unsafe {
+            core::mem::transmute::<HashEach, unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>(
+                self,
+            )
+        })
+    }
+}
+
+/// A callback's own data, as C's `VALUE`-wide argument carries it
+/// (`rb_hash_foreach`'s `arg`).
+impl IntoC<VALUE> for *mut c_void {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self as VALUE
+    }
+}
+
 /// What C's answer is to a wrapper's caller: a `VALUE` a [`Value`], anything
 /// else itself.
 trait FromC<C> {
@@ -228,32 +254,6 @@ raising! {
 pub unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
     // SAFETY: the contract; the token is the protection.
     unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
-}
-
-/// `rb_hash_foreach`'s callback: a pair of the Hash's, and the walk's own
-/// data. `Value` is `repr(transparent)`, and a pointer is a `VALUE`'s width
-/// (`uintptr_t`), so this is the function C calls.
-pub type HashEach = unsafe extern "C" fn(key: Value, val: Value, arg: *mut c_void) -> c_int;
-
-impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashEach {
-    #[inline(always)]
-    fn into_c(self) -> Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int> {
-        // SAFETY: the same function pointer, as C declares it (see `HashEach`).
-        Some(unsafe {
-            core::mem::transmute::<HashEach, unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>(
-                self,
-            )
-        })
-    }
-}
-
-/// A callback's own data, as C's `VALUE`-wide argument carries it
-/// (`rb_hash_foreach`'s `arg`).
-impl IntoC<VALUE> for *mut c_void {
-    #[inline(always)]
-    fn into_c(self) -> VALUE {
-        self as VALUE
-    }
 }
 
 unsafe extern "C" {

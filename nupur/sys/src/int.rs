@@ -165,13 +165,6 @@ pub fn capacity(n: usize) -> c_long {
     c_long::try_from(n).unwrap_or(c_long::MAX)
 }
 
-/// `rb_sys::posfixable`'s argument, for the test that holds [`posfixable`]
-/// to it.
-#[cfg(test)]
-fn as_ulong(n: u64) -> Option<core::ffi::c_ulong> {
-    core::ffi::c_ulong::try_from(n).ok()
-}
-
 /// A word Ruby hands out (a `VALUE`) as a `usize`: the two are the same
 /// width on every target, a `VALUE` being C's `uintptr_t`.
 #[inline]
@@ -191,6 +184,12 @@ pub fn wide(n: usize) -> u64 {
 mod tests {
     use super::*;
     use rb_sys::stable_api::{get_default, StableApiDefinition};
+
+    /// `rb_sys::posfixable`'s argument, for the test that holds
+    /// [`posfixable`] to it.
+    fn as_ulong(n: u64) -> Option<core::ffi::c_ulong> {
+        core::ffi::c_ulong::try_from(n).ok()
+    }
 
     /// A Windows `long`: 2^30 - 1 is the largest Fixnum, and a 64-bit key
     /// with anything in its high half is far past it.

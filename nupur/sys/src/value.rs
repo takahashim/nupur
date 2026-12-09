@@ -9,12 +9,23 @@
 //! way, where Ruby calls in (a method's trampoline, `Init_`, a GC callback),
 //! and a value or the protection lends one ([`Value::ruby`],
 //! [`crate::protect::Protected::ruby`]) for as long as it is borrowed.
+//!
+//! With them, what keeps a value where the GC finds it: the form one takes
+//! in an object's slot ([`Root`]), and the hold on one a local no longer
+//! names ([`keep_alive`]).
 
 #![allow(unsafe_code)]
 
 use core::marker::PhantomData;
 
 use rb_sys::VALUE;
+
+/* Ruby's special constants, as the words C hands out and compares: cast
+ * here once, for every call and comparison of the crate's. */
+pub(crate) const QNIL: VALUE = rb_sys::Qnil as VALUE;
+pub(crate) const QTRUE: VALUE = rb_sys::Qtrue as VALUE;
+pub(crate) const QFALSE: VALUE = rb_sys::Qfalse as VALUE;
+pub(crate) const QUNDEF: VALUE = rb_sys::Qundef as VALUE;
 
 /// A live Ruby value, of any kind: on a Ruby thread holding the GVL, and
 /// kept where the GC finds it (a Rust local, which the stack scan sees) for
@@ -68,19 +79,19 @@ impl Value {
     /// `nil`?
     #[inline(always)]
     pub fn is_nil(self) -> bool {
-        self.0 == rb_sys::Qnil as VALUE
+        self.0 == QNIL
     }
 
     /// `Qundef`?
     #[inline(always)]
     pub fn is_undef(self) -> bool {
-        self.0 == rb_sys::Qundef as VALUE
+        self.0 == QUNDEF
     }
 
     /// `true`?
     #[inline(always)]
     pub fn is_true(self) -> bool {
-        self.0 == rb_sys::Qtrue as VALUE
+        self.0 == QTRUE
     }
 
     /// The GVL's token this value proves, for a read that takes no value
@@ -120,21 +131,21 @@ impl Ruby {
     #[inline(always)]
     pub fn qnil(&self) -> Value {
         // SAFETY: an immediate, and the token is the GVL.
-        unsafe { Value::from_raw(rb_sys::Qnil as VALUE) }
+        unsafe { Value::from_raw(QNIL) }
     }
 
     /// `true`.
     #[inline(always)]
     pub fn qtrue(&self) -> Value {
         // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(rb_sys::Qtrue as VALUE) }
+        unsafe { Value::from_raw(QTRUE) }
     }
 
     /// `false`.
     #[inline(always)]
     pub fn qfalse(&self) -> Value {
         // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(rb_sys::Qfalse as VALUE) }
+        unsafe { Value::from_raw(QFALSE) }
     }
 
     /// `Qundef`, the C API's "no value" - never a Ruby object, and never
@@ -143,7 +154,7 @@ impl Ruby {
     #[inline(always)]
     pub fn qundef(&self) -> Value {
         // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(rb_sys::Qundef as VALUE) }
+        unsafe { Value::from_raw(QUNDEF) }
     }
 
     /// The Fixnum `n` is (`LONG2FIX`), or `None` past a Fixnum's range

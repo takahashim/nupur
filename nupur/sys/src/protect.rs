@@ -17,6 +17,8 @@ use core::marker::PhantomData;
 
 use rb_sys::VALUE;
 
+use crate::value::{Value, QNIL};
+
 /// The proof that code runs inside [`call`]'s `rb_protect`, where a raise
 /// comes back to the caller instead of `longjmp`ing over its frames.
 ///
@@ -67,7 +69,7 @@ impl Protected {
 pub enum Caught {
     /// A raise: the exception Ruby left in `$!`, taken (`$!` is clear again).
     /// A live value, which the caller keeps on its stack.
-    Exception(crate::value::Value),
+    Exception(Value),
     /// Any other non-local exit (a `break` or `throw` out of a block, a thread
     /// kill), by its `rb_protect` state - now pending ([`pending_exit`]).
     Jump(c_int),
@@ -202,7 +204,7 @@ pub unsafe fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T
                 _not_send: PhantomData,
             };
             slot.out = Some((slot.f)(&inside));
-            rb_sys::Qnil as VALUE
+            QNIL
         })
     }
     if let Some(state) = pending_exit() {
@@ -262,17 +264,13 @@ pub unsafe fn keeping_errinfo<T>(f: impl FnOnce() -> T) -> T {
 /// Under the GVL; `before` a live value.
 #[inline]
 unsafe fn restore_errinfo(before: VALUE) {
-    if before == rb_sys::Qnil as VALUE {
-        // SAFETY: nil, which it always takes.
-        unsafe { rb_sys::rb_set_errinfo(before) };
-        return;
-    }
-    // SAFETY: `before` is live (the contract); `rb_eException` a C global
-    // Ruby set at boot. `rb_obj_is_kind_of` raises only for a non-class
-    // second argument.
-    if unsafe { rb_sys::rb_obj_is_kind_of(before, rb_sys::rb_eException) } == rb_sys::Qtrue as VALUE
-    {
-        // SAFETY: an exception, which `rb_set_errinfo` takes without raising.
+    // SAFETY: live, under the GVL (the contract).
+    let v = unsafe { Value::from_raw(before) };
+    let exception = crate::non_raising::rb_eException(v.ruby());
+    // SAFETY: `rb_eException` is a class.
+    if v.is_nil() || unsafe { crate::non_raising::obj_is_kind_of_module(v, exception) } {
+        // SAFETY: nil or an exception, which `rb_set_errinfo` takes
+        // without raising.
         unsafe { rb_sys::rb_set_errinfo(before) };
     }
 }
@@ -295,7 +293,7 @@ unsafe fn take_errinfo() -> VALUE {
     // thread's error info.
     unsafe {
         let exc = rb_sys::rb_errinfo();
-        rb_sys::rb_set_errinfo(rb_sys::Qnil as VALUE);
+        rb_sys::rb_set_errinfo(QNIL);
         exc
     }
 }
@@ -321,7 +319,7 @@ pub unsafe fn forget_errinfo() {
 /// Under the GVL, with nothing owned on the frames it leaves; `exc` an
 /// exception object.
 #[inline]
-pub unsafe fn exc_raise(exc: crate::value::Value) -> ! {
+pub unsafe fn exc_raise(exc: Value) -> ! {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
 }
@@ -338,10 +336,10 @@ unsafe fn caught(state: c_int) -> Caught {
     if state == TAG_RAISE {
         // SAFETY: the contract.
         let exc = unsafe { take_errinfo() };
-        if exc != rb_sys::Qnil as VALUE {
+        if exc != QNIL {
             // SAFETY: the exception Ruby just left in `$!`, taken, under
             // the caller's GVL.
-            return Caught::Exception(unsafe { crate::value::Value::from_raw(exc) });
+            return Caught::Exception(unsafe { Value::from_raw(exc) });
         }
     }
     PENDING_JUMP.set(state);
