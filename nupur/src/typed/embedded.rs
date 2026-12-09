@@ -8,6 +8,7 @@ use core::ffi::CStr;
 use super::data_type::{typed_data, DataType};
 use super::{Birth, Envelope, Payload, Root, TypedType};
 use crate::rb::{Error, Value};
+use nupur_sys::data_type::DataFlags;
 
 /// A [`TypedType`] whose envelope is kept IN the object's slot
 /// (`RUBY_TYPED_EMBEDDABLE`): no allocation beside the object's own, and
@@ -21,21 +22,21 @@ use crate::rb::{Error, Value};
 pub struct EmbeddedType<T: Payload + Copy, const N: usize = 0>(TypedType<T, N>);
 
 impl<T: Payload + Copy, const N: usize> EmbeddedType<T, N> {
-    /// An embedded type deriving from `parent` (`None` for a base type),
-    /// shareable or not, its envelope held to what an object's slot takes.
-    const fn with_flags(
+    /// An embedded type of `flags`, deriving from `parent` (`None` for a
+    /// base type), its envelope held to what an object's slot takes.
+    const fn of(
         name: &'static CStr,
         parent: Option<&'static DataType>,
-        shareable: bool,
+        flags: DataFlags,
     ) -> EmbeddedType<T, N> {
         const { assert!(core::mem::size_of::<Envelope<T, N>>() <= EMBED_MAX) };
         const { assert!(core::mem::align_of::<Envelope<T, N>>() <= EMBED_ALIGN) };
-        EmbeddedType(TypedType::with_flags(name, parent, true, shareable))
+        EmbeddedType(TypedType::of(name, parent, flags))
     }
 
     /// A base type.
     pub const fn base(name: &'static CStr) -> EmbeddedType<T, N> {
-        Self::with_flags(name, None, false)
+        Self::of(name, None, DataFlags::EMBEDDABLE)
     }
 
     /// A base type whose objects are shared between Ractors, as
@@ -45,7 +46,7 @@ impl<T: Payload + Copy, const N: usize> EmbeddedType<T, N> {
     where
         T: Sync,
     {
-        Self::with_flags(name, None, true)
+        Self::of(name, None, DataFlags::EMBEDDABLE.frozen_shareable())
     }
 
     /// A type deriving from `parent`, which holds the same payload and
@@ -56,7 +57,7 @@ impl<T: Payload + Copy, const N: usize> EmbeddedType<T, N> {
         name: &'static CStr,
         parent: &'static EmbeddedType<T, N>,
     ) -> EmbeddedType<T, N> {
-        Self::with_flags(name, Some(&parent.0.raw), parent.0.shareable)
+        Self::of(name, Some(&parent.0.raw), parent.0.flags)
     }
 
     /// Whether `v` is an object of this type or one deriving from it. Never

@@ -74,6 +74,16 @@ impl DataFlags {
         }
     }
 
+    /// Whether Ruby may embed the data in the object's own slot.
+    pub const fn is_embeddable(self) -> bool {
+        self.embeddable
+    }
+
+    /// Whether a frozen object of the type is shareable between Ractors.
+    pub const fn is_frozen_shareable(self) -> bool {
+        self.shareable
+    }
+
     /// The `flags` word, as `rb_data_type_t` holds it.
     const fn bits(self) -> VALUE {
         const FREE_IMMEDIATELY: VALUE =

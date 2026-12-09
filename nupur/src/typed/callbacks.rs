@@ -55,26 +55,43 @@ unsafe fn give_back(reported: usize) {
     }
 }
 
+/// Drop the payload of the envelope at `ptr`, where it lived all its life,
+/// and give back what it had reported: what both free callbacks do, in
+/// this order - the report is read before the drop, and given back after.
+///
+/// In place, not a copy on the collector's stack, whose address would be a
+/// stranger's to anything the payload registered itself with - and
+/// `quietly`: a type whose drop the compiler cannot show unwind-free (a
+/// tree's recursive glue) is caught rather than unwound into the collector.
+/// Inlined, so each callback's site is proved with it (`rake no_unwind`).
+///
+/// # Safety
+/// From a free callback, on the non-null data pointer of an object
+/// `wrap_built` made: its last access, so the payload is dropped exactly
+/// once and never read again.
+#[inline(always)]
+unsafe fn drop_payload<T: Payload, const N: usize>(ptr: *mut c_void) {
+    // SAFETY: the contract: a live envelope, as `mark_cb`'s, whose payload
+    // is read once more, dropped, and never read again; a free callback.
+    unsafe {
+        let data = core::ptr::addr_of_mut!((*(ptr as *mut Envelope<T, N>)).data);
+        let reported = crate::caught::quietly(0, || (*data).reported_external());
+        crate::caught::quietly((), || core::ptr::drop_in_place(data));
+        give_back(reported);
+    }
+}
+
 pub(super) unsafe extern "C" fn free_cb<T: Payload, const N: usize>(ptr: *mut c_void) {
     crate::no_unwind::must_not_unwind::<crate::no_unwind::GcFree, _>(|| {
         if ptr.is_null() {
             return;
         }
-        // SAFETY: as `mark_cb`; the object is being collected, so this is its
-        // last access - the payload is dropped exactly once, here, and never
-        // read again - and the data came from `rb_data_typed_object_zalloc`'s
+        // SAFETY: the object is being collected, so this is its last
+        // access; the data came from `rb_data_typed_object_zalloc`'s
         // `xcalloc`, so it goes back to `ruby_xfree`, as
         // `TypedData_Make_Struct`'s data does.
-        /* Dropped in place, where the payload lived all its life - not a
-         * copy on the collector's stack, whose address would be a stranger's
-         * to anything the payload registered itself with - and `quietly`: a
-         * type whose drop the compiler cannot show unwind-free (a tree's
-         * recursive glue) is caught rather than unwound into the collector. */
         unsafe {
-            let data = core::ptr::addr_of_mut!((*(ptr as *mut Envelope<T, N>)).data);
-            let reported = crate::caught::quietly(0, || (*data).reported_external());
-            crate::caught::quietly((), || core::ptr::drop_in_place(data));
-            give_back(reported);
+            drop_payload::<T, N>(ptr);
             nupur_sys::non_raising::xfree_in_dfree(ptr);
         }
     })
@@ -85,17 +102,10 @@ pub(super) unsafe extern "C" fn free_embedded_cb<T: Payload, const N: usize>(ptr
         if ptr.is_null() {
             return;
         }
-        // SAFETY: as `free_cb`, for an embeddable type: the payload is dropped
-        // in place and the memory is left to Ruby - the object's own slot
-        // when it was embedded, and data Ruby frees after this callback when
-        // it was not.
-        let data = unsafe { core::ptr::addr_of_mut!((*(ptr as *mut Envelope<T, N>)).data) };
-        // SAFETY: as above.
-        let reported = crate::caught::quietly(0, || unsafe { (*data).reported_external() });
-        // SAFETY: as above; the payload is never read again.
-        crate::caught::quietly((), || unsafe { core::ptr::drop_in_place(data) });
-        // SAFETY: a free callback.
-        unsafe { give_back(reported) };
+        // SAFETY: as `free_cb`, for an embeddable type: the memory is left
+        // to Ruby - the object's own slot when it was embedded, and data
+        // Ruby frees after this callback when it was not.
+        unsafe { drop_payload::<T, N>(ptr) };
     })
 }
 
