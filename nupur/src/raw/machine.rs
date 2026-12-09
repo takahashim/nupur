@@ -176,9 +176,10 @@ fn run_in(
         };
         /* The text, refused unless its length is a `long`. */
         let fits = |t: &[u8]| -> Result<(), Halt> {
-            match usize::try_from(capacity(t.len())) {
-                Ok(back) if back == t.len() => Ok(()),
-                _ => Err(Halt::Refused("makes a string too large")),
+            if fits_long(t.len()) {
+                Ok(())
+            } else {
+                Err(Halt::Refused("makes a string too large"))
             }
         };
         /* The values from `from` on, as the C array the calls take. */

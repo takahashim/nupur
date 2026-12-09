@@ -1,69 +1,10 @@
-//! Calling a block and walking a Hash.
+//! Walking a Hash, or several in turn.
 
 use super::*;
 
-/// `rb_yield`: runs the caller's block - Ruby code, which can raise, `break`,
-/// `throw` or `return`. Every one of those comes back as `Err` (the
-/// non-exception exits as the jump `rb_protect` caught), and is raised again
-/// at the method's return, so it reaches the block's caller as it left.
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    expect(
-        runs_callers_ruby,
-        reason = "rb_yield: the wrapper `rb::method::yield_value` is, and its callers allow it"
-    )
-)]
-pub(crate) fn yield_value(_: &Ruby, v: Value) -> Result<Value, Error> {
-    let v = v.as_sys();
-    let out = call(|inside| unsafe { nupur_sys::raising::rb_yield(inside, v) })?;
-    Ok(Value::from_sys(out))
-}
-
-/// `rb_yield_values2`: [`yield_value`] with `vals` as the block's separate
-/// arguments - what `yield a, b, c` passes, where one Array would be a single
-/// argument the block destructures (and a lambda would refuse). Every value
-/// is positional: a trailing Hash is never keywords. The block's exits come
-/// back as `Err`, as [`yield_value`]'s.
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    expect(
-        runs_callers_ruby,
-        reason = "rb_yield_values2: the wrapper `rb::method::yield_values` is, and its callers allow it"
-    )
-)]
-pub(crate) fn yield_values<const N: usize>(_: &Ruby, vals: [Value; N]) -> Result<Value, Error> {
-    /* `N` is a constant, so this folds away; the check stays for the rule
-     * that a C integer is made only through a checked conversion. */
-    let argc = c_len(N, "too many values to yield")?;
-    /* `Value` is transparent over `VALUE`, so the array is the C array. It is
-     * this frame's own, taken by value, so it is on the stack, where the GC's
-     * scan sees the values, until `rb_yield_values2` returns: wherever the
-     * caller kept them, the C call never reads them from a heap buffer. */
-    let argv = vals.as_ptr().cast::<nupur_sys::value::Value>();
-    let out = call(|inside| unsafe { nupur_sys::raising::rb_yield_values2(inside, argc, argv) })?;
-    Ok(Value::from_sys(out))
-}
-
-/// [`yield_value`], and what the block's exit or exception came back as
-/// DROPPED (`rb::method::yield_dropping_error_for_test`).
-#[doc(hidden)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    expect(
-        runs_callers_ruby,
-        reason = "the test hook's block, which is the point of it"
-    )
-)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        discarded_ruby_error,
-        reason = "dropping the block's exit is what the test hook is for"
-    )
-)]
-pub(crate) fn yield_dropping_error_for_test(ruby: &Ruby) {
-    let _ = yield_value(ruby, ruby.qnil());
-}
+/* What a walk's callback answers `rb_hash_foreach`: go on, or stop. */
+const CONTINUE: c_int = nupur_sys::st_retval::ST_CONTINUE as c_int;
+const STOP: c_int = nupur_sys::st_retval::ST_STOP as c_int;
 
 /// `rb_hash_foreach` over `h`, `visit` answering after each pair whether to
 /// go on. Raises `RuntimeError` when the Hash is changed in a way the walk
@@ -86,8 +27,6 @@ pub(crate) fn hash_foreach(
         v: nupur_sys::value::Value,
         arg: *mut c_void,
     ) -> c_int {
-        const CONTINUE: c_int = nupur_sys::st_retval::ST_CONTINUE as c_int;
-        const STOP: c_int = nupur_sys::st_retval::ST_STOP as c_int;
         crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
             // SAFETY: `arg` is the `Walk` `hash_foreach` passed, live for the
             // walk; `k` and `v` are the Hash's, live while it is walked.
@@ -162,8 +101,6 @@ pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
         v: nupur_sys::value::Value,
         arg: *mut c_void,
     ) -> c_int {
-        const CONTINUE: c_int = nupur_sys::st_retval::ST_CONTINUE as c_int;
-        const STOP: c_int = nupur_sys::st_retval::ST_STOP as c_int;
         crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
             // SAFETY: `arg` is the `Walk` the loop passed, live for the walk,
             // which the loop does not touch until `rb_hash_foreach` returns;

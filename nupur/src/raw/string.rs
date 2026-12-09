@@ -7,12 +7,9 @@ use super::*;
 /// never a memory error.
 #[inline]
 pub(crate) fn utf8_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
-    let (p, n) = (
-        bytes.as_ptr() as *const c_char,
-        c_len(bytes.len(), "string too large")?,
-    );
+    let (p, n) = c_bytes(bytes, "string too large")?;
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_utf8_str_new(inside, p, n) })?;
-    typed(v, RString::from_value, "a C call made no String")
+    typed::<RString>(v)
 }
 
 /// [`utf8_str_new`] of each of `texts` into `out`, in one protected call:
@@ -30,8 +27,7 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
         ));
     }
     for t in texts {
-        /* A length past a `long` would be cut to one by `capacity`. */
-        if usize::try_from(nupur_sys::int::capacity(t.len())).ok() != Some(t.len()) {
+        if !fits_long(t.len()) {
             return Err(crate::rb::error::arg_error("string too large"));
         }
     }
@@ -57,12 +53,9 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
 /// Raises `NoMemoryError`.
 #[inline]
 pub(crate) fn binary_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
-    let (p, n) = (
-        bytes.as_ptr() as *const c_char,
-        c_len(bytes.len(), "string too large")?,
-    );
+    let (p, n) = c_bytes(bytes, "string too large")?;
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_str_new(inside, p, n) })?;
-    typed(v, RString::from_value, "a C call made no String")
+    typed::<RString>(v)
 }
 
 /// A UTF-8 String of `len` bytes whose content is NOT written:
@@ -79,21 +72,17 @@ pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString,
     let v = call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_utf8_str_new(inside, core::ptr::null(), n)
     })?;
-    typed(v, RString::from_value, "a C call made no String")
+    typed::<RString>(v)
 }
 
 /// `rb_enc_interned_str` of `bytes` in `enc`: raises `NoMemoryError`.
 #[inline]
 pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, Error> {
-    let (p, n, e) = (
-        bytes.as_ptr() as *const c_char,
-        c_len(bytes.len(), "string too large")?,
-        enc.as_raw(),
-    );
+    let ((p, n), e) = (c_bytes(bytes, "string too large")?, enc.as_raw());
     let v = call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_enc_interned_str(inside, p, n, e)
     })?;
-    typed(v, RString::from_value, "a C call made no String")
+    typed::<RString>(v)
 }
 
 /// `rb_str_dup`: raises `NoMemoryError`.
@@ -101,7 +90,7 @@ pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, E
 pub(crate) fn str_dup(s: RString) -> Result<RString, Error> {
     let v = s.as_sys();
     let d = call_allocating(|inside| unsafe { nupur_sys::raising::rb_str_dup(inside, v) })?;
-    typed(d, RString::from_value, "a C call made no String")
+    typed::<RString>(d)
 }
 
 /// `rb_enc_str_coderange`: Ruby's scan of `s` for its coderange, cached in
@@ -130,7 +119,7 @@ pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error>
     check_frozen(s.as_value())?;
     let (v, e) = (s.as_sys(), enc.as_raw());
     let r = call(|inside| unsafe { nupur_sys::raising::rb_enc_associate(inside, v, e) })?;
-    typed(r, RString::from_value, "a C call made no String")
+    typed::<RString>(r)
 }
 
 /// `rb_str_encode` to `enc` with `flags`: raises `Encoding::ConverterNotFoundError`
@@ -146,7 +135,7 @@ pub(crate) fn str_encode(s: RString, enc: Encoding, flags: c_int) -> Result<RStr
     let r = call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_str_encode(inside, v, to, flags, inside.ruby().qnil())
     })?;
-    typed(r, RString::from_value, "a C call made no String")
+    typed::<RString>(r)
 }
 
 /// `rb_to_encoding` of an `Encoding` or a String: raises `ArgumentError` for

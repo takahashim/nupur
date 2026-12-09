@@ -6,10 +6,7 @@ use super::*;
 /// cannot grow (interning valid UTF-8 raises nothing else).
 #[inline]
 pub(crate) fn intern(_: &Ruby, name: &str) -> Result<Id, Error> {
-    let (p, n) = (
-        name.as_ptr() as *const c_char,
-        c_len(name.len(), "a name too long for the C API")?,
-    );
+    let (p, n) = c_bytes(name.as_bytes(), "a name too long for the C API")?;
     call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_intern3(
             inside,
@@ -38,5 +35,14 @@ pub(crate) fn intern_cstr(ruby: &Ruby, name: &core::ffi::CStr) -> Result<Id, Err
 pub(crate) fn sym(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
     let id = intern(ruby, name)?.as_raw();
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_id2sym(inside, id) })?;
-    typed(v, Symbol::from_value, "a C call made no Symbol")
+    typed::<Symbol>(v)
+}
+
+/// `rb_sym2str`: raises `NoMemoryError` when a static Symbol's name String is
+/// made for the first time. Runs no Ruby code.
+#[inline]
+pub(crate) fn sym2str(sym: Symbol) -> Result<RString, Error> {
+    let v = sym.as_sys();
+    let s = call_allocating(|inside| unsafe { nupur_sys::raising::rb_sym2str(inside, v) })?;
+    typed::<RString>(s)
 }

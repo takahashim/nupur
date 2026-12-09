@@ -137,14 +137,14 @@ pub fn no_unwind_guards() -> &'static [String] {
 /// caller's object, a block - reported at each call (`runs_callers_ruby`):
 /// the raw wrappers of Ruby's C, and the API over them.
 pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
-    "nupur::raw::define::call_method",
-    "nupur::raw::define::call_public",
     "nupur::raw::define::const_get",
-    "nupur::raw::define::respond_to",
     "nupur::raw::exception::exception_new",
     "nupur::raw::exception::frozen_error_new",
-    "nupur::raw::iterate::yield_value",
-    "nupur::raw::iterate::yield_values",
+    "nupur::raw::invoke::call_method",
+    "nupur::raw::invoke::call_public",
+    "nupur::raw::invoke::respond_to",
+    "nupur::raw::invoke::yield_value",
+    "nupur::raw::invoke::yield_values",
     "nupur::rb::call::public_method",
     "nupur::rb::call::responds_to",
     "nupur::rb::call::call_method",
@@ -167,7 +167,7 @@ pub const GVL_RELEASED_CALLS: &[&str] = &[
 pub const BYTES_LENDING_METHODS: &[&str] = &["nupur::string::read::with_bytes"];
 
 /// `did`'s path, its crate's name first: `my_ext::glue::parse`,
-/// `nupur::raw::define::call_method`, `rb_sys::rb_str_new`,
+/// `nupur::raw::invoke::call_method`, `rb_sys::rb_str_new`,
 /// `alloc::borrow::ToOwned::to_owned`. Unnamed parts (an `impl` block, a
 /// closure) are left out.
 pub fn path_of(cx: &LateContext<'_>, did: DefId) -> String {

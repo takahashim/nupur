@@ -63,18 +63,46 @@ pub(crate) use protect::{
 
 /* ---- what the value-level wrappers share ---- */
 
+/// A typed handle a C call makes, with the words for a call that made
+/// another kind: the pair is here once, so no wrapper words one type's
+/// failure with another's.
+trait Made: Sized {
+    /// The whole message, a literal: [`typed`] runs on the path that raises
+    /// a caught panic, which must stay `fmt`-free (`rake no_unwind`).
+    const NOT_MADE: &'static str;
+    /// `v` as this type, if it is one.
+    fn of(v: Value) -> Option<Self>;
+}
+
+macro_rules! made {
+    ($($ty:ident => $what:literal,)*) => {$(
+        impl Made for $ty {
+            const NOT_MADE: &'static str = concat!("a C call made no ", $what);
+            #[inline]
+            fn of(v: Value) -> Option<$ty> {
+                $ty::from_value(v)
+            }
+        }
+    )*};
+}
+
+made! {
+    RString => "String",
+    RArray => "Array",
+    RHash => "Hash",
+    RClass => "Class",
+    RModule => "Module",
+    Symbol => "Symbol",
+    Integer => "Integer",
+    Float => "Float",
+}
+
 /// The live value a wrapped C call returned, as a `T` - checked to be one, so
 /// a C function that answered with another kind is an error, not a value read
 /// as the wrong type.
 #[inline]
-fn typed<T>(
-    v: nupur_sys::value::Value,
-    of: fn(Value) -> Option<T>,
-    what: &'static str,
-) -> Result<T, Error> {
-    /* `what` is the whole message, a literal: this runs on the path that
-     * raises a caught panic, which must stay `fmt`-free (`rake no_unwind`). */
-    of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(what))
+fn typed<T: Made>(v: nupur_sys::value::Value) -> Result<T, Error> {
+    T::of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(T::NOT_MADE))
 }
 
 /// A length or count for the C API's `long` or `int` (whichever the call's
@@ -86,15 +114,43 @@ fn c_len<L: TryFrom<usize>>(n: usize, what: &'static str) -> Result<L, Error> {
     L::try_from(n).map_err(|_| crate::rb::error::arg_error(what))
 }
 
+/// `bytes` as the pointer and length a C call takes; `ArgumentError` with
+/// `what` for a length its `long` cannot hold ([`c_len`]).
+#[inline]
+fn c_bytes<L: TryFrom<usize>>(
+    bytes: &[u8],
+    what: &'static str,
+) -> Result<(*const c_char, L), Error> {
+    Ok((bytes.as_ptr().cast(), c_len(bytes.len(), what)?))
+}
+
+/// Whether a text of `len` bytes has a length a `long` holds:
+/// `int::capacity` answers the largest `long` for one past it, so a call
+/// handed that would read a text cut short.
+#[inline]
+fn fits_long(len: usize) -> bool {
+    usize::try_from(crate::int::capacity(len)).ok() == Some(len)
+}
+
+/// `vals` as the C array a call takes: `Value` is `repr(transparent)` over
+/// `nupur_sys`'s, itself over `VALUE`, so the slice is that array. The
+/// values stay where the caller keeps them - on its stack, for the GC.
+#[inline]
+fn c_values(vals: &[Value]) -> *const nupur_sys::value::Value {
+    vals.as_ptr().cast()
+}
+
 /* ---- the rest, by what it wraps ---- */
 
 mod check;
 mod data;
 mod define;
 mod exception;
+mod invoke;
 mod iterate;
 #[cfg(feature = "machine")]
 mod machine;
+mod object;
 mod string;
 mod symbol;
 mod values;
@@ -102,9 +158,11 @@ pub(crate) use check::*;
 pub(crate) use data::*;
 pub(crate) use define::*;
 pub(crate) use exception::*;
+pub(crate) use invoke::*;
 pub(crate) use iterate::*;
 #[cfg(feature = "machine")]
 pub(crate) use machine::*;
+pub(crate) use object::*;
 pub(crate) use string::*;
 pub(crate) use symbol::*;
 pub(crate) use values::*;
