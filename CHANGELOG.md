@@ -19,6 +19,22 @@ Breaking - what an extension must change:
   `rb::method::run_init`: `gvl_token_outside_entry` now reports
   `run_init` outside `init!`'s expansion. The extension's last `unsafe`
   goes with it, so it may `forbid(unsafe_code)`.
+- A wrapped object's `External` is the layer's, kept beside the payload:
+  `Payload::reported_external` is gone, and a payload cannot hold one
+  (`External::new` is private) - so what an object reported is always
+  given back. Report through `Typed::external()`; `wrap_hidden`'s `fill`
+  is handed `(&T, &External)`. The object's size counts what it reported,
+  so a `Payload::memsize` that added it must stop.
+- Hidden tables have slots of their own: `TypedType<T, N, M>` and
+  `Typed<T, N, M>` keep `N` values and `M` tables. `Typed::table::<I>()`
+  answers the `IntTable` (no `Option`); `root::<I>()` reads a value slot,
+  and no longer panics on a table, which it cannot name. A shareable type
+  with a table does not compile. `typed::Root` is gone: roots are values.
+- `typed::Birth` is made by `Birth::new(klass, data, roots)`, and
+  `.with_tables(tables)` for the tables; its fields are private.
+- `typed::envelope_size::<T, N>()` is `TypedType::<T, N, M>::ENVELOPE_SIZE`
+  or `EmbeddedType::<T, N>::ENVELOPE_SIZE`: a `TypedType`'s envelope holds
+  its `External`, an `EmbeddedType`'s does not.
 - `table::IntTable::from_value` is the layer's: a table is read back with
   `Typed::table`, and a Hash of the caller's is no table.
 

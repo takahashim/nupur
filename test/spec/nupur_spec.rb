@@ -190,6 +190,16 @@ RSpec.describe "nupur" do
     it "cannot be allocated without its payload" do
       expect { NupurTest::Holder.allocate }.to raise_error(TypeError)
     end
+
+    it "counts what it reported outside Ruby's heap in its size" do
+      require "objspace"
+      h = NupurTest::Holder.new(nil)
+      before = ObjectSpace.memsize_of(h)
+      h.report(1 << 20)
+      expect(ObjectSpace.memsize_of(h) - before).to eq(1 << 20)
+      h.report(0)
+      expect(ObjectSpace.memsize_of(h)).to eq(before)
+    end
   end
 
   describe "a wrapped object keeping a hidden table" do
@@ -200,10 +210,6 @@ RSpec.describe "nupur" do
       GC.compact if GC.respond_to?(:compact)
       expect(t[3]).to eq("three")
       expect(t[4]).to be_nil
-    end
-
-    it "never hands the table out as a value" do
-      expect { NupurTest::Tabled.new.slot }.to raise_error(NupurTest::InternalError)
     end
   end
 
@@ -343,10 +349,6 @@ RSpec.describe "nupur" do
       r = Ractor.new(p) { |shared| shared.to_a }
       expect(r.respond_to?(:value) ? r.value : r.take).to eq([1, 2, :held])
       expect { NupurTest::SharedPoint.new(1, 2, +"m") }.to raise_error(TypeError, /already shareable/)
-    end
-
-    it "refuses to keep a hidden table, which no Ractor may share" do
-      expect { NupurTest::Shared.with_table }.to raise_error(TypeError, /already shareable/)
     end
 
     it "is frozen by Ruby's C, never through a #freeze its class redefines" do

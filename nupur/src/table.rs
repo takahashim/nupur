@@ -8,8 +8,9 @@
 //! finds it. Its keys are Fixnums, which hash and compare in C, so no Ruby
 //! code runs on a lookup; how an integer becomes one is the layer's
 //! (`raw::table_get` / `table_set`), as is the hiding of the Hash. An
-//! owner keeps it by handing it to its wrap as a slot's root
-//! ([`crate::typed::Root`]): it is never a `Value` of its own.
+//! owner keeps it in a table slot of its own
+//! ([`crate::typed::Birth::with_tables`]), apart from its value slots: it is
+//! never a `Value` of its own.
 
 #![forbid(unsafe_code)]
 
@@ -27,18 +28,16 @@ impl IntTable {
         crate::raw::hidden_hash_new(ruby).map(IntTable)
     }
 
-    /// The table `v` is, read back from the slot its owner keeps it in
-    /// ([`crate::typed::Typed::table`]): `None` for a value that is not a
-    /// Hash. The layer's alone: a Hash of the caller's may be frozen, and
-    /// [`set`](Self::set) checks nothing of it.
+    /// The table `v` is, read back from the table slot its owner keeps it
+    /// in ([`crate::typed::Typed::table`]), where only a table is written.
     #[inline]
-    pub(crate) fn from_value(v: Value) -> Option<IntTable> {
-        RHash::from_value(v).map(IntTable)
+    pub(crate) fn kept(v: Value) -> IntTable {
+        IntTable(RHash::from_known(v))
     }
 
     /// The table as a value. The layer's alone: a hidden object has no
-    /// class, so the table is handed out only as a slot's root
-    /// ([`crate::typed::Root`]), never as a `Value` Ruby code could be given.
+    /// class, so the table is kept only in a table slot, never handed out as
+    /// a `Value` Ruby code could be given.
     #[inline]
     pub(crate) fn as_value(self) -> Value {
         self.0.as_value()

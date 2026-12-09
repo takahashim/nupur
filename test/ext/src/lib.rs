@@ -52,13 +52,13 @@ fn holder_new(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     let class = HOLDER_CLASS.defined(ruby)?;
     let made = HOLDER.wrap(
         ruby,
-        Birth {
-            klass: class,
-            data: Holder {
+        Birth::new(
+            class,
+            Holder {
                 bumps: Cell::new(0),
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )?;
     Ok(made.value())
 }
@@ -74,6 +74,15 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     let d = h.data();
     d.bumps.set(d.bumps.get() + 1);
     Ok(d.bumps.get())
+}
+
+/// `#report(bytes)`: report `bytes` held outside Ruby's heap, through the
+/// object's `External`.
+fn holder_report(ruby: &Ruby, this: Value, bytes: Value) -> Result<Value, Error> {
+    let h = HOLDER.check(this)?;
+    let bytes = usize::try_from(integer_arg(bytes)?.to_u64()?).unwrap_or(usize::MAX);
+    h.external().report(ruby, bytes);
+    Ok(this)
 }
 
 /* ---- a payload whose drop records where it ran ---- */
@@ -112,11 +121,7 @@ static PLACED_CLASS: RbConst<DataClass> = RbConst::new();
 fn placed_new(ruby: &Ruby) -> Result<Value, Error> {
     let made = PLACED.wrap::<Value>(
         ruby,
-        Birth {
-            klass: PLACED_CLASS.defined(ruby)?,
-            data: Placed { _word: 0 },
-            roots: [],
-        },
+        Birth::new(PLACED_CLASS.defined(ruby)?, Placed { _word: 0 }, []),
     )?;
     Ok(made.value())
 }
@@ -137,23 +142,20 @@ fn placed_dropped_at(_: &Ruby, addr: Value) -> Result<bool, Error> {
 
 /* ---- a wrapped object keeping a hidden table ---- */
 
-/// A payload with nothing of its own; its one slot keeps a hidden table.
+/// A payload with nothing of its own, keeping one hidden table.
 struct Tabled;
 
 impl Payload for Tabled {}
 
-static TABLED: TypedType<Tabled, 1> = TypedType::base(c"NupurTest::Tabled");
+static TABLED: TypedType<Tabled, 0, 1> = TypedType::base(c"NupurTest::Tabled");
 static TABLED_CLASS: RbConst<DataClass> = RbConst::new();
 
 /// `Tabled.new`: an object keeping an empty hidden table in its slot.
 fn tabled_new(ruby: &Ruby) -> Result<Value, Error> {
-    let made = TABLED.wrap(
+    let made = TABLED.wrap::<Value>(
         ruby,
-        Birth {
-            klass: TABLED_CLASS.defined(ruby)?,
-            data: Tabled,
-            roots: [nupur::table::IntTable::new_hidden(ruby)?],
-        },
+        Birth::new(TABLED_CLASS.defined(ruby)?, Tabled, [])
+            .with_tables([nupur::table::IntTable::new_hidden(ruby)?]),
     )?;
     Ok(made.value())
 }
@@ -161,9 +163,7 @@ fn tabled_new(ruby: &Ruby) -> Result<Value, Error> {
 /// `#[]=(n, v)`: set entry `n` of the table, read back through `table`.
 fn tabled_set(_: &Ruby, this: Value, n: Value, v: Value) -> Result<Value, Error> {
     let t = TABLED.check(this)?;
-    let table = t
-        .table::<0>()
-        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    let table = t.table::<0>();
     table.set(
         u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX),
         v,
@@ -174,17 +174,9 @@ fn tabled_set(_: &Ruby, this: Value, n: Value, v: Value) -> Result<Value, Error>
 /// `#[](n)`: entry `n` of the table, or nil.
 fn tabled_get(ruby: &Ruby, this: Value, n: Value) -> Result<Value, Error> {
     let t = TABLED.check(this)?;
-    let table = t
-        .table::<0>()
-        .ok_or_else(|| nupur::rb::error::internal_error("no table"))?;
+    let table = t.table::<0>();
     let n = u32::try_from(integer_arg(n)?.to_u64()?).unwrap_or(u32::MAX);
     Ok(table.get(n)?.unwrap_or_else(|| ruby.qnil()))
-}
-
-/// `#slot`: the slot asked for as a `Value` - refused, as a hidden table
-/// must never reach Ruby (`InternalError`, from the panic).
-fn tabled_slot(_: &Ruby, this: Value) -> Result<Value, Error> {
-    Ok(TABLED.check(this)?.root::<0>())
 }
 
 /* ---- a wrapped object embedded in its slot ---- */
@@ -208,14 +200,14 @@ static POINT_CLASS: RbConst<DataClass> = RbConst::new();
 fn point_new(ruby: &Ruby, x: Value, y: Value, v: Value) -> Result<Value, Error> {
     POINT.wrap(
         ruby,
-        Birth {
-            klass: POINT_CLASS.defined(ruby)?,
-            data: Point {
+        Birth::new(
+            POINT_CLASS.defined(ruby)?,
+            Point {
                 x: integer_arg(x)?.to_i64()?,
                 y: integer_arg(y)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )
 }
 
@@ -236,14 +228,14 @@ static SHARED_POINT_CLASS: RbConst<DataClass> = RbConst::new();
 fn shared_point_new(ruby: &Ruby, x: Value, y: Value, v: Value) -> Result<Value, Error> {
     SHARED_POINT.wrap(
         ruby,
-        Birth {
-            klass: SHARED_POINT_CLASS.defined(ruby)?,
-            data: Point {
+        Birth::new(
+            SHARED_POINT_CLASS.defined(ruby)?,
+            Point {
                 x: integer_arg(x)?.to_i64()?,
                 y: integer_arg(y)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )
 }
 
@@ -825,15 +817,15 @@ fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, 
     let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
     let made = REVEALED.wrap_hidden(
         ruby,
-        Birth {
-            klass: REVEALED_CLASS.defined(ruby)?,
-            data: Revealed {
+        Birth::new(
+            REVEALED_CLASS.defined(ruby)?,
+            Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
         &[(id, extra)],
-        |_| Ok(()),
+        |_, _| Ok(()),
     )?;
     Ok(made.value())
 }
@@ -842,13 +834,13 @@ fn revealed_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Value, 
 fn revealed_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
     let made = REVEALED_DERIVED.wrap(
         ruby,
-        Birth {
-            klass: REVEALED_DERIVED_CLASS.defined(ruby)?,
-            data: Revealed {
+        Birth::new(
+            REVEALED_DERIVED_CLASS.defined(ruby)?,
+            Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )?;
     Ok(made.value())
 }
@@ -883,13 +875,13 @@ static SHARED_DERIVED_CLASS: RbConst<DataClass> = RbConst::new();
 fn shared_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
     let made = SHARED.wrap(
         ruby,
-        Birth {
-            klass: SHARED_CLASS.defined(ruby)?,
-            data: Revealed {
+        Birth::new(
+            SHARED_CLASS.defined(ruby)?,
+            Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )?;
     Ok(made.value())
 }
@@ -900,29 +892,15 @@ fn shared_hidden_new(ruby: &Ruby, n: Value, v: Value, extra: Value) -> Result<Va
     let id = nupur::rb::HiddenId::intern(ruby, c"extra")?;
     let made = SHARED.wrap_hidden(
         ruby,
-        Birth {
-            klass: SHARED_CLASS.defined(ruby)?,
-            data: Revealed {
+        Birth::new(
+            SHARED_CLASS.defined(ruby)?,
+            Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
         &[(id, extra)],
-        |_| Ok(()),
-    )?;
-    Ok(made.value())
-}
-
-/// `Shared.with_table`: a shareable object asked to keep a hidden table,
-/// which no Ractor may share.
-fn shared_with_table(ruby: &Ruby) -> Result<Value, Error> {
-    let made = SHARED.wrap(
-        ruby,
-        Birth {
-            klass: SHARED_CLASS.defined(ruby)?,
-            data: Revealed { n: 0 },
-            roots: [nupur::table::IntTable::new_hidden(ruby)?],
-        },
+        |_, _| Ok(()),
     )?;
     Ok(made.value())
 }
@@ -931,13 +909,13 @@ fn shared_with_table(ruby: &Ruby) -> Result<Value, Error> {
 fn shared_derived_new(ruby: &Ruby, n: Value, v: Value) -> Result<Value, Error> {
     let made = SHARED_DERIVED.wrap(
         ruby,
-        Birth {
-            klass: SHARED_DERIVED_CLASS.defined(ruby)?,
-            data: Revealed {
+        Birth::new(
+            SHARED_DERIVED_CLASS.defined(ruby)?,
+            Revealed {
                 n: integer_arg(n)?.to_i64()?,
             },
-            roots: [v],
-        },
+            [v],
+        ),
     )?;
     Ok(made.value())
 }
@@ -1236,7 +1214,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     SHARED_CLASS.set(shared)?;
     shared.define_singleton_method("new", function!(shared_new, 2))?;
     shared.define_singleton_method("hidden_new", function!(shared_hidden_new, 3))?;
-    shared.define_singleton_method("with_table", function!(shared_with_table, 0))?;
     shared.define_method("n", method!(shared_n, 0))?;
     shared.define_method("held", method!(shared_held, 0))?;
     shared.define_method("extra", method!(shared_extra, 0))?;
@@ -1249,7 +1226,6 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     tabled.define_singleton_method("new", function!(tabled_new, 0))?;
     tabled.define_method("[]=", method!(tabled_set, 2))?;
     tabled.define_method("[]", method!(tabled_get, 1))?;
-    tabled.define_method("slot", method!(tabled_slot, 0))?;
 
     let point = m.define_data_class(ruby, "Point", None)?;
     POINT_CLASS.set(point)?;
@@ -1265,6 +1241,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     holder.define_singleton_method("new", function!(holder_new, 1))?;
     holder.define_method("held", method!(holder_held, 0))?;
     holder.define_method("bump", method!(holder_bump, 0))?;
+    holder.define_method("report", method!(holder_report, 1))?;
 
     let placed = m.define_data_class(ruby, "Placed", None)?;
     PLACED_CLASS.set(placed)?;

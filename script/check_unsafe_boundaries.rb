@@ -80,12 +80,13 @@ UNSAFE_ISLANDS = {
   "nupur/sys/protect.rs" => 26,
   "nupur/sys/raising.rs" => 30,
   "nupur/sys/value.rs" => 12,
+  "nupur/typed/body.rs" => 8,
   "nupur/typed/callbacks.rs" => 13,
   "nupur/typed/data_type.rs" => 6,
   "nupur/typed/embedded.rs" => 2,
   "nupur/typed/external.rs" => 1,
   "nupur/typed/hidden.rs" => 3,
-  "nupur/typed/mod.rs" => 4,
+  "nupur/typed/mod.rs" => 5,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 

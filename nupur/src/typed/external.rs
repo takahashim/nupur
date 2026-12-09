@@ -4,21 +4,21 @@
 #![allow(unsafe_code)]
 
 /// The bytes an object holds outside Ruby's heap, as reported to the GC -
-/// the one way a report is made, so what was reported is always what the
-/// free callback gives back ([`Payload::reported_external`](super::Payload::reported_external) answers
-/// [`reported`](Self::reported)).
+/// the one way a report is made. Each object of a
+/// [`TypedType`](super::TypedType) has one, which the layer keeps beside its
+/// payload ([`Typed::external`](super::Typed::external)), so what was
+/// reported is always what the free callback gives back, and what the
+/// object's size counts: no payload can hold one the callback does not know
+/// of.
 ///
 /// Memory Ruby does not allocate is otherwise invisible to it and never
-/// triggers a collection. A cell, so a payload read through `&T` reports.
-///
-/// The payload that holds one answers its [`reported`](Self::reported) from
-/// [`Payload::reported_external`](super::Payload::reported_external), whose
-/// default (0) would leave every report standing after the object is gone.
-#[derive(Default)]
+/// triggers a collection. A cell, so an object read through a shared handle
+/// reports.
 pub struct External(core::sync::atomic::AtomicUsize);
 
 impl External {
-    pub const fn new() -> External {
+    /// The counter of an object just made, which has reported nothing.
+    pub(super) const fn new() -> External {
         External(core::sync::atomic::AtomicUsize::new(0))
     }
 
