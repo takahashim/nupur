@@ -186,15 +186,14 @@ pub fn fixnum_p(v: Value) -> bool {
     get_default().fixnum_p(v.as_raw())
 }
 
-/// `RB_FIX2LONG`, in Rust's width.
-///
-/// # Safety
-///
-/// `v` is a Fixnum: of anything else the shift reads a pointer's or a
-/// special constant's bits as a number.
+/// A Fixnum's value (`RB_FIX2LONG`, in Rust's width), or `None` for any
+/// other value: the shift is made only of one, so no caller can make it of
+/// a pointer's or a special constant's bits.
 #[inline(always)]
-pub unsafe fn fix2long(v: Value) -> i64 {
-    i64::from(get_default().fix2long(v.as_raw()))
+pub fn fixnum_value(v: Value) -> Option<i64> {
+    let api = get_default();
+    api.fixnum_p(v.as_raw())
+        .then(|| i64::from(api.fix2long(v.as_raw())))
 }
 
 /// `RB_OBJ_FROZEN` of a heap object.
