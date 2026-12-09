@@ -56,7 +56,7 @@ pub(crate) fn define_module(_: &Ruby, name: &core::ffi::CStr) -> Result<RModule,
 
 /// `rb_module_new`: an anonymous module. Raises `NoMemoryError`.
 pub(crate) fn module_new(_: &Ruby) -> Result<RModule, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_module_new(inside) })?;
+    let v = call_allocating(nupur_sys::raising::rb_module_new)?;
     typed::<RModule>(v)
 }
 

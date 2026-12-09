@@ -25,5 +25,5 @@ pub(crate) fn check_frozen(v: Value) -> Result<(), Error> {
 /// `Thread#raise`'s exception, a `Timeout`), or ends the thread.
 #[inline]
 pub(crate) fn thread_check_ints(_: &Ruby) -> Result<(), Error> {
-    call(|inside| unsafe { nupur_sys::raising::rb_thread_check_ints(inside) })
+    call(nupur_sys::raising::rb_thread_check_ints)
 }

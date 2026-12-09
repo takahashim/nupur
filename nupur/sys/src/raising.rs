@@ -35,7 +35,7 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{CArgs, CBytes, CPairs, CValues};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Hsh};
+use crate::non_raising::{Ary, Big, Hsh, Str, Sym};
 use crate::protect::Protected;
 use crate::value::{Id, Value};
 use crate::{rb_encoding, size_t};
@@ -75,6 +75,20 @@ impl FromC<rb_sys::ID> for Id {
     #[inline(always)]
     unsafe fn from_c(c: rb_sys::ID) -> Id {
         Id::from_raw(c)
+    }
+}
+
+impl IntoC<VALUE> for Str {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Sym {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
     }
 }
 
@@ -233,9 +247,20 @@ macro_rules! raising {
     )*};
 }
 
+macro_rules! safe_raising {
+    ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "`, inside the protection.")]
+        #[inline(always)]
+        pub fn $name(_: &Protected, $($arg: $ty),*) $(-> $ret)? {
+            // SAFETY: every argument is a typed value (a kind, a name, a
+            // number) the C function takes as it is, and the token is the
+            // protection and the GVL.
+            unsafe { FromC::from_c(rb_sys::$name($(IntoC::into_c($arg)),*)) }
+        }
+    )*};
+}
+
 raising! {
-    fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
-    fn rb_ary_push(ary: Value, elem: Value) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
@@ -254,41 +279,46 @@ raising! {
     fn rb_define_private_method(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
     fn rb_define_singleton_method(obj: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
     fn rb_enc_associate(obj: Value, enc: *const rb_encoding) -> Value;
-    fn rb_enc_str_coderange(str_: Value) -> core::ffi::c_int;
     fn rb_enc_find_index(name: *const core::ffi::c_char) -> core::ffi::c_int;
     fn rb_enc_from_encoding(enc: *const rb_encoding) -> Value;
     fn rb_enc_interned_str(ptr: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Value;
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
+    fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
+    fn rb_include_module(klass: Value, module: Value);
+    fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Id;
+    fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
+    fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
+    fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
+    fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
+    fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
+    fn rb_to_encoding(obj: Value) -> *mut rb_encoding;
+    fn rb_undef_alloc_func(klass: Value);
+}
+
+safe_raising! {
+    fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
+    fn rb_ary_push(ary: Ary, elem: Value) -> Value;
+    fn rb_enc_str_coderange(str_: Str) -> core::ffi::c_int;
     fn rb_float_new(d: f64) -> Value;
     fn rb_gc_register_mark_object(object: Value);
-    fn rb_hash_aset(hash: Value, key: Value, val: Value) -> Value;
-    fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
-    fn rb_hash_lookup2(hash: Value, key: Value, def: Value) -> Value;
+    fn rb_hash_aset(hash: Hsh, key: Value, val: Value) -> Value;
+    fn rb_hash_lookup2(hash: Hsh, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
     fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_id2sym(id: Id) -> Value;
-    fn rb_include_module(klass: Value, module: Value);
-    fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Id;
     fn rb_ivar_set(obj: Value, name: Id, val: Value) -> Value;
     fn rb_ll2inum(num: core::ffi::c_longlong) -> Value;
     fn rb_module_new() -> Value;
-    fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_freeze(obj: Value) -> Value;
-    fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
-    fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
     fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
-    fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
-    fn rb_str_dup(str_: Value) -> Value;
-    fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
-    fn rb_str_locktmp(str_: Value) -> Value;
-    fn rb_str_to_inum(str_: Value, base: core::ffi::c_int, badcheck: core::ffi::c_int) -> Value;
-    fn rb_sym2str(symbol: Value) -> Value;
+    fn rb_str_dup(str_: Str) -> Value;
+    fn rb_str_locktmp(str_: Str) -> Value;
+    fn rb_str_to_inum(str_: Str, base: core::ffi::c_int, badcheck: core::ffi::c_int) -> Value;
+    fn rb_sym2str(symbol: Sym) -> Value;
     fn rb_thread_check_ints();
-    fn rb_to_encoding(obj: Value) -> *mut rb_encoding;
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Value;
-    fn rb_undef_alloc_func(klass: Value);
     fn rb_yield(val: Value) -> Value;
 }
 

@@ -89,8 +89,8 @@ pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, E
 /// `rb_str_dup`: raises `NoMemoryError`.
 #[inline]
 pub(crate) fn str_dup(s: RString) -> Result<RString, Error> {
-    let v = s.as_sys();
-    let d = call_allocating(|inside| unsafe { nupur_sys::raising::rb_str_dup(inside, v) })?;
+    let s = s.proof();
+    let d = call_allocating(|inside| nupur_sys::raising::rb_str_dup(inside, s))?;
     typed::<RString>(d)
 }
 
@@ -99,16 +99,16 @@ pub(crate) fn str_dup(s: RString) -> Result<RString, Error> {
 /// Protected, as the survey finds a path to a raise.
 #[inline]
 pub(crate) fn enc_str_coderange(s: RString) -> Result<(), Error> {
-    let v = s.as_sys();
-    call(|inside| unsafe { nupur_sys::raising::rb_enc_str_coderange(inside, v) }).map(|_| ())
+    let s = s.proof();
+    call(|inside| nupur_sys::raising::rb_enc_str_coderange(inside, s)).map(|_| ())
 }
 
 /// `rb_str_locktmp`: Ruby refuses every change to `s` until it is
 /// unlocked, raising a `RuntimeError` for one already locked.
 #[inline]
 pub(crate) fn str_locktmp(s: RString) -> Result<(), Error> {
-    let v = s.as_sys();
-    call(|inside| unsafe { nupur_sys::raising::rb_str_locktmp(inside, v) }).map(|_| ())
+    let s = s.proof();
+    call(|inside| nupur_sys::raising::rb_str_locktmp(inside, s)).map(|_| ())
 }
 
 /// `rb_enc_associate`: `s` itself, tagged `enc`. A frozen String is

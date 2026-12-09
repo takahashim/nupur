@@ -689,6 +689,11 @@ pub fn float_value(f: Flo) -> f64 {
 }
 
 kind!(
+    /// A Symbol, static or dynamic.
+    Sym,
+    symbol_p
+);
+kind!(
     /// A Hash.
     Hsh,
     |v| rb_type(v) == ruby_value_type::RUBY_T_HASH

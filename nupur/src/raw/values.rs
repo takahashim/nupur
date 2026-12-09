@@ -8,7 +8,7 @@ use super::*;
 #[inline]
 pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
     let n = crate::int::capacity(capa);
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_new_capa(inside, n) })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_capa(inside, n))?;
     typed::<RArray>(v)
 }
 
@@ -26,8 +26,8 @@ pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error>
 #[inline]
 pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
     check_frozen(a.as_value())?;
-    let (a, v) = (a.as_sys(), v.as_sys());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_push(inside, a, v) }).map(|_| ())
+    let (a, v) = (a.proof(), v.as_sys());
+    call_allocating(|inside| nupur_sys::raising::rb_ary_push(inside, a, v)).map(|_| ())
 }
 
 /// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`;
@@ -61,7 +61,7 @@ pub(crate) fn not_plain_key() -> Error {
 /// `rb_hash_new`: raises `NoMemoryError`.
 #[inline]
 pub(crate) fn hash_new(_: &Ruby) -> Result<RHash, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_new(inside) })?;
+    let v = call_allocating(nupur_sys::raising::rb_hash_new)?;
     typed::<RHash>(v)
 }
 
@@ -74,9 +74,8 @@ pub(crate) fn hash_new(_: &Ruby) -> Result<RHash, Error> {
 pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
     check_frozen(h.as_value())?;
     plain_key_or_refuse(k)?;
-    let (h, k, v) = (h.as_sys(), k.as_sys(), v.as_sys());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_aset(inside, h, k, v) })
-        .map(|_| ())
+    let (h, k, v) = (h.proof(), k.as_sys(), v.as_sys());
+    call_allocating(|inside| nupur_sys::raising::rb_hash_aset(inside, h, k, v)).map(|_| ())
 }
 
 /// `rb_hash_lookup2` at `key`, `Ok(None)` for no entry. The key must be a
@@ -91,8 +90,8 @@ pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
 /// that path is run.
 pub(crate) fn hash_lookup(h: RHash, key: Value) -> Result<Option<Value>, Error> {
     plain_key_or_refuse(key)?;
-    let (h, key) = (h.as_sys(), key.as_sys());
-    let v = call_allocating(|inside| unsafe {
+    let (h, key) = (h.proof(), key.as_sys());
+    let v = call_allocating(|inside| {
         nupur_sys::raising::rb_hash_lookup2(inside, h, key, inside.ruby().qundef())
     })?;
     /* A value of the Hash's, or `Qundef`, which is not handed out. */
@@ -125,8 +124,7 @@ pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
     let capa = nupur_sys::int::capacity(pairs.len() / 2);
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
     let v = call_allocating(|inside| {
-        // SAFETY: a capacity, the Hash made here.
-        let h = unsafe { nupur_sys::raising::rb_hash_new_capa(inside, capa) };
+        let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
         // SAFETY: `rb_hash_new_capa` made a Hash.
         let hs = unsafe { nupur_sys::non_raising::Hsh::new_unchecked(h) };
         nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
@@ -217,14 +215,14 @@ fn bulk_insert_hidden(h: RHash, pairs: &[Value]) -> Result<(), Error> {
 /// passed on, as [`hash_lookup`]'s is.
 #[inline]
 pub(crate) fn table_get(h: RHash, n: u32) -> Result<Option<Value>, Error> {
-    let h = h.as_sys();
+    let ruby = h.as_sys();
+    let h = h.proof();
     /* No entry has a key past a Fixnum - past 2^30 - 1 on Windows. */
-    let Some(key) = h.ruby().fixnum(i64::from(n)) else {
+    let Some(key) = ruby.ruby().fixnum(i64::from(n)) else {
         return Ok(None);
     };
-    let v = call(|inside| unsafe {
-        nupur_sys::raising::rb_hash_lookup2(inside, h, key, inside.ruby().qundef())
-    })?;
+    let v =
+        call(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key, inside.ruby().qundef()))?;
     /* A value of the Hash's, or `Qundef`, which is not handed out. */
     Ok((!v.is_undef()).then(|| Value::from_sys(v)))
 }
@@ -239,9 +237,8 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
             "a table key past a Fixnum (2^30 - 1 on Windows)",
         )
     })?;
-    let (h, v) = (h.as_sys(), v.as_sys());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_aset(inside, h, key, v) })
-        .map(|_| ())
+    let (h, v) = (h.proof(), v.as_sys());
+    call_allocating(|inside| nupur_sys::raising::rb_hash_aset(inside, h, key, v)).map(|_| ())
 }
 
 /* ---- Ranges ---- */
@@ -319,7 +316,7 @@ pub(crate) fn int_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
 #[cold]
 #[inline(never)]
 fn bignum_from_i64(_: &Ruby, n: i64) -> Result<Integer, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_ll2inum(inside, n) })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_ll2inum(inside, n))?;
     typed::<Integer>(v)
 }
 
@@ -338,7 +335,7 @@ pub(crate) fn int_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
 #[cold]
 #[inline(never)]
 fn bignum_from_u64(_: &Ruby, n: u64) -> Result<Integer, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_ull2inum(inside, n) })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_ull2inum(inside, n))?;
     typed::<Integer>(v)
 }
 
@@ -358,7 +355,7 @@ pub(crate) fn float_new(ruby: &Ruby, f: f64) -> Result<Float, Error> {
 #[cold]
 #[inline(never)]
 fn heap_float(_: &Ruby, f: f64) -> Result<Float, Error> {
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_float_new(inside, f) })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_float_new(inside, f))?;
     typed::<Float>(v)
 }
 
@@ -393,8 +390,7 @@ pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> 
 /// digits first and hands a String of its own, so no caller's String (whose
 /// encoding or subclass the C would read) reaches it.
 pub(crate) fn str_to_inum(s: RString) -> Result<Integer, Error> {
-    let s = s.as_sys();
-    let v =
-        call_allocating(|inside| unsafe { nupur_sys::raising::rb_str_to_inum(inside, s, 10, 1) })?;
+    let s = s.proof();
+    let v = call_allocating(|inside| nupur_sys::raising::rb_str_to_inum(inside, s, 10, 1))?;
     typed::<Integer>(v)
 }

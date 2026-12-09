@@ -59,7 +59,7 @@ pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Res
 )]
 pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> {
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let r = call(|inside| unsafe { nupur_sys::raising::rb_respond_to(inside, recv, id) })?;
+    let r = call(|inside| nupur_sys::raising::rb_respond_to(inside, recv, id))?;
     Ok(r != 0)
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
 )]
 pub(crate) fn yield_value(_: &Ruby, v: Value) -> Result<Value, Error> {
     let v = v.as_sys();
-    let out = call(|inside| unsafe { nupur_sys::raising::rb_yield(inside, v) })?;
+    let out = call(|inside| nupur_sys::raising::rb_yield(inside, v))?;
     Ok(Value::from_sys(out))
 }
 

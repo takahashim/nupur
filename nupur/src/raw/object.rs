@@ -8,7 +8,7 @@ use super::*;
 /// instance variables to a frozen shape, which may allocate.
 pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
     let v = v.as_sys();
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_obj_freeze(inside, v) }).map(|_| ())
+    call_allocating(|inside| nupur_sys::raising::rb_obj_freeze(inside, v)).map(|_| ())
 }
 
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
@@ -20,8 +20,7 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 pub(crate) fn ivar_set(obj: Value, id: crate::rb::HiddenId, v: Value) -> Result<(), Error> {
     check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ivar_set(inside, o, id, v) })
-        .map(|_| ())
+    call_allocating(|inside| nupur_sys::raising::rb_ivar_set(inside, o, id, v)).map(|_| ())
 }
 
 /// `rb_obj_reveal`: show `obj`, hidden by `rb_obj_hide`, as an instance of
@@ -38,7 +37,7 @@ pub(crate) fn obj_reveal(obj: Value, klass: Value) -> Result<(), Error> {
 /// cannot grow.
 pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
     let v = v.as_sys();
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_gc_register_mark_object(inside, v) })
+    call_allocating(|inside| nupur_sys::raising::rb_gc_register_mark_object(inside, v))
 }
 
 /// `rb_ractor_make_shareable` of `v`, frozen already, every value it
@@ -55,8 +54,7 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
 )]
 pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
     let v = v.as_sys();
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ractor_make_shareable(inside, v) })
-        .map(|_| ())
+    call_allocating(|inside| nupur_sys::raising::rb_ractor_make_shareable(inside, v)).map(|_| ())
 }
 
 /// Whether `v`, an object not marked shareable, is shareable between

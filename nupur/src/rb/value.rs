@@ -253,10 +253,10 @@ proven!(
     RHash,
     non_raising::Hsh
 );
-handle!(
+proven!(
     /// A Symbol, static or dynamic.
     Symbol,
-    |v| non_raising::symbol_p(v.0)
+    non_raising::Sym
 );
 proven!(
     /// An Integer: a Fixnum or a Bignum.
@@ -478,7 +478,8 @@ impl Value {
             T::RUBY_T_FLOAT => Kind::Float(unsafe { Float::from_known(self) }),
             // SAFETY: as above.
             T::RUBY_T_STRING => Kind::String(unsafe { RString::from_known(self) }),
-            T::RUBY_T_SYMBOL => Kind::Symbol(Symbol(self)),
+            // SAFETY: as above.
+            T::RUBY_T_SYMBOL => Kind::Symbol(unsafe { Symbol::from_known(self) }),
             // SAFETY: as above.
             T::RUBY_T_ARRAY => Kind::Array(unsafe { RArray::from_known(self) }),
             // SAFETY: as above.
