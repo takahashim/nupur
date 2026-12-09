@@ -516,6 +516,17 @@ pub fn unfinished() -> bool {
 /// nupur::init!(Init_my_ext, check, init);
 /// ```
 ///
+/// The name is held to what Ruby looks up as it loads an extension -
+/// `Init_` and the feature's name, an ASCII identifier - when it compiles,
+/// so the function exports no symbol another caller could reach it by:
+///
+/// ```compile_fail,E0080
+/// fn check(_: &nupur::rb::Ruby) -> Result<(), nupur::rb::Error> {
+///     Ok(())
+/// }
+/// nupur::init!(malloc, check, check);
+/// ```
+///
 /// Neither callback can name the function it is run from:
 ///
 /// ```compile_fail,E0425
@@ -531,6 +542,10 @@ pub fn unfinished() -> bool {
 macro_rules! init {
     ($name:ident, $check:expr, $init:expr $(,)?) => {
         const _: () = {
+            const _: () = ::core::assert!(
+                $crate::rb::method::is_init_name(::core::stringify!($name)),
+                "init!: the name is Init_ and the feature's name, an ASCII identifier"
+            );
             const CHECK: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
                 $check;
             const INIT: fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error> =
@@ -549,6 +564,32 @@ macro_rules! init {
             };
         };
     };
+}
+
+/// Whether `name` is one Ruby looks up as it loads an extension: `Init_`
+/// and the feature's name, ASCII letters, digits and `_`. For
+/// [`init!`](crate::init), which checks its name when it compiles.
+#[doc(hidden)]
+pub const fn is_init_name(name: &str) -> bool {
+    let name = name.as_bytes();
+    let prefix = b"Init_";
+    if name.len() <= prefix.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        let b = name[i];
+        let fits = if i < prefix.len() {
+            b == prefix[i]
+        } else {
+            b.is_ascii_alphanumeric() || b == b'_'
+        };
+        if !fits {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// What the extension's `Init_` runs its two phases through, in the
@@ -580,18 +621,22 @@ pub unsafe fn run_init(
     crate::no_unwind::must_not_unwind::<crate::no_unwind::Init, _>(|| {
         // SAFETY: Ruby calls an extension's `Init_` on its thread, with the GVL.
         let ruby = unsafe { entry_token() };
-        if let Err(e) = phase(|| check(&ruby)) {
+        if let Err(e) = phase(|| check(&ruby), || ()) {
             /* Nothing is defined yet: raised as it is, as a method's. */
             // SAFETY: `Init_`'s last act; nothing is owned on the way.
             unsafe { raise(e, &ruby) }
         }
-        let defined = phase(|| {
-            /* What the layer asks Ruby once, before any of the extension
-             * runs - and after `check`, which is the first thing to touch
-             * the interpreter. */
-            crate::encoding::init(&ruby);
-            init(&ruby)
-        });
+        let defined = phase(
+            || {
+                /* What the layer asks Ruby once, before any of the extension
+                 * runs - and after `check`, which is the first thing to touch
+                 * the interpreter. */
+                crate::encoding::init(&ruby);
+                init(&ruby)
+            },
+            /* A panic is marked before its payload is dropped. */
+            mark_unfinished,
+        );
         match defined {
             /* Complete. An exit `init` dropped is still resumed, as
              * `finish` resumes a method's: a `throw`'s catcher waits, a
@@ -604,7 +649,7 @@ pub unsafe fn run_init(
             /* Stopped half-way: marked, then raised (an exit pending goes
              * first, `raise`). */
             Err(e) => {
-                UNFINISHED.store(true, Ordering::Relaxed);
+                mark_unfinished();
                 // SAFETY: `Init_`'s last act; nothing is owned on the way.
                 unsafe { raise(e, &ruby) }
             }
@@ -614,7 +659,63 @@ pub unsafe fn run_init(
 
 /// Run one phase of `Init_`: its answer, or the internal error for a panic
 /// ([`panicked`]) - so whatever stops a phase is an `Err` to raise.
+/// `caught` runs as soon as a panic is caught, before its payload is
+/// dropped: the drop is the extension's code, which must find the state
+/// the panic left already recorded.
 #[inline(always)]
-fn phase(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
-    std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| Err(panicked(payload)))
+fn phase(f: impl FnOnce() -> Result<(), Error>, caught: impl FnOnce()) -> Result<(), Error> {
+    std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| {
+        caught();
+        Err(panicked(payload))
+    })
+}
+
+/// Mark the extension unfinished ([`unfinished`]): `init` stopped half-way.
+#[inline(always)]
+fn mark_unfinished() {
+    UNFINISHED.store(true, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::sync::atomic::AtomicBool;
+
+    static CAUGHT: AtomicBool = AtomicBool::new(false);
+    static CAUGHT_WHEN_DROPPED: AtomicBool = AtomicBool::new(false);
+
+    /// A panic's payload whose drop records whether the catch ran first.
+    struct Payload;
+
+    impl Drop for Payload {
+        fn drop(&mut self) {
+            CAUGHT_WHEN_DROPPED.store(CAUGHT.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn an_init_name_is_init_and_an_ascii_identifier() {
+        assert!(is_init_name("Init_nupur_json"));
+        assert!(is_init_name("Init_x2"));
+        for name in [
+            "Init_",
+            "Init",
+            "malloc",
+            "init_x",
+            "Init_caf\u{e9}",
+            "r#Init_x",
+        ] {
+            assert!(!is_init_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_phase_records_a_panic_before_its_payload_is_dropped() {
+        let stopped = phase(
+            || std::panic::panic_any(Payload),
+            || CAUGHT.store(true, Ordering::SeqCst),
+        );
+        assert!(stopped.is_err());
+        assert!(CAUGHT_WHEN_DROPPED.load(Ordering::SeqCst));
+    }
 }

@@ -19,7 +19,8 @@ Breaking - what an extension must change:
   `rb::method::run_init`: `gvl_token_outside_entry` now reports
   `run_init` outside `init!`'s expansion. The extension's last `unsafe`
   goes with it, so it may `forbid(unsafe_code)`. `check` and `init` are
-  constants (a function's path, or a closure that captures nothing).
+  constants (a function's path, or a closure that captures nothing), and
+  the name must be `Init_` and an ASCII identifier, or it does not compile.
 - A wrapped object's `External` is the layer's, kept beside the payload:
   `Payload::reported_external` is gone, and a payload cannot hold one
   (`External::new` is private) - so what an object reported is always
