@@ -131,7 +131,8 @@ pub fn header_klass(v: Value) -> Option<Value> {
 /// object (a class is never the zero word).
 #[inline(always)]
 pub fn header_klass_is(v: Value, class: Value) -> bool {
-    header_klass_word(v) == Some(class.as_raw())
+    /* A zero word is a hidden object's, and Ruby's `false`: no class. */
+    class.as_raw() != 0 && header_klass_word(v) == Some(class.as_raw())
 }
 
 /// Whether `v` is a hidden object: a heap object whose header holds no
