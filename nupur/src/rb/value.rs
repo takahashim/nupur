@@ -29,7 +29,7 @@ pub(crate) use header::Coderange;
 mod integer;
 // Interned names: a method's, a constant's, a hidden ivar's.
 mod id;
-pub use id::{HiddenId, HiddenName, Id, OwnedId};
+pub use id::{HiddenId, HiddenIdConst, HiddenName, Id, OwnedId, OwnedIdConst};
 
 /// Any Ruby value.
 #[derive(Clone, Copy)]
