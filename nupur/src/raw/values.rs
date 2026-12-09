@@ -127,7 +127,8 @@ pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
         let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
         // SAFETY: `rb_hash_new_capa` made a Hash.
         let hs = unsafe { nupur_sys::non_raising::Hsh::new_unchecked(h) };
-        nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
+        // SAFETY: the Hash made just now, which nothing else holds.
+        unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs) };
         h
     })?;
     typed::<RHash>(v)
@@ -187,9 +188,12 @@ impl HiddenHash {
         let (hs, h) = (self.0.proof(), self.0.as_sys());
         let class = ruby.class_hash().as_value().as_sys();
         call_allocating(|inside| {
-            nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
-            // SAFETY: a Hash hidden by `HiddenHash`, shown as the Hash class.
-            unsafe { nupur_sys::raising::rb_obj_reveal(inside, h, class) }
+            // SAFETY: a Hash hidden by `HiddenHash`: no Ruby code can have it
+            // frozen or be walking it; shown as the Hash class after.
+            unsafe {
+                nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
+                nupur_sys::raising::rb_obj_reveal(inside, h, class)
+            }
         })?;
         Ok(self.0)
     }
@@ -207,7 +211,8 @@ impl HiddenHash {
 fn bulk_insert_hidden(h: RHash, pairs: &[Value]) -> Result<(), Error> {
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
     let h = h.proof();
-    call_allocating(|inside| nupur_sys::raising::rb_hash_bulk_insert(inside, p, h))
+    // SAFETY: a `HiddenHash`'s, as this function's contract says.
+    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) })
 }
 
 /// `rb_hash_lookup2` at the Fixnum `n`: a Fixnum hashes and compares by
@@ -391,6 +396,6 @@ pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> 
 /// encoding or subclass the C would read) reaches it.
 pub(crate) fn str_to_inum(s: RString) -> Result<Integer, Error> {
     let s = s.proof();
-    let v = call_allocating(|inside| nupur_sys::raising::rb_str_to_inum(inside, s, 10, 1))?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_str_to_inum(inside, s))?;
     typed::<Integer>(v)
 }

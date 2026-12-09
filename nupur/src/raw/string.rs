@@ -70,9 +70,12 @@ pub(crate) fn binary_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
 /// held.
 #[inline]
 pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString, Error> {
-    let b = nupur_sys::c_args::CBytes::unwritten(len)
-        .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
-    let v = call_allocating(|inside| nupur_sys::raising::rb_utf8_str_new(inside, b))?;
+    // SAFETY: the caller's contract: the String is written, or emptied,
+    // before Ruby code can see it.
+    let v = call_allocating(|inside| unsafe {
+        nupur_sys::raising::rb_utf8_str_new_unwritten(inside, len)
+    })?
+    .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
     typed::<RString>(v)
 }
 
@@ -159,9 +162,6 @@ pub(crate) fn to_encoding(ruby: &Ruby, v: Value) -> Result<Encoding, Error> {
 /// does not know. Not `rb_enc_find`, which answers ASCII-8BIT for one.
 #[inline]
 pub(crate) fn enc_find(_: &Ruby, name: &core::ffi::CStr) -> Result<Option<Encoding>, Error> {
-    let e = call(|inside| {
-        let index = nupur_sys::raising::rb_enc_find_index(inside, name);
-        nupur_sys::non_raising::enc_from_index(inside.ruby(), index)
-    })?;
+    let e = call(|inside| nupur_sys::raising::rb_enc_find_index(inside, name))?;
     Ok(e.map(Encoding::from_sys))
 }

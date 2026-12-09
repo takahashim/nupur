@@ -20,7 +20,12 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 pub(crate) fn ivar_set(obj: Value, id: crate::rb::HiddenId, v: Value) -> Result<(), Error> {
     check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
-    call_allocating(|inside| nupur_sys::raising::rb_ivar_set(inside, o, id, v)).map(|_| ())
+    // SAFETY: `obj` is not frozen (checked above), and a value an object
+    // Ractors share keeps is shareable: `rb::object::ivar_set` and
+    // `wrap_hidden` check it before this call - Ruby's own check is on `@`
+    // names alone.
+    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ivar_set(inside, o, id, v) })
+        .map(|_| ())
 }
 
 /// `rb_obj_reveal`: show `obj`, hidden by `rb_obj_hide`, as an instance of

@@ -230,7 +230,8 @@ fn run_in(
                     Op::Float(f) => Some(c::rb_float_new(inside, f)),
                     Op::Array(n) => {
                         let (from, n) = take(top, n, fl)?;
-                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n);
+                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes an Array too large"))?;
                         let a = c::rb_ary_new_from_values(inside, vals);
                         top = from;
                         Some(a)
@@ -241,7 +242,8 @@ fn run_in(
                         let Some(arr) = crate::rb::RArray::from_value(Value::from_sys(a)) else {
                             return Err(Halt::NotArray);
                         };
-                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n);
+                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes an Array too large"))?;
                         c::rb_ary_cat(inside, arr.proof(), vals);
                         top = from;
                         None
@@ -256,7 +258,8 @@ fn run_in(
                         // SAFETY: `rb_hash_new_capa` made a Hash.
                         let hs = nupur_sys::non_raising::Hsh::new_unchecked(h);
                         // `n` is twice the pairs: even.
-                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n);
+                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes a Hash too large"))?;
                         c::rb_hash_bulk_insert(inside, pairs, hs);
                         // SAFETY: `from < cap`: the slot of a value it held.
                         base.add(from).write(Value::from_sys(h));
@@ -287,7 +290,8 @@ fn run_in(
                             return Err(Halt::Refused("extends no open Hash"));
                         };
                         let before = nupur_sys::non_raising::hash_len(hs);
-                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n);
+                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
+                            .ok_or(Halt::Refused("makes a Hash too large"))?;
                         c::rb_hash_bulk_insert(inside, pairs, hs);
                         top = from;
                         if unique && nupur_sys::non_raising::hash_len(hs) != before + n / 2 {

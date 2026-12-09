@@ -34,18 +34,19 @@ impl<'a> CValues<'a> {
         })
     }
 
-    /// `len` values at `ptr`.
+    /// `len` values at `ptr`, or `None` for a length a `long` cannot
+    /// hold: never cut short.
     ///
     /// # Safety
     /// `ptr` is valid for reads of `len` values for as long as the result
     /// is used, and those values are kept where the GC sees them.
     #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> CValues<'a> {
-        CValues {
+    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CValues<'a>> {
+        Some(CValues {
             ptr,
-            len: Length::clamped(len),
+            len: Length::new(len)?,
             _slice: PhantomData,
-        }
+        })
     }
 
     #[inline(always)]
@@ -76,14 +77,18 @@ impl<'a> CPairs<'a> {
         CValues::new(pairs).map(CPairs)
     }
 
-    /// `len` values, an even number, at `ptr`.
+    /// `len` values at `ptr`, or `None` for an odd length or one a `long`
+    /// cannot hold: the length is checked as converted, never rounded.
     ///
     /// # Safety
-    /// As [`CValues::from_raw_parts`], and `len` is even.
+    /// As [`CValues::from_raw_parts`].
     #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> CPairs<'a> {
+    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CPairs<'a>> {
+        if !len.is_multiple_of(2) {
+            return None;
+        }
         // SAFETY: the caller's.
-        CPairs(unsafe { CValues::from_raw_parts(ptr, len) })
+        unsafe { CValues::from_raw_parts(ptr, len) }.map(CPairs)
     }
 
     #[inline(always)]
@@ -146,19 +151,6 @@ impl<'a> CBytes<'a> {
         Some(CBytes {
             ptr: bytes.as_ptr().cast(),
             len: Length::new(bytes.len())?,
-            _slice: PhantomData,
-        })
-    }
-
-    /// No bytes, only a length: what `rb_str_new(NULL, len)` takes to make a
-    /// String of `len` bytes left unwritten, or `None` for a length a `long`
-    /// cannot hold. What reads the String before it is written is the
-    /// caller's to refuse.
-    #[inline(always)]
-    pub fn unwritten(len: usize) -> Option<CBytes<'static>> {
-        Some(CBytes {
-            ptr: core::ptr::null(),
-            len: Length::new(len)?,
             _slice: PhantomData,
         })
     }

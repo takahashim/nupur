@@ -749,10 +749,12 @@ pub fn bignum_absint_size(b: Big) -> size_t {
 
 /* ---- encodings ---- */
 
-/// One of Ruby's encodings: a `rb_encoding` that lives for the process and is
-/// never written. Made only of what a call of Ruby's answered with - the
-/// UTF-8 encoding, a String's, one looked up - so it is no pointer of
-/// anyone's making.
+/// One of Ruby's encodings: a `rb_encoding` that lives for the process and
+/// is complete - an encoding not yet loaded is rewritten when it loads, so
+/// none is made of one. Made only of what a call of Ruby's answered with
+/// that is loaded: the UTF-8 encoding, a String's (which names one in use),
+/// one `rb_enc_find_index` found (it loads), `rb_to_encoding`'s - so it is no
+/// pointer of anyone's making, and no field of it is written again.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Enc(core::ptr::NonNull<rb_encoding>);
 
@@ -801,11 +803,14 @@ pub fn utf8_encoding(_: &Ruby) -> Enc {
     unsafe { Enc(core::ptr::NonNull::new_unchecked(rb_sys::rb_utf8_encoding())) }
 }
 
-/// `rb_enc_from_index`: the encoding of index `idx`, or `None` for none.
+/// `rb_enc_from_index`: the encoding at `idx`, `None` for none.
+///
+/// # Safety
+/// `idx` is an index `rb_enc_find_index` answered (which loads the encoding),
+/// or one a String's tag holds: its encoding is loaded.
 #[inline(always)]
-pub fn enc_from_index(_: &Ruby, idx: c_int) -> Option<Enc> {
-    // SAFETY: a table read with the GVL held (`&Ruby`); a negative or unknown
-    // index answers null.
+pub(crate) unsafe fn enc_loaded_at(idx: c_int) -> Option<Enc> {
+    // SAFETY: a table read; the contract says what it finds is complete.
     Enc::from_c(unsafe { rb_sys::rb_enc_from_index(idx) })
 }
 

@@ -291,6 +291,7 @@ macro_rules! safe_raising {
 }
 
 raising! {
+    fn rb_ivar_set(obj: Value, name: Id, val: Value) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
@@ -329,7 +330,6 @@ safe_raising! {
     fn rb_hash_new() -> Value;
     fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_id2sym(id: Id) -> Value;
-    fn rb_ivar_set(obj: Value, name: Id, val: Value) -> Value;
     fn rb_ll2inum(num: core::ffi::c_longlong) -> Value;
     fn rb_module_new() -> Value;
     fn rb_obj_freeze(obj: Value) -> Value;
@@ -337,7 +337,6 @@ safe_raising! {
     fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
     fn rb_str_dup(str_: Str) -> Value;
     fn rb_str_locktmp(str_: Str) -> Value;
-    fn rb_str_to_inum(str_: Str, base: core::ffi::c_int, badcheck: core::ffi::c_int) -> Value;
     fn rb_sym2str(symbol: Sym) -> Value;
     fn rb_thread_check_ints();
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Value;
@@ -431,10 +430,16 @@ pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) 
 }
 
 /// `rb_hash_bulk_insert`, inside the protection.
+///
+/// # Safety
+/// `hash` is one no Ruby code can have frozen or be walking - a Hash made
+/// just now, or hidden from Ruby until it is whole: the C inserts without
+/// checking either, and does not stop a write to a frozen Hash.
 #[inline(always)]
-pub fn rb_hash_bulk_insert(_: &Protected, pairs: CPairs<'_>, hash: Hsh) {
-    // SAFETY: `pairs` valid for its even length, a Hash, by their types; the
-    // token is the protection and the GVL.
+pub unsafe fn rb_hash_bulk_insert(_: &Protected, pairs: CPairs<'_>, hash: Hsh) {
+    // SAFETY: `pairs` valid for its even length, a Hash, by their types, and
+    // the caller's contract for its state; the token is the protection and the
+    // GVL.
     unsafe { rb_sys::rb_hash_bulk_insert(pairs.len().get(), pairs.ptr().cast(), hash.into_c()) }
 }
 
@@ -452,6 +457,23 @@ pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
     // SAFETY: `bytes` valid for its length (or none, for a String left
     // unwritten), by its type; the token is the protection and the GVL.
     unsafe { Value::from_raw(rb_sys::rb_str_new(bytes.ptr(), bytes.len().get())) }
+}
+
+/// `rb_utf8_str_new(NULL, len)`, inside the protection: a UTF-8 String of
+/// `len` bytes left unwritten - `None` for a length a `long` cannot hold, with
+/// nothing made.
+///
+/// # Safety
+/// Before Ruby code can see the String, every one of its `len` bytes is
+/// written or its length set to 0: its buffer holds whatever the allocation
+/// held, and nothing but `rb_utf8_str_new` with bytes may be given it.
+#[inline(always)]
+pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Value> {
+    let len = crate::int::Length::new(len)?;
+    // SAFETY: a null pointer is what the C takes for an unwritten String; the
+    // caller's contract for what follows; the token is the protection and the
+    // GVL.
+    Some(unsafe { Value::from_raw(rb_sys::rb_utf8_str_new(core::ptr::null(), len.get())) })
 }
 
 /// `rb_utf8_str_new`, inside the protection.
@@ -507,13 +529,20 @@ pub fn rb_define_singleton_method(_: &Protected, obj: Value, name: AsciiName<'_>
 
 /* ---- the calls that take or answer an encoding ---- */
 
-/// `rb_enc_find_index`, inside the protection: the index of the encoding
-/// named `name`, negative for none; it may autoload one.
+/// `rb_enc_find_index` and `rb_enc_from_index`, inside the protection: the
+/// encoding named `name`, `None` for a name Ruby does not know. The lookup
+/// loads an encoding not yet loaded, so the one answered is complete: only a
+/// loaded encoding is an [`Enc`], whose fields no one writes again.
 #[inline(always)]
-pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> core::ffi::c_int {
+pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> Option<Enc> {
     // SAFETY: a NUL-terminated name, by its type; the token is the
     // protection and the GVL.
-    unsafe { rb_sys::rb_enc_find_index(name.as_ptr()) }
+    let index = unsafe { rb_sys::rb_enc_find_index(name.as_ptr()) };
+    if index < 0 {
+        return None;
+    }
+    // SAFETY: an index the lookup just answered, so its encoding is loaded.
+    unsafe { crate::non_raising::enc_loaded_at(index) }
 }
 
 /// `rb_enc_interned_str`, inside the protection.
@@ -544,4 +573,15 @@ pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
 pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
     // SAFETY: a value; the token is the protection and the GVL.
     Enc::from_c(unsafe { rb_sys::rb_to_encoding(obj.into_c()) })
+}
+
+/// `rb_str_to_inum(str, 10, 1)`, inside the protection: the Integer the
+/// decimal digits of `str` spell, and `ArgumentError` for anything else. The
+/// base is fixed: the C reverses a negative base's sign before it checks it,
+/// which overflows for `INT_MIN`.
+#[inline(always)]
+pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Value {
+    // SAFETY: a String, by its kind; base 10 and `badcheck` are the C's own
+    // values; the token is the protection and the GVL.
+    unsafe { Value::from_raw(rb_sys::rb_str_to_inum(str_.into_c(), 10, 1)) }
 }

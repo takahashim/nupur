@@ -177,13 +177,6 @@ impl Length {
         c_long::try_from(n).ok().map(Length)
     }
 
-    /// `n`, or the largest `long` for one past it: for a count the caller
-    /// has bounded.
-    #[inline]
-    pub(crate) fn clamped(n: usize) -> Length {
-        Length(capacity(n))
-    }
-
     /// The C `long`.
     #[inline]
     pub(crate) const fn get(self) -> c_long {
