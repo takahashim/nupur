@@ -32,7 +32,7 @@ use rb_sys::stable_api::{get_default, StableApiDefinition};
 
 use crate::data_type::DataType;
 use crate::value::{Root, Ruby, Value, QTRUE};
-use crate::{rb_encoding, ruby_value_type, size_t, ssize_t, ID};
+use crate::{rb_encoding, ruby_value_type, size_t, ssize_t};
 use rb_sys::rb_unblock_function_t;
 use rb_sys::VALUE;
 
@@ -392,9 +392,9 @@ pub unsafe fn enc_get_index_of_string(str: Value) -> c_int {
         reason = "rb_attr_get raises only RactorIsolationError, and only for an @ name (rb_is_instance_id) of a class, a module or a shareable object read from another Ractor; the contract is a name without @"
     )
 )]
-pub unsafe fn attr_get_hidden(obj: Value, id: ID) -> Value {
+pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
     // SAFETY: the contract; the ivar's value, live while `obj` is, or `nil`.
-    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id)) };
+    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id.as_raw())) };
     if hidden_p(v) {
         return obj.ruby().qnil();
     }

@@ -33,11 +33,12 @@
 
 use core::ffi::{c_int, c_void};
 
+use crate::c_args::{CArgs, CBytes, CPairs, CValues};
 use crate::data_type::DataType;
-use crate::non_raising::Big;
+use crate::non_raising::{Ary, Big, Hsh};
 use crate::protect::Protected;
-use crate::value::Value;
-use crate::{rb_encoding, size_t, ID};
+use crate::value::{Id, Value};
+use crate::{rb_encoding, size_t};
 use rb_sys::VALUE;
 use rb_sys::{rb_data_type_t, rb_enumerator_size_func};
 
@@ -57,6 +58,34 @@ impl<T> IntoC<T> for T {
 
 /// A Bignum, which the `big*` calls read unchecked: its `VALUE`.
 impl IntoC<VALUE> for Big {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<rb_sys::ID> for Id {
+    #[inline(always)]
+    fn into_c(self) -> rb_sys::ID {
+        self.as_raw()
+    }
+}
+
+impl FromC<rb_sys::ID> for Id {
+    #[inline(always)]
+    unsafe fn from_c(c: rb_sys::ID) -> Id {
+        Id::from_raw(c)
+    }
+}
+
+impl IntoC<VALUE> for Ary {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Hsh {
     #[inline(always)]
     fn into_c(self) -> VALUE {
         self.as_value().as_raw()
@@ -205,19 +234,17 @@ macro_rules! raising {
 }
 
 raising! {
-    fn rb_ary_cat(ary: Value, train: *const Value, len: core::ffi::c_long) -> Value;
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
-    fn rb_ary_new_from_values(n: core::ffi::c_long, elts: *const Value) -> Value;
     fn rb_ary_push(ary: Value, elem: Value) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
-    fn rb_autoload_p(space: Value, name: ID) -> Value;
+    fn rb_autoload_p(space: Value, name: Id) -> Value;
     fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;
-    fn rb_const_defined_at(space: Value, name: ID) -> core::ffi::c_int;
-    fn rb_const_get(space: Value, name: ID) -> Value;
-    fn rb_const_set(space: Value, name: ID, val: Value);
+    fn rb_const_defined_at(space: Value, name: Id) -> core::ffi::c_int;
+    fn rb_const_get(space: Value, name: Id) -> Value;
+    fn rb_const_set(space: Value, name: Id, val: Value);
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
     fn rb_define_class_under(outer: Value, name: *const core::ffi::c_char, super_: Value) -> Value;
     fn rb_define_method(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
@@ -234,19 +261,16 @@ raising! {
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
     fn rb_float_new(d: f64) -> Value;
-    fn rb_funcallv(recv: Value, mid: ID, argc: core::ffi::c_int, argv: *const Value) -> Value;
-    fn rb_funcallv_public(recv: Value, mid: ID, argc: core::ffi::c_int, argv: *const Value) -> Value;
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_aset(hash: Value, key: Value, val: Value) -> Value;
-    fn rb_hash_bulk_insert(argc: core::ffi::c_long, argv: *const Value, hash: Value);
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_hash_lookup2(hash: Value, key: Value, def: Value) -> Value;
     fn rb_hash_new() -> Value;
     fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
-    fn rb_id2sym(id: ID) -> Value;
+    fn rb_id2sym(id: Id) -> Value;
     fn rb_include_module(klass: Value, module: Value);
-    fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> ID;
-    fn rb_ivar_set(obj: Value, name: ID, val: Value) -> Value;
+    fn rb_intern3(name: *const core::ffi::c_char, len: core::ffi::c_long, enc: *const rb_encoding) -> Id;
+    fn rb_ivar_set(obj: Value, name: Id, val: Value) -> Value;
     fn rb_ll2inum(num: core::ffi::c_longlong) -> Value;
     fn rb_module_new() -> Value;
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
@@ -254,21 +278,18 @@ raising! {
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
-    fn rb_respond_to(obj: Value, mid: ID) -> core::ffi::c_int;
+    fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
     fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
     fn rb_str_dup(str_: Value) -> Value;
     fn rb_str_encode(str_: Value, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
     fn rb_str_locktmp(str_: Value) -> Value;
-    fn rb_str_new(ptr: *const core::ffi::c_char, len: core::ffi::c_long) -> Value;
     fn rb_str_to_inum(str_: Value, base: core::ffi::c_int, badcheck: core::ffi::c_int) -> Value;
     fn rb_sym2str(symbol: Value) -> Value;
     fn rb_thread_check_ints();
     fn rb_to_encoding(obj: Value) -> *mut rb_encoding;
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Value;
     fn rb_undef_alloc_func(klass: Value);
-    fn rb_utf8_str_new(ptr: *const core::ffi::c_char, len: core::ffi::c_long) -> Value;
     fn rb_yield(val: Value) -> Value;
-    fn rb_yield_values2(argc: core::ffi::c_int, argv: *const Value) -> Value;
 }
 
 /// `rb_exc_raise`, inside the protection: raise `exc`. Raises, by design.
@@ -297,4 +318,93 @@ pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool 
     // SAFETY: the caller's (the module's contract); the token is the
     // protection and the GVL.
     unsafe { ractor_shareable_p_continue(obj.into_c()) }
+}
+
+/* ---- the calls that take an array or bytes, and a length ---- */
+
+/// `rb_ary_cat`, inside the protection.
+#[inline(always)]
+pub fn rb_ary_cat(_: &Protected, ary: Ary, vals: CValues<'_>) -> Value {
+    // SAFETY: an Array, `vals` valid for its length, by their types; the
+    // token is the protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_ary_cat(
+            ary.into_c(),
+            vals.ptr().cast(),
+            vals.len().get(),
+        ))
+    }
+}
+
+/// `rb_ary_new_from_values`, inside the protection.
+#[inline(always)]
+pub fn rb_ary_new_from_values(_: &Protected, vals: CValues<'_>) -> Value {
+    // SAFETY: `vals` valid for its length, by its type; the token is the
+    // protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_ary_new_from_values(
+            vals.len().get(),
+            vals.ptr().cast(),
+        ))
+    }
+}
+
+/// `rb_funcallv`, inside the protection.
+#[inline(always)]
+pub fn rb_funcallv(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
+    // SAFETY: a value, a name, and `args` valid for its count, by their
+    // types; the token is the protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_funcallv(
+            recv.into_c(),
+            mid.into_c(),
+            args.len(),
+            args.ptr().cast(),
+        ))
+    }
+}
+
+/// `rb_funcallv_public`, inside the protection.
+#[inline(always)]
+pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
+    // SAFETY: as `rb_funcallv`.
+    unsafe {
+        Value::from_raw(rb_sys::rb_funcallv_public(
+            recv.into_c(),
+            mid.into_c(),
+            args.len(),
+            args.ptr().cast(),
+        ))
+    }
+}
+
+/// `rb_hash_bulk_insert`, inside the protection.
+#[inline(always)]
+pub fn rb_hash_bulk_insert(_: &Protected, pairs: CPairs<'_>, hash: Hsh) {
+    // SAFETY: `pairs` valid for its even length, a Hash, by their types; the
+    // token is the protection and the GVL.
+    unsafe { rb_sys::rb_hash_bulk_insert(pairs.len().get(), pairs.ptr().cast(), hash.into_c()) }
+}
+
+/// `rb_yield_values2`, inside the protection.
+#[inline(always)]
+pub fn rb_yield_values2(_: &Protected, vals: CArgs<'_>) -> Value {
+    // SAFETY: `vals` valid for its count, by its type; the token is the
+    // protection and the GVL.
+    unsafe { Value::from_raw(rb_sys::rb_yield_values2(vals.len(), vals.ptr().cast())) }
+}
+
+/// `rb_str_new`, inside the protection.
+#[inline(always)]
+pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
+    // SAFETY: `bytes` valid for its length (or none, for a String left
+    // unwritten), by its type; the token is the protection and the GVL.
+    unsafe { Value::from_raw(rb_sys::rb_str_new(bytes.ptr(), bytes.len().get())) }
+}
+
+/// `rb_utf8_str_new`, inside the protection.
+#[inline(always)]
+pub fn rb_utf8_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
+    // SAFETY: as `rb_str_new`.
+    unsafe { Value::from_raw(rb_sys::rb_utf8_str_new(bytes.ptr(), bytes.len().get())) }
 }

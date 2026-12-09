@@ -45,9 +45,10 @@
  * slot's `value::Root`), never as an integer. */
 pub use rb_sys::{
     rb_encoding, ruby_coderange_type, ruby_econv_flag_type, ruby_encoding_consts, ruby_value_type,
-    size_t, ssize_t, st_retval, ID, RUBY_API_VERSION_MAJOR, RUBY_API_VERSION_MINOR,
+    size_t, ssize_t, st_retval, RUBY_API_VERSION_MAJOR, RUBY_API_VERSION_MINOR,
 };
 
+pub mod c_args;
 pub mod data_type;
 pub mod int;
 pub mod no_unwind;

@@ -16,11 +16,8 @@ pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
 /// `NoMemoryError`.
 #[inline]
 pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error> {
-    let n = c_len(vals.len(), "too many values for one Array")?;
-    let p = c_values(vals);
-    let v = call_allocating(|inside| unsafe {
-        nupur_sys::raising::rb_ary_new_from_values(inside, n, p)
-    })?;
+    let vals = c_values(vals, "too many values for one Array")?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_from_values(inside, vals))?;
     typed::<RArray>(v)
 }
 
@@ -38,9 +35,9 @@ pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
 #[inline]
 pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
     check_frozen(a.as_value())?;
-    let n = c_len(vals.len(), "too many values for one Array")?;
-    let (a, p) = (a.as_sys(), c_values(vals));
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ary_cat(inside, a, p, n) }).map(|_| ())
+    let vals = c_values(vals, "too many values for one Array")?;
+    let a = a.proof();
+    call_allocating(|inside| nupur_sys::raising::rb_ary_cat(inside, a, vals)).map(|_| ())
 }
 
 /* ---- Hashes ---- */
@@ -125,11 +122,14 @@ fn pairs_or_refuse(pairs: &[Value]) -> Result<(), Error> {
 #[inline]
 pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
     pairs_or_refuse(pairs)?;
-    let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
-    let p = c_values(pairs);
-    let v = call_allocating(|inside| unsafe {
-        let h = nupur_sys::raising::rb_hash_new_capa(inside, n / 2);
-        nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h);
+    let capa = nupur_sys::int::capacity(pairs.len() / 2);
+    let p = c_pairs(pairs, "too many keys and values for one Hash")?;
+    let v = call_allocating(|inside| {
+        // SAFETY: a capacity, the Hash made here.
+        let h = unsafe { nupur_sys::raising::rb_hash_new_capa(inside, capa) };
+        // SAFETY: `rb_hash_new_capa` made a Hash.
+        let hs = unsafe { nupur_sys::non_raising::Hsh::new_unchecked(h) };
+        nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
         h
     })?;
     typed::<RHash>(v)
@@ -185,12 +185,13 @@ impl HiddenHash {
     #[inline]
     pub(crate) fn show_with(self, ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
         pairs_or_refuse(pairs)?;
-        let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
-        let (h, p) = (self.0.as_sys(), c_values(pairs));
+        let p = c_pairs(pairs, "too many keys and values for one Hash")?;
+        let (hs, h) = (self.0.proof(), self.0.as_sys());
         let class = ruby.class_hash().as_value().as_sys();
-        call_allocating(|inside| unsafe {
-            nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h);
-            nupur_sys::raising::rb_obj_reveal(inside, h, class)
+        call_allocating(|inside| {
+            nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
+            // SAFETY: a Hash hidden by `HiddenHash`, shown as the Hash class.
+            unsafe { nupur_sys::raising::rb_obj_reveal(inside, h, class) }
         })?;
         Ok(self.0)
     }
@@ -206,9 +207,9 @@ impl HiddenHash {
 /// alone, which no Ruby code can have frozen or be walking.
 #[inline]
 fn bulk_insert_hidden(h: RHash, pairs: &[Value]) -> Result<(), Error> {
-    let n = c_len(pairs.len(), "too many keys and values for one Hash")?;
-    let (h, p) = (h.as_sys(), c_values(pairs));
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, n, p, h) })
+    let p = c_pairs(pairs, "too many keys and values for one Hash")?;
+    let h = h.proof();
+    call_allocating(|inside| nupur_sys::raising::rb_hash_bulk_insert(inside, p, h))
 }
 
 /// `rb_hash_lookup2` at the Fixnum `n`: a Fixnum hashes and compares by

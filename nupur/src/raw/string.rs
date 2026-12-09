@@ -7,8 +7,8 @@ use super::*;
 /// never a memory error.
 #[inline]
 pub(crate) fn utf8_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
-    let (p, n) = c_bytes(bytes, "string too large")?;
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_utf8_str_new(inside, p, n) })?;
+    let b = c_text(bytes, "string too large")?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_utf8_str_new(inside, b))?;
     typed::<RString>(v)
 }
 
@@ -38,13 +38,15 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
             // SAFETY: `i < n`, the length of both `texts` and `out`, which
             // the caller lends for the call.
             let t = unsafe { *ts.add(i) };
-            /* Checked above: each length fits a `long`, so it is exact. */
-            let len = nupur_sys::int::capacity(t.len());
-            // SAFETY: `t` is a live slice of `len` bytes; the slot is `out`'s.
-            unsafe {
-                let v = nupur_sys::raising::rb_utf8_str_new(inside, t.as_ptr().cast(), len);
-                dst.add(i).write(v);
-            }
+            /* Checked above: each length fits a `long`; if one did not, the
+             * slot would hold `nil`, which no check lets through. */
+            let v = match nupur_sys::c_args::CBytes::new(t) {
+                Some(b) => nupur_sys::raising::rb_utf8_str_new(inside, b),
+                None => inside.ruby().qnil(),
+            };
+            // SAFETY: `i < n`, the length of `out`, which the caller lends
+            // for the call; the slot is `out`'s.
+            unsafe { dst.add(i).write(v) };
         }
     })
 }
@@ -53,8 +55,8 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
 /// Raises `NoMemoryError`.
 #[inline]
 pub(crate) fn binary_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
-    let (p, n) = c_bytes(bytes, "string too large")?;
-    let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_str_new(inside, p, n) })?;
+    let b = c_text(bytes, "string too large")?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_str_new(inside, b))?;
     typed::<RString>(v)
 }
 
@@ -68,10 +70,9 @@ pub(crate) fn binary_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
 /// held.
 #[inline]
 pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString, Error> {
-    let n = c_len(len, "string too large")?;
-    let v = call_allocating(|inside| unsafe {
-        nupur_sys::raising::rb_utf8_str_new(inside, core::ptr::null(), n)
-    })?;
+    let b = nupur_sys::c_args::CBytes::unwritten(len)
+        .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_utf8_str_new(inside, b))?;
     typed::<RString>(v)
 }
 

@@ -1,0 +1,175 @@
+//! What a C call takes as a pointer and a length - values, or bytes - as one
+//! argument whose length is one its C type holds, so a wrapper that takes
+//! one needs no `unsafe` for the pair: the pointer is a slice's, valid for
+//! the length, and the length fits the `long` (or the `int`) the call
+//! declares. Made of a slice, which the caller keeps for the call - on its
+//! stack, where the GC sees the values.
+
+#![allow(unsafe_code)]
+
+use core::ffi::c_int;
+use core::marker::PhantomData;
+
+use crate::int::Length;
+use crate::value::Value;
+
+/// A slice of values and its length as a C `long`, for a call that takes
+/// `(long len, const VALUE *ptr)`.
+#[derive(Clone, Copy)]
+pub struct CValues<'a> {
+    ptr: *const Value,
+    len: Length,
+    _slice: PhantomData<&'a [Value]>,
+}
+
+impl<'a> CValues<'a> {
+    /// `vals` as the C array a call takes - `Value` is `repr(transparent)`
+    /// over `VALUE` - or `None` for a length a `long` cannot hold.
+    #[inline(always)]
+    pub fn new(vals: &'a [Value]) -> Option<CValues<'a>> {
+        Some(CValues {
+            ptr: vals.as_ptr(),
+            len: Length::new(vals.len())?,
+            _slice: PhantomData,
+        })
+    }
+
+    /// `len` values at `ptr`.
+    ///
+    /// # Safety
+    /// `ptr` is valid for reads of `len` values for as long as the result
+    /// is used, and those values are kept where the GC sees them.
+    #[inline(always)]
+    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> CValues<'a> {
+        CValues {
+            ptr,
+            len: Length::clamped(len),
+            _slice: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn len(self) -> Length {
+        self.len
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> *const Value {
+        self.ptr
+    }
+}
+
+/// A slice of keys and values, alternating, and its length as a `long`: an
+/// even one, for a call that reads them two at a time
+/// (`rb_hash_bulk_insert`'s).
+#[derive(Clone, Copy)]
+pub struct CPairs<'a>(CValues<'a>);
+
+impl<'a> CPairs<'a> {
+    /// `pairs` as the C array the call takes, or `None` for an odd length -
+    /// a key without its value - or one a `long` cannot hold.
+    #[inline(always)]
+    pub fn new(pairs: &'a [Value]) -> Option<CPairs<'a>> {
+        if !pairs.len().is_multiple_of(2) {
+            return None;
+        }
+        CValues::new(pairs).map(CPairs)
+    }
+
+    /// `len` values, an even number, at `ptr`.
+    ///
+    /// # Safety
+    /// As [`CValues::from_raw_parts`], and `len` is even.
+    #[inline(always)]
+    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> CPairs<'a> {
+        // SAFETY: the caller's.
+        CPairs(unsafe { CValues::from_raw_parts(ptr, len) })
+    }
+
+    #[inline(always)]
+    pub(crate) fn len(self) -> Length {
+        self.0.len()
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> *const Value {
+        self.0.ptr()
+    }
+}
+
+/// A slice of values and its length as an `int`, for a call that takes
+/// `(int argc, const VALUE *argv)`.
+#[derive(Clone, Copy)]
+pub struct CArgs<'a> {
+    ptr: *const Value,
+    len: c_int,
+    _slice: PhantomData<&'a [Value]>,
+}
+
+impl<'a> CArgs<'a> {
+    /// `vals` as the C array a call takes, or `None` for a count an `int`
+    /// cannot hold.
+    #[inline(always)]
+    pub fn new(vals: &'a [Value]) -> Option<CArgs<'a>> {
+        Some(CArgs {
+            ptr: vals.as_ptr(),
+            len: crate::int::exact_int(vals.len())?,
+            _slice: PhantomData,
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn len(self) -> c_int {
+        self.len
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> *const Value {
+        self.ptr
+    }
+}
+
+/// Bytes and their length as a `long`, for a call that takes
+/// `(const char *ptr, long len)`.
+#[derive(Clone, Copy)]
+pub struct CBytes<'a> {
+    ptr: *const core::ffi::c_char,
+    len: Length,
+    _slice: PhantomData<&'a [u8]>,
+}
+
+impl<'a> CBytes<'a> {
+    /// `bytes` as the pointer and length a call takes, or `None` for a
+    /// length a `long` cannot hold.
+    #[inline(always)]
+    pub fn new(bytes: &'a [u8]) -> Option<CBytes<'a>> {
+        Some(CBytes {
+            ptr: bytes.as_ptr().cast(),
+            len: Length::new(bytes.len())?,
+            _slice: PhantomData,
+        })
+    }
+
+    /// No bytes, only a length: what `rb_str_new(NULL, len)` takes to make a
+    /// String of `len` bytes left unwritten, or `None` for a length a `long`
+    /// cannot hold. What reads the String before it is written is the
+    /// caller's to refuse.
+    #[inline(always)]
+    pub fn unwritten(len: usize) -> Option<CBytes<'static>> {
+        Some(CBytes {
+            ptr: core::ptr::null(),
+            len: Length::new(len)?,
+            _slice: PhantomData,
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn len(self) -> Length {
+        self.len
+    }
+
+    #[inline(always)]
+    pub(crate) fn ptr(self) -> *const core::ffi::c_char {
+        self.ptr
+    }
+}

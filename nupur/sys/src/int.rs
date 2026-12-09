@@ -165,6 +165,38 @@ pub fn capacity(n: usize) -> c_long {
     c_long::try_from(n).unwrap_or(c_long::MAX)
 }
 
+/// A length that fits a C `long` (2^31 - 1 on Windows): what a call that
+/// takes one is handed, so no `long` is named outside this module.
+#[derive(Clone, Copy)]
+pub(crate) struct Length(c_long);
+
+impl Length {
+    /// `n`, or `None` past a `long`.
+    #[inline]
+    pub(crate) fn new(n: usize) -> Option<Length> {
+        c_long::try_from(n).ok().map(Length)
+    }
+
+    /// `n`, or the largest `long` for one past it: for a count the caller
+    /// has bounded.
+    #[inline]
+    pub(crate) fn clamped(n: usize) -> Length {
+        Length(capacity(n))
+    }
+
+    /// The C `long`.
+    #[inline]
+    pub(crate) const fn get(self) -> c_long {
+        self.0
+    }
+}
+
+/// A count as a C `int`, or `None` past one.
+#[inline]
+pub(crate) fn exact_int(n: usize) -> Option<core::ffi::c_int> {
+    core::ffi::c_int::try_from(n).ok()
+}
+
 /// A word Ruby hands out (a `VALUE`) as a `usize`: the two are the same
 /// width on every target, a `VALUE` being C's `uintptr_t`.
 #[inline]

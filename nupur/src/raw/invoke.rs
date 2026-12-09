@@ -24,12 +24,9 @@ pub(crate) fn call_method(
     args: &[Value],
 ) -> Result<Value, Error> {
     let id = intern_cstr(ruby, name)?.as_raw();
-    let argc = c_len(args.len(), "too many arguments")?;
+    let args = c_args(args, "too many arguments")?;
     let recv = recv.as_sys();
-    let argv = c_values(args);
-    let v = call_allocating(|inside| unsafe {
-        nupur_sys::raising::rb_funcallv(inside, recv, id, argc, argv)
-    })?;
+    let v = call_allocating(|inside| nupur_sys::raising::rb_funcallv(inside, recv, id, args))?;
     Ok(Value::from_sys(v))
 }
 
@@ -44,12 +41,10 @@ pub(crate) fn call_method(
     )
 )]
 pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
-    let argc = c_len(args.len(), "too many arguments")?;
+    let args = c_args(args, "too many arguments")?;
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let argv = c_values(args);
-    let v = call_allocating(|inside| unsafe {
-        nupur_sys::raising::rb_funcallv_public(inside, recv, id, argc, argv)
-    })?;
+    let v =
+        call_allocating(|inside| nupur_sys::raising::rb_funcallv_public(inside, recv, id, args))?;
     Ok(Value::from_sys(v))
 }
 
@@ -98,15 +93,13 @@ pub(crate) fn yield_value(_: &Ruby, v: Value) -> Result<Value, Error> {
     )
 )]
 pub(crate) fn yield_values<const N: usize>(_: &Ruby, vals: [Value; N]) -> Result<Value, Error> {
-    /* `N` is a constant, so this folds away; the check stays for the rule
-     * that a C integer is made only through a checked conversion. */
-    let argc = c_len(N, "too many values to yield")?;
+    /* `N` is a constant, so the length check folds away. */
     /* The array is this frame's own, taken by value, so it is on the stack,
      * where the GC's scan sees the values, until `rb_yield_values2` returns:
      * wherever the caller kept them, the C call never reads them from a heap
      * buffer. */
-    let argv = c_values(&vals);
-    let out = call(|inside| unsafe { nupur_sys::raising::rb_yield_values2(inside, argc, argv) })?;
+    let argv = c_args(&vals, "too many values to yield")?;
+    let out = call(|inside| nupur_sys::raising::rb_yield_values2(inside, argv))?;
     Ok(Value::from_sys(out))
 }
 

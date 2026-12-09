@@ -9,7 +9,7 @@ use crate::rb::ruby::Ruby;
 /// hands C, so a caller can keep and compare one but never forge one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct Id(nupur_sys::ID);
+pub struct Id(nupur_sys::value::Id);
 
 impl Id {
     /// The interned name `name` (`rb_intern`); a new name grows the symbol
@@ -19,12 +19,12 @@ impl Id {
     }
 
     #[inline]
-    pub(crate) const fn from_raw(id: nupur_sys::ID) -> Id {
+    pub(crate) const fn from_raw(id: nupur_sys::value::Id) -> Id {
         Id(id)
     }
 
     #[inline]
-    pub(crate) const fn as_raw(self) -> nupur_sys::ID {
+    pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
         self.0
     }
 }
@@ -55,7 +55,7 @@ impl HiddenId {
     }
 
     #[inline]
-    pub(crate) const fn as_raw(self) -> nupur_sys::ID {
+    pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
         self.0.as_raw()
     }
 }

@@ -132,12 +132,53 @@ fn fits_long(len: usize) -> bool {
     usize::try_from(crate::int::capacity(len)).ok() == Some(len)
 }
 
-/// `vals` as the C array a call takes: `Value` is `repr(transparent)` over
-/// `nupur_sys`'s, itself over `VALUE`, so the slice is that array. The
-/// values stay where the caller keeps them - on its stack, for the GC.
+/// `vals` as the C array and `int` count a call takes; `ArgumentError`
+/// with `what` for a count an `int` cannot hold. `Value` is
+/// `repr(transparent)` over `nupur_sys`'s, itself over `VALUE`, so the
+/// slice is that array. The values stay where the caller keeps them - on
+/// its stack, for the GC.
 #[inline]
-fn c_values(vals: &[Value]) -> *const nupur_sys::value::Value {
-    vals.as_ptr().cast()
+fn c_args<'a>(
+    vals: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CArgs<'a>, Error> {
+    nupur_sys::c_args::CArgs::new(c_sys_values(vals))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// [`c_args`] for a call that takes a `long` length.
+#[inline]
+fn c_values<'a>(
+    vals: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CValues<'a>, Error> {
+    nupur_sys::c_args::CValues::new(c_sys_values(vals))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// [`c_values`] for keys and values in pairs: an odd length is refused too.
+#[inline]
+fn c_pairs<'a>(
+    pairs: &'a [Value],
+    what: &'static str,
+) -> Result<nupur_sys::c_args::CPairs<'a>, Error> {
+    nupur_sys::c_args::CPairs::new(c_sys_values(pairs))
+        .ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// `bytes` as the pointer and `long` length a call takes; `ArgumentError`
+/// with `what` for a length a `long` cannot hold.
+#[inline]
+fn c_text<'a>(bytes: &'a [u8], what: &'static str) -> Result<nupur_sys::c_args::CBytes<'a>, Error> {
+    nupur_sys::c_args::CBytes::new(bytes).ok_or_else(|| crate::rb::error::arg_error(what))
+}
+
+/// `vals` as a slice of `nupur_sys`'s values, which `Value` is
+/// `repr(transparent)` over.
+#[inline]
+fn c_sys_values(vals: &[Value]) -> &[nupur_sys::value::Value] {
+    // SAFETY: the same layout, by `repr(transparent)`; the same length.
+    unsafe { core::slice::from_raw_parts(vals.as_ptr().cast(), vals.len()) }
 }
 
 /* ---- the rest, by what it wraps ---- */

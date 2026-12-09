@@ -37,7 +37,7 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     let r = receiver.as_sys();
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_aset(inside, kw, key, r) })?;
     let argv = [s, Value::from_sys(kw)];
-    let argv = c_values(&argv);
+    let argv = c_sys_values(&argv).as_ptr();
     let class = ruby.exception_frozen_error().as_sys();
     let exc = call_allocating(|inside| unsafe {
         nupur_sys::raising::rb_class_new_instance_kw(inside, 2, argv, class, 1)
