@@ -33,7 +33,14 @@ pub(crate) fn intern_cstr(ruby: &Ruby, name: &core::ffi::CStr) -> Result<Id, Err
 /// `NoMemoryError` when a dynamic Symbol is made.
 #[inline]
 pub(crate) fn sym(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
-    let id = intern(ruby, name)?.as_raw();
+    id_sym(ruby, intern(ruby, name)?)
+}
+
+/// `rb_id2sym`: the Symbol of `id`, which raises `NoMemoryError` when a
+/// dynamic Symbol is made.
+#[inline]
+pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
+    let id = id.as_raw();
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_id2sym(inside, id) })?;
     typed::<Symbol>(v)
 }

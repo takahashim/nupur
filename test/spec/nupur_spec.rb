@@ -593,6 +593,8 @@ RSpec.describe "nupur" do
   describe "a method's arguments" do
     it "refuses an unknown keyword when asked to, as Ruby words it" do
       expect(NupurTest.kw_only(a: 1, b: 2)).to eq(1)
+      expect(NupurTest.kw_only(b: 2, a: 1)).to eq(1)
+      expect(NupurTest.kw_only(b: 2)).to be_nil
       expect(NupurTest.kw_only).to be_nil
       expect { NupurTest.kw_only(a: 1, c: 2) }.to raise_error(ArgumentError, "unknown keyword: :c")
       # Worded as Ruby words it: a String key is quoted, and never one of a method's keywords.

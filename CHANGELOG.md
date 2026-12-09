@@ -35,6 +35,13 @@ Breaking - what an extension must change:
 - `typed::envelope_size::<T, N>()` is `TypedType::<T, N, M>::ENVELOPE_SIZE`
   or `EmbeddedType::<T, N>::ENVELOPE_SIZE`: a `TypedType`'s envelope holds
   its `External`, an `EmbeddedType`'s does not.
+- A keyword is named by a static, `args::Keyword` (`IdConst`), interned
+  once: `static GVL: Keyword = Keyword::new(c"gvl");`. `Kwargs::only`
+  takes them by value (`only(ruby, [&GVL])`) and answers a `Known<K>`,
+  which keeps each value it found, so `Known::value(&GVL)` and `flag` take
+  no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
+  with three keywords ran in about a third of the time.
+- `rb::call::IdConst` gains `symbol` and `name`.
 - `table::IntTable::from_value` is the layer's: a table is read back with
   `Typed::table`, and a Hash of the caller's is no table.
 

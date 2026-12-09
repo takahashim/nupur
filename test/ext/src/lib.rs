@@ -450,26 +450,29 @@ fn slices(ruby: &Ruby, short: bool) -> Result<Value, Error> {
 
 /* ---- arguments, Hashes, the GVL ---- */
 
+static KW_A: nupur::args::Keyword = nupur::args::Keyword::new(c"a");
+static KW_B: nupur::args::Keyword = nupur::args::Keyword::new(c"b");
+
 /// `kw(a: x)`: keyword `a`, or nil.
 fn kw(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     Ok(Kwargs::scan(ruby, args)?
-        .only(ruby, &["a"])?
-        .value(ruby, "a")?
+        .only(ruby, [&KW_A])?
+        .value(&KW_A)?
         .unwrap_or_else(|| ruby.qnil()))
 }
 
 /// `kw_only(a:, b:)`: refuses any other keyword, then answers `a`.
 fn kw_only(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     let kw = Kwargs::scan(ruby, args)?;
-    let kw = kw.only(ruby, &["a", "b"])?;
-    Ok(kw.value(ruby, "a")?.unwrap_or_else(|| ruby.qnil()))
+    let kw = kw.only(ruby, [&KW_A, &KW_B])?;
+    Ok(kw.value(&KW_A)?.unwrap_or_else(|| ruby.qnil()))
 }
 
 /// `kw_undeclared(a:)`: declares `a`, then reads `b` - the method's own
 /// mistake, which Nupur answers with an internal error.
 fn kw_undeclared(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
-    let kw = Kwargs::scan(ruby, args)?.only(ruby, &["a"])?;
-    Ok(kw.value(ruby, "b")?.unwrap_or_else(|| ruby.qnil()))
+    let kw = Kwargs::scan(ruby, args)?.only(ruby, [&KW_A])?;
+    Ok(kw.value(&KW_B)?.unwrap_or_else(|| ruby.qnil()))
 }
 
 /// One required argument and one optional: how many were given.

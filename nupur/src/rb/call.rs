@@ -103,11 +103,25 @@ impl IdConst {
     }
 
     /// The interned name.
+    #[inline]
     pub fn get(&self, ruby: &Ruby) -> Result<Id, Error> {
         if let Some(id) = self.id.get() {
             return Ok(*id);
         }
         let id = Id::intern(ruby, self.name)?;
         Ok(*self.id.get_or_init(|| id))
+    }
+
+    /// The name's Symbol, made from the interned name: no intern after the
+    /// first read.
+    #[inline]
+    pub fn symbol(&self, ruby: &Ruby) -> Result<crate::rb::Symbol, Error> {
+        crate::raw::id_sym(ruby, self.get(ruby)?)
+    }
+
+    /// The name, as it was given.
+    #[inline]
+    pub fn name(&self) -> &'static core::ffi::CStr {
+        self.name
     }
 }
