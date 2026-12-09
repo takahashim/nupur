@@ -94,6 +94,20 @@ SCENARIOS = {
   end,
   # An exception's message worded into another error's.
   "wording" => ->(_) { NupurTest.wording_of { raise "boom" } },
+  # Errors whose messages are formatted, and so held on the heap: an
+  # argument refused, with the value worded into the message, and a frozen
+  # value (its `FrozenError` worded without a call). A message that finds
+  # no memory is `NoMemoryError` in its place.
+  "refused" => lambda do |_|
+    NupurTest.raise_formatted(:a_value)
+  rescue ArgumentError => e
+    e.message
+  end,
+  "frozen" => lambda do |_|
+    NupurTest.frozen_check("frozen".freeze)
+  rescue FrozenError => e
+    [e.message, e.receiver]
+  end,
   # An exception raised by name, and a public method called.
   "calls" => lambda do |_|
     err = begin
@@ -105,14 +119,21 @@ SCENARIOS = {
   end
 }.freeze
 
-# The scenarios that read Strings through a fallible heap copy.
-HEAP = %w[strings].freeze
+# The scenarios with a fallible allocation of Rust's: a String read through
+# a heap copy, and an error's formatted message kept on the heap.
+HEAP = %w[strings refused frozen].freeze
 
 # The one answer besides the baseline a scenario may give when a call fails,
 # instead of raising: wording an error into another runs on an error path, so
 # it must not raise itself (`describe::ExceptionText`), and answers "error"
 # for a message it cannot read - here, one whose attribute name cannot be made.
-DEGRADES = { "wording" => "error" }.freeze
+# Likewise a value worded into a message: its name is asked for with a call
+# that may fail, and it is then named by its class alone, or as an Object.
+DEGRADES = {
+  "wording" => "error",
+  "refused" => "nupur: refused an instance of Symbol",
+  "frozen" => ["can't modify frozen Object: \"frozen\"", "frozen"]
+}.freeze
 
 # Every reachable wrapped object works. An injected failure mid-construction
 # leaves the half-made object unreferenced, but alive until the next

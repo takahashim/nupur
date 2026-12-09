@@ -216,10 +216,6 @@ impl RString {
 }
 
 /// What [`to_utf8`] made of a String.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "an Error holds its message inline (`crate::msg::Msg`), so it is never boxed"
-)]
 pub enum Transcode {
     /// The String itself: its bytes are read as UTF-8 bytes already, and are
     /// whatever they are - checking them is the reader's.
@@ -308,10 +304,6 @@ pub fn read_bytes(s: RString) -> Result<Vec<u8>, Error> {
 /* ---- reading a String as checked UTF-8 ---- */
 
 /// Why [`read_utf8`] gave no copy.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "an Error holds its message inline (`crate::msg::Msg`), so it is never boxed"
-)]
 pub enum ReadError<P> {
     /// The caller's own check turned the bytes down (a NUL).
     Refused(P),
@@ -365,8 +357,7 @@ pub fn read_utf8_within<P>(
         return Err(ReadError::TooLong);
     }
     /* The common case, a String already read as UTF-8 bytes, asks its flags
-     * here and skips `to_utf8`'s `Result`, whose `Err` (an `Error`, its
-     * message inline) is a few hundred bytes to move on every read. */
+     * here and skips `to_utf8`'s `Result`, and its call. */
     let s = if s.reads_as_utf8_bytes() {
         s
     } else {

@@ -43,6 +43,13 @@ Added:
 
 Changed:
 
+- `rb::Error` is 48 bytes, not 280: a formatted message's bytes are kept on
+  Rust's heap, not in the error. Their allocation may fail, and the error
+  is then a `NoMemoryError` in the other's place; an error with a fixed
+  message allocates nothing, as before. An extension can drop
+  `large-error-threshold` from its `clippy.toml`, and a recursive reader's
+  frames are a fraction of what they were - a JSON parser in a Fiber read
+  a nesting of 150, and reads 700.
 - `build::HashFill` makes its Hash with the first batch, in the same
   protected call, and `finish_with(pairs)` puts a last batch in as the Hash
   is shown: a Hash filled by one batch costs one protected call, not three.

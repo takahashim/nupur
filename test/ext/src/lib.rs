@@ -554,6 +554,16 @@ fn frozen_check(_: &Ruby, v: Value) -> Result<(), Error> {
     v.check_frozen()
 }
 
+/// Raises an `ArgumentError` whose message is formatted - `v` worded into
+/// it - so its bytes are held on the heap: the one allocation an `Error`
+/// makes, which the OOM sweep fails.
+fn raise_formatted(_: &Ruby, v: Value) -> Result<Value, Error> {
+    Err(nupur::rb::error::arg_error(format_args!(
+        "nupur: refused {}",
+        nupur::describe::Describe(v)
+    )))
+}
+
 /// `ary << v`, through `build::push`: a frozen Array is refused.
 fn push_onto(_: &Ruby, ary: Value, v: Value) -> Result<(), Error> {
     let a = RArray::from_value(ary).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
@@ -1277,6 +1287,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("spin_cancellable", function!(spin_cancellable, 1))?;
     m.define_module_function("sum_without_gvl", function!(sum_without_gvl, 1))?;
     m.define_module_function("frozen_check", function!(frozen_check, 1))?;
+    m.define_module_function("raise_formatted", function!(raise_formatted, 1))?;
     m.define_module_function("push_onto", function!(push_onto, 2))?;
     m.define_module_function("hash_filled", function!(hash_filled, 2))?;
     m.define_module_function("hash_whole", function!(hash_whole, 1))?;

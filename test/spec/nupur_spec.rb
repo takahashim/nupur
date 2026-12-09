@@ -796,6 +796,18 @@ RSpec.describe "nupur" do
         .to raise_error(ArgumentError, /past 16 values/)
     end
 
+    it "raises an error with a formatted message, of any length a message has" do
+      expect { NupurTest.raise_formatted(:a_value) }.to raise_error(ArgumentError, "nupur: refused :a_value")
+      expect { NupurTest.raise_formatted("s" * 1000) }.to raise_error(ArgumentError) { |e|
+        expect(e.message).to start_with('nupur: refused "sss').and end_with("...")
+        expect(e.message.bytesize).to be <= 256
+      }
+      expect { NupurTest.raise_formatted("é" * 300) }.to raise_error(ArgumentError) { |e|
+        expect(e.message).to be_valid_encoding
+        expect(e.message.encoding).to eq(Encoding::UTF_8)
+      }
+    end
+
     it "holds a program of as many steps as it has room for, and refuses one more" do
       values, = NupurTest.machine_run([Array.new(15) { ["value", 1] } + [["array", 15]]])
       expect(values).to eq([[1] * 15])

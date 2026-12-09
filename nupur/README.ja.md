@@ -86,7 +86,7 @@ pub extern "C" fn Init_nupur_test() {
 拡張機能自身のビルド設定で把握しておくべき点が 3 つあります。
 
 
-- `rb::Error` はエラーメッセージをインラインで（256 バイト）保持するため、生成時にヒープ割り当てを行いません。その代わり、すべての `Result<_, Error>` が Clippy の `result_large_err` のデフォルト閾値を超えます。拡張機能の `clippy.toml` に `large-error-threshold = 288` を設定してください。
+- `rb::Error` は小さい型です（48 バイト）。そのため `Result<_, Error>` のために拡張機能の `clippy.toml` で `large-error-threshold` を設定する必要はありません。固定文面のエラーは何も割り当てません。書式つきメッセージのバイト列は Rust のヒープに置かれ、その確保は失敗し得ます。失敗した場合、そのエラーは `NoMemoryError` に置き換わり、プロセスが abort することはありません。
 - Nupur のテスト用拡張機能と同様に、プロファイルは `panic = "unwind"` でビルドします。`abort` にすると、メソッド内でパニックが起きた際に `Ruby` 側へ内部エラーとして伝わらず、ホストプロセスごと終了してしまいます。依存クレートのプロファイル設定は適用されないため、Nupur 側でこの設定を強制することはできません。この設定がない場合、Nupur はコンパイルを拒否します。
 - Nupur の lint を `allow` する記述は `cfg_attr(dylint_lib = "nupur_lints", ...)` の配下に置かれるため、拡張機能の `Cargo.toml` にその cfg を登録しておかないと、`allow` を書くたびに警告が出ます:
   `[lints.rust] unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint_lib, values(any()))'] }`
