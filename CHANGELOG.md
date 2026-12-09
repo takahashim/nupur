@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys`: the calls that make one kind of object answer it as that
+  kind (`rb_hash_new` a `Hsh`, `rb_str_dup` a `Str`, `rb_id2sym` a `Sym`, ...),
+  and the class globals (`rb_cString`, ...) answer `Cls`.
 - `nupur_sys`: the exception-class globals (`rb_eRuntimeError`, ...) answer
   `Exc`, a class proved to derive from `Exception`, and `rb_exc_new_str` is
   safe over `Exc` and `Str`.

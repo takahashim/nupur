@@ -9,7 +9,7 @@ use super::*;
 pub(crate) fn utf8_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
     let b = c_text(bytes, "string too large")?;
     let v = call_allocating(|inside| nupur_sys::raising::rb_utf8_str_new(inside, b))?;
-    typed::<RString>(v)
+    Ok(RString::from_proof(v))
 }
 
 /// [`utf8_str_new`] of each of `texts` into `out`, in one protected call:
@@ -46,7 +46,7 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
             let v = nupur_sys::raising::rb_utf8_str_new(inside, b);
             // SAFETY: `i < n`, the length of `out`, which the caller lends
             // for the call; the slot is `out`'s.
-            unsafe { dst.add(i).write(v) };
+            unsafe { dst.add(i).write(v.as_value()) };
         }
         true
     })?;
@@ -65,7 +65,7 @@ pub(crate) fn utf8_strs_new(_: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> Res
 pub(crate) fn binary_str_new(_: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
     let b = c_text(bytes, "string too large")?;
     let v = call_allocating(|inside| nupur_sys::raising::rb_str_new(inside, b))?;
-    typed::<RString>(v)
+    Ok(RString::from_proof(v))
 }
 
 /// A UTF-8 String of `len` bytes whose content is NOT written:
@@ -84,7 +84,7 @@ pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString,
         nupur_sys::raising::rb_utf8_str_new_unwritten(inside, len)
     })?
     .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
-    typed::<RString>(v)
+    Ok(RString::from_proof(v))
 }
 
 /// `rb_enc_interned_str` of `bytes` in `enc`: raises `NoMemoryError`.
@@ -92,7 +92,7 @@ pub(crate) unsafe fn utf8_str_unwritten(_: &Ruby, len: usize) -> Result<RString,
 pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, Error> {
     let (b, e) = (c_text(bytes, "string too large")?, enc.proof());
     let v = call_allocating(|inside| nupur_sys::raising::rb_enc_interned_str(inside, b, e))?;
-    typed::<RString>(v)
+    Ok(RString::from_proof(v))
 }
 
 /// `rb_str_dup`: raises `NoMemoryError`.
@@ -100,7 +100,7 @@ pub(crate) fn enc_interned_str(bytes: &[u8], enc: Encoding) -> Result<RString, E
 pub(crate) fn str_dup(s: RString) -> Result<RString, Error> {
     let s = s.proof();
     let d = call_allocating(|inside| nupur_sys::raising::rb_str_dup(inside, s))?;
-    typed::<RString>(d)
+    Ok(RString::from_proof(d))
 }
 
 /// `rb_enc_str_coderange`: Ruby's scan of `s` for its coderange, cached in
@@ -129,7 +129,7 @@ pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error>
     check_frozen(s.as_value())?;
     let (v, e) = (s.proof(), enc.proof());
     let r = call(|inside| nupur_sys::raising::rb_enc_associate(inside, v, e))?;
-    typed::<RString>(r)
+    Ok(RString::from_proof(r))
 }
 
 /// `rb_str_encode` to `enc` with `flags`: raises `Encoding::ConverterNotFoundError`
@@ -145,7 +145,7 @@ pub(crate) fn str_encode(s: RString, enc: Encoding, flags: c_int) -> Result<RStr
     let r = call_allocating(|inside| {
         nupur_sys::raising::rb_str_encode(inside, v, to, flags, inside.ruby().qnil())
     })?;
-    typed::<RString>(r)
+    Ok(RString::from_proof(r))
 }
 
 /// `rb_to_encoding` of an `Encoding` or a String: raises `ArgumentError` for

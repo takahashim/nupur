@@ -9,7 +9,7 @@ use super::*;
 pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
     let n = crate::int::capacity(capa);
     let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_capa(inside, n))?;
-    typed::<RArray>(v)
+    Ok(RArray::from_proof(v))
 }
 
 /// `rb_ary_new_from_values`: a new Array of `vals`, in one call. Raises
@@ -18,7 +18,7 @@ pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
 pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error> {
     let vals = c_values(vals, "too many values for one Array")?;
     let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_from_values(inside, vals))?;
-    typed::<RArray>(v)
+    Ok(RArray::from_proof(v))
 }
 
 /// `rb_ary_push`: raises `NoMemoryError`; a frozen Array is
@@ -62,7 +62,7 @@ pub(crate) fn not_plain_key() -> Error {
 #[inline]
 pub(crate) fn hash_new(_: &Ruby) -> Result<RHash, Error> {
     let v = call_allocating(nupur_sys::raising::rb_hash_new)?;
-    typed::<RHash>(v)
+    Ok(RHash::from_proof(v))
 }
 
 /// `rb_hash_aset` for a Symbol or String key, whose hash Ruby computes
@@ -122,14 +122,12 @@ pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
     let v = call_allocating(|inside| {
         let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
-        // SAFETY: `rb_hash_new_capa` made a Hash.
-        let hs = unsafe { nupur_sys::non_raising::Hsh::new_unchecked(h) };
         // SAFETY: the Hash made just now, which nothing else holds, and keys
         // checked plain (`pairs_or_refuse` above): none runs Ruby code.
-        unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs) };
+        unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) };
         h
     })?;
-    typed::<RHash>(v)
+    Ok(RHash::from_proof(v))
 }
 
 /// A Hash no Ruby code can find: `rb_hash_new`, then `rb_obj_hide` with
@@ -323,7 +321,7 @@ pub(crate) fn int_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
 #[inline(never)]
 fn bignum_from_i64(_: &Ruby, n: i64) -> Result<Integer, Error> {
     let v = call_allocating(|inside| nupur_sys::raising::rb_ll2inum(inside, n))?;
-    typed::<Integer>(v)
+    Ok(Integer::from_proof(v))
 }
 
 /// `rb_ull2inum`: as [`int_from_i64`].
@@ -342,7 +340,7 @@ pub(crate) fn int_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
 #[inline(never)]
 fn bignum_from_u64(_: &Ruby, n: u64) -> Result<Integer, Error> {
     let v = call_allocating(|inside| nupur_sys::raising::rb_ull2inum(inside, n))?;
-    typed::<Integer>(v)
+    Ok(Integer::from_proof(v))
 }
 
 /// `rb_float_new`: raises `NoMemoryError` for a value that is not a flonum.
@@ -362,7 +360,7 @@ pub(crate) fn float_new(ruby: &Ruby, f: f64) -> Result<Float, Error> {
 #[inline(never)]
 fn heap_float(_: &Ruby, f: f64) -> Result<Float, Error> {
     let v = call_allocating(|inside| nupur_sys::raising::rb_float_new(inside, f))?;
-    typed::<Float>(v)
+    Ok(Float::from_proof(v))
 }
 
 /// `rb_big2ll`: raises `RangeError` past an `i64`. Of a Bignum, which
@@ -387,7 +385,7 @@ pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
 /// `Integer::to_decimal` writes a Fixnum itself.
 pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> {
     let v = call_allocating(|inside| nupur_sys::raising::rb_big2str(inside, n))?;
-    typed::<RString>(v)
+    Ok(RString::from_proof(v))
 }
 
 /// `rb_str_to_inum(s, 10, 1)`: the Integer `s`'s decimal digits spell, which
@@ -398,5 +396,5 @@ pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> 
 pub(crate) fn str_to_inum(s: RString) -> Result<Integer, Error> {
     let s = s.proof();
     let v = call_allocating(|inside| nupur_sys::raising::rb_str_to_inum(inside, s))?;
-    typed::<Integer>(v)
+    Ok(Integer::from_proof(v))
 }

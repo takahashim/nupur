@@ -215,6 +215,13 @@ macro_rules! proven {
                 $name(unsafe { <$kind>::new_unchecked(v.0) })
             }
 
+            /// The handle of a value `nupur_sys` proved to be of the kind.
+            #[inline(always)]
+            #[allow(dead_code)]
+            pub(crate) fn from_proof(kind: $kind) -> $name {
+                $name(kind)
+            }
+
             /// The proof of the kind, for `nupur_sys`'s reads.
             #[inline(always)]
             #[allow(dead_code)]
@@ -265,10 +272,7 @@ proven!(
 handle!(
     /// A Range (or an instance of a subclass).
     Range,
-    // SAFETY: `rb_cRange` is a Class.
-    |v| v.is_kind_of(unsafe {
-        RClass::from_known(Value::from_sys(non_raising::rb_cRange(v.0.ruby())))
-    })
+    |v| v.is_kind_of(RClass::from_proof(non_raising::rb_cRange(v.0.ruby())))
 );
 proven!(
     /// A Class.
@@ -287,13 +291,6 @@ proven!(
 );
 
 impl ExceptionClass {
-    /// The class `nupur_sys` proved an exception class: one of Ruby's own
-    /// globals, or one found by [`ExceptionClass::from_value`].
-    #[inline(always)]
-    pub(crate) fn from_proof(e: non_raising::Exc) -> ExceptionClass {
-        ExceptionClass(e)
-    }
-
     /// The Class it is: an exception class is a Class by its test.
     #[inline]
     pub(crate) fn as_class(self) -> RClass {
@@ -402,9 +399,7 @@ pub(crate) fn plain_key(k: Value) -> bool {
     if Symbol::from_value(k).is_some() {
         return true;
     }
-    // SAFETY: `rb_cString` is a Class.
-    let string =
-        unsafe { RClass::from_known(Value::from_sys(non_raising::rb_cString(k.0.ruby()))) };
+    let string = RClass::from_proof(non_raising::rb_cString(k.0.ruby()));
     RString::from_value(k).is_some_and(|s| s.has_class(string))
 }
 

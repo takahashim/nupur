@@ -292,10 +292,10 @@ macro_rules! globals {
         #[doc = concat!("`", stringify!($name), "`, a C global Ruby sets once at boot.")]
         #[inline(always)]
         #[allow(non_snake_case)]
-        pub fn $name(_: &Ruby) -> Value {
+        pub fn $name(_: &Ruby) -> Cls {
             // SAFETY: set at boot and never again, to a class that lives as
             // long as the process; a Ruby thread (the token) runs after boot.
-            unsafe { Value::from_raw(rb_sys::$name) }
+            unsafe { Cls::new_unchecked(Value::from_raw(rb_sys::$name)) }
         }
     )*};
 }

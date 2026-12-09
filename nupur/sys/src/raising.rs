@@ -35,7 +35,7 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Hsh, Mdl, Nsp, Str, Sym};
+use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, Mdl, Nsp, Str, Sym};
 use crate::protect::Protected;
 use crate::size_t;
 use crate::value::{Id, Value};
@@ -275,6 +275,28 @@ impl FromC<VALUE> for Value {
     }
 }
 
+/// What a C function that always answers one kind of object - `rb_hash_new`
+/// a Hash, `rb_str_dup` a String - hands back, as the kind. The macros'
+/// declared return type is the claim, which each function's documentation in
+/// Ruby's headers backs; a debug build tests it.
+macro_rules! from_c_kind {
+    ($($kind:ident),*) => {$(
+        impl FromC<VALUE> for $kind {
+            #[inline(always)]
+            unsafe fn from_c(c: VALUE) -> $kind {
+                // SAFETY: the C call answered an object of this kind, which
+                // the wrapper's declared return type says, and a type never
+                // changes; it is no `Qundef`.
+                let kind = unsafe { $kind::new_unchecked(Value::from_raw(c)) };
+                debug_assert!($kind::new(kind.as_value()).is_some());
+                kind
+            }
+        }
+    )*};
+}
+
+from_c_kind!(Str, Ary, Hsh, Flo, Int, Sym, Cls, Mdl);
+
 macro_rules! raising {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
         #[doc = concat!("`", stringify!($name), "`, inside the protection.")]
@@ -315,37 +337,37 @@ safe_raising! {
     fn rb_exc_new_str(etype: Exc, str_: Str) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
-    fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
-    fn rb_enc_associate(obj: Str, enc: Enc) -> Value;
+    fn rb_ary_new_capa(capa: core::ffi::c_long) -> Ary;
+    fn rb_enc_associate(obj: Str, enc: Enc) -> Str;
     fn rb_enc_from_encoding(enc: Enc) -> Value;
-    fn rb_str_encode(str_: Str, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Value;
+    fn rb_str_encode(str_: Str, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Str;
     fn rb_autoload_p(space: Nsp, name: Id) -> Value;
     fn rb_const_defined_at(space: Nsp, name: Id) -> core::ffi::c_int;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
     fn rb_const_set(space: Nsp, name: Id, val: Value);
-    fn rb_define_class_under(outer: Nsp, name: AsciiName, super_: Cls) -> Value;
-    fn rb_define_module(name: AsciiName) -> Value;
-    fn rb_define_module_under(outer: Nsp, name: AsciiName) -> Value;
+    fn rb_define_class_under(outer: Nsp, name: AsciiName, super_: Cls) -> Cls;
+    fn rb_define_module(name: AsciiName) -> Mdl;
+    fn rb_define_module_under(outer: Nsp, name: AsciiName) -> Mdl;
     fn rb_include_module(klass: Nsp, module: Mdl);
     fn rb_undef_alloc_func(klass: Cls);
     fn rb_ary_push(ary: Ary, elem: Value) -> Value;
     fn rb_enc_str_coderange(str_: Str) -> core::ffi::c_int;
-    fn rb_float_new(d: f64) -> Value;
+    fn rb_float_new(d: f64) -> Flo;
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_aset(hash: Hsh, key: Value, val: Value) -> Value;
-    fn rb_hash_new() -> Value;
-    fn rb_hash_new_capa(capa: core::ffi::c_long) -> Value;
-    fn rb_id2sym(id: Id) -> Value;
-    fn rb_ll2inum(num: core::ffi::c_longlong) -> Value;
-    fn rb_module_new() -> Value;
+    fn rb_hash_new() -> Hsh;
+    fn rb_hash_new_capa(capa: core::ffi::c_long) -> Hsh;
+    fn rb_id2sym(id: Id) -> Sym;
+    fn rb_ll2inum(num: core::ffi::c_longlong) -> Int;
+    fn rb_module_new() -> Mdl;
     fn rb_obj_freeze(obj: Value) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
-    fn rb_str_dup(str_: Str) -> Value;
+    fn rb_str_dup(str_: Str) -> Str;
     fn rb_str_locktmp(str_: Str) -> Value;
-    fn rb_sym2str(symbol: Sym) -> Value;
+    fn rb_sym2str(symbol: Sym) -> Str;
     fn rb_thread_check_ints();
-    fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Value;
+    fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Int;
     fn rb_yield(val: Value) -> Value;
 }
 
@@ -395,11 +417,11 @@ pub fn rb_ary_cat(_: &Protected, ary: Ary, vals: CValues<'_>) -> Value {
 
 /// `rb_ary_new_from_values`, inside the protection.
 #[inline(always)]
-pub fn rb_ary_new_from_values(_: &Protected, vals: CValues<'_>) -> Value {
+pub fn rb_ary_new_from_values(_: &Protected, vals: CValues<'_>) -> Ary {
     // SAFETY: `vals` valid for its length, by its type; the token is the
     // protection and the GVL.
     unsafe {
-        Value::from_raw(rb_sys::rb_ary_new_from_values(
+        FromC::from_c(rb_sys::rb_ary_new_from_values(
             vals.len().get(),
             vals.ptr().cast(),
         ))
@@ -462,10 +484,10 @@ pub fn rb_yield_values2(_: &Protected, vals: CArgs<'_>) -> Value {
 
 /// `rb_str_new`, inside the protection.
 #[inline(always)]
-pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
+pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
     // SAFETY: `bytes` valid for its length (or none, for a String left
     // unwritten), by its type; the token is the protection and the GVL.
-    unsafe { Value::from_raw(rb_sys::rb_str_new(bytes.ptr(), bytes.len().get())) }
+    unsafe { FromC::from_c(rb_sys::rb_str_new(bytes.ptr(), bytes.len().get())) }
 }
 
 /// `rb_utf8_str_new(NULL, len)`, inside the protection: a UTF-8 String of
@@ -477,19 +499,19 @@ pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
 /// written or its length set to 0: its buffer holds whatever the allocation
 /// held, and nothing but `rb_utf8_str_new` with bytes may be given it.
 #[inline(always)]
-pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Value> {
+pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str> {
     let len = crate::int::Length::new(len)?;
     // SAFETY: a null pointer is what the C takes for an unwritten String; the
     // caller's contract for what follows; the token is the protection and the
     // GVL.
-    Some(unsafe { Value::from_raw(rb_sys::rb_utf8_str_new(core::ptr::null(), len.get())) })
+    Some(unsafe { FromC::from_c(rb_sys::rb_utf8_str_new(core::ptr::null(), len.get())) })
 }
 
 /// `rb_utf8_str_new`, inside the protection.
 #[inline(always)]
-pub fn rb_utf8_str_new(_: &Protected, bytes: CBytes<'_>) -> Value {
+pub fn rb_utf8_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
     // SAFETY: as `rb_str_new`.
-    unsafe { Value::from_raw(rb_sys::rb_utf8_str_new(bytes.ptr(), bytes.len().get())) }
+    unsafe { FromC::from_c(rb_sys::rb_utf8_str_new(bytes.ptr(), bytes.len().get())) }
 }
 
 /* ---- the method definitions: a name, and a function with its arity ---- */
@@ -556,11 +578,11 @@ pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> Option<Enc> {
 
 /// `rb_enc_interned_str`, inside the protection.
 #[inline(always)]
-pub fn rb_enc_interned_str(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Value {
+pub fn rb_enc_interned_str(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Str {
     // SAFETY: `bytes` valid for its length, a live encoding, by their types;
     // the token is the protection and the GVL.
     unsafe {
-        Value::from_raw(rb_sys::rb_enc_interned_str(
+        FromC::from_c(rb_sys::rb_enc_interned_str(
             bytes.ptr(),
             bytes.len().get(),
             enc.as_ptr(),
@@ -600,7 +622,7 @@ pub fn rb_hash_lookup2(_: &Protected, hash: Hsh, key: Value) -> Option<Value> {
 /// Bignum, as a new US-ASCII String. The base is fixed at 10, as every
 /// caller has it.
 #[inline(always)]
-pub fn rb_big2str(_: &Protected, x: Big) -> Value {
+pub fn rb_big2str(_: &Protected, x: Big) -> Str {
     // SAFETY: a Bignum, which `Big` proves; a valid base; the token is the
     // protection and the GVL.
     unsafe { FromC::from_c(rb_sys::rb_big2str(x.into_c(), 10)) }
@@ -624,10 +646,10 @@ pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
 /// base is fixed: the C reverses a negative base's sign before it checks it,
 /// which overflows for `INT_MIN`.
 #[inline(always)]
-pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Value {
+pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Int {
     // SAFETY: a String, by its kind; base 10 and `badcheck` are the C's own
     // values; the token is the protection and the GVL.
-    unsafe { Value::from_raw(rb_sys::rb_str_to_inum(str_.into_c(), 10, 1)) }
+    unsafe { FromC::from_c(rb_sys::rb_str_to_inum(str_.into_c(), 10, 1)) }
 }
 
 /// `rb_ivar_set`, inside the protection.

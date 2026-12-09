@@ -61,50 +61,6 @@ pub(crate) use protect::{
     exc_raise, forget_errinfo, keeping_errinfo, pending_exit, reset_pending_exit, resume,
 };
 
-/* ---- what the value-level wrappers share ---- */
-
-/// A typed handle a C call makes, with the words for a call that made
-/// another kind: the pair is here once, so no wrapper words one type's
-/// failure with another's.
-trait Made: Sized {
-    /// The whole message, a literal: [`typed`] runs on the path that raises
-    /// a caught panic, which must stay `fmt`-free (`rake no_unwind`).
-    const NOT_MADE: &'static str;
-    /// `v` as this type, if it is one.
-    fn of(v: Value) -> Option<Self>;
-}
-
-macro_rules! made {
-    ($($ty:ident => $what:literal,)*) => {$(
-        impl Made for $ty {
-            const NOT_MADE: &'static str = concat!("a C call made no ", $what);
-            #[inline]
-            fn of(v: Value) -> Option<$ty> {
-                $ty::from_value(v)
-            }
-        }
-    )*};
-}
-
-made! {
-    RString => "String",
-    RArray => "Array",
-    RHash => "Hash",
-    RClass => "Class",
-    RModule => "Module",
-    Symbol => "Symbol",
-    Integer => "Integer",
-    Float => "Float",
-}
-
-/// The live value a wrapped C call returned, as a `T` - checked to be one, so
-/// a C function that answered with another kind is an error, not a value read
-/// as the wrong type.
-#[inline]
-fn typed<T: Made>(v: nupur_sys::value::Value) -> Result<T, Error> {
-    T::of(Value::from_sys(v)).ok_or_else(|| crate::rb::error::internal_error(T::NOT_MADE))
-}
-
 /// Whether a text of `len` bytes has a length a `long` holds:
 /// `int::capacity` answers the largest `long` for one past it, so a call
 /// handed that would read a text cut short.

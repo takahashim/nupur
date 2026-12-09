@@ -211,30 +211,30 @@ fn run_in(
                     Op::Str(t) => {
                         let b = nupur_sys::c_args::CBytes::new(t)
                             .ok_or(Halt::Refused("makes a string too large"))?;
-                        Some(c::rb_utf8_str_new(inside, b))
+                        Some(c::rb_utf8_str_new(inside, b).as_value())
                     }
                     Op::Interned(t) => {
                         fits(t)?;
                         let b = nupur_sys::c_args::CBytes::new(t)
                             .ok_or(Halt::Refused("makes a string too large"))?;
-                        Some(c::rb_enc_interned_str(inside, b, utf8))
+                        Some(c::rb_enc_interned_str(inside, b, utf8).as_value())
                     }
                     Op::Symbol(t) => {
                         fits(t)?;
                         let b = nupur_sys::c_args::CBytes::new(t)
                             .ok_or(Halt::Refused("makes a string too large"))?;
                         let id = c::rb_intern3(inside, b, utf8);
-                        Some(c::rb_id2sym(inside, id))
+                        Some(c::rb_id2sym(inside, id).as_value())
                     }
-                    Op::Int(n) => Some(c::rb_ll2inum(inside, n)),
-                    Op::Float(f) => Some(c::rb_float_new(inside, f)),
+                    Op::Int(n) => Some(c::rb_ll2inum(inside, n).as_value()),
+                    Op::Float(f) => Some(c::rb_float_new(inside, f).as_value()),
                     Op::Array(n) => {
                         let (from, n) = take(top, n, fl)?;
                         let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes an Array too large"))?;
                         let a = c::rb_ary_new_from_values(inside, vals);
                         top = from;
-                        Some(a)
+                        Some(a.as_value())
                     }
                     Op::ArrayExtend(n) => {
                         let (from, n) = take(top, n, fl + 1)?;
@@ -254,9 +254,8 @@ fn run_in(
                             return Err(Halt::Refused("opens more Hashes than a machine keeps"));
                         }
                         let (from, n) = pairs_at(top, pairs, fl)?;
-                        let h = c::rb_hash_new_capa(inside, capacity(n / 2));
-                        // SAFETY: `rb_hash_new_capa` made a Hash.
-                        let hs = nupur_sys::non_raising::Hsh::new_unchecked(h);
+                        let hs = c::rb_hash_new_capa(inside, capacity(n / 2));
+                        let h = hs.as_value();
                         // `n` is twice the pairs: even.
                         let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes a Hash too large"))?;
