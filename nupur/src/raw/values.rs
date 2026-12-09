@@ -307,7 +307,8 @@ pub(crate) fn int_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
     /* A Fixnum is the value's own bits: no allocation, nothing to raise, no
      * protected call - the common case (a length, an index, a count). */
     if let Some(v) = ruby.sys().fixnum(n) {
-        return Ok(Integer::from_known(Value::from_sys(v)));
+        // SAFETY: a Fixnum, as `fixnum` made it.
+        return Ok(unsafe { Integer::from_known(Value::from_sys(v)) });
     }
     bignum_from_i64(ruby, n)
 }
@@ -326,7 +327,8 @@ fn bignum_from_i64(_: &Ruby, n: i64) -> Result<Integer, Error> {
 pub(crate) fn int_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
     /* As `int_from_i64`. */
     if let Some(v) = ruby.sys().posfixnum(n) {
-        return Ok(Integer::from_known(Value::from_sys(v)));
+        // SAFETY: a Fixnum, as `posfixnum` made it.
+        return Ok(unsafe { Integer::from_known(Value::from_sys(v)) });
     }
     bignum_from_u64(ruby, n)
 }
@@ -345,7 +347,8 @@ pub(crate) fn float_new(ruby: &Ruby, f: f64) -> Result<Float, Error> {
     /* A flonum is the value's own bits, as a Fixnum is: no allocation,
      * nothing to raise, no protected call. */
     if let Some(v) = ruby.sys().flonum(f) {
-        return Ok(Float::from_known(Value::from_sys(v)));
+        // SAFETY: a flonum, as `flonum` made it.
+        return Ok(unsafe { Float::from_known(Value::from_sys(v)) });
     }
     heap_float(ruby, f)
 }
@@ -358,46 +361,27 @@ fn heap_float(_: &Ruby, f: f64) -> Result<Float, Error> {
     typed::<Float>(v)
 }
 
-/// `n` for one of the `big2*` calls, which read a Bignum's header
-/// unchecked, so a Fixnum (an immediate, no header at all) would be read as
-/// memory: the internal error instead. Their callers answer a Fixnum
-/// themselves, so this is the check the C does not make, not a branch any
-/// value takes.
-fn bignum_or_refuse(n: Integer) -> Result<nupur_sys::value::Value, Error> {
-    if n.is_fixnum() {
-        return Err(crate::rb::error::internal_error(
-            "a Fixnum handed to a call that reads a Bignum",
-        ));
-    }
-    Ok(n.as_sys())
-}
-
-/// `rb_big2ll`: raises `RangeError` past an `i64`. For a Bignum only (a
-/// Fixnum is refused, [`bignum_or_refuse`]); `Integer::to_i64` answers a
-/// Fixnum itself.
-pub(crate) fn big2ll(n: Integer) -> Result<i64, Error> {
-    let n = bignum_or_refuse(n)?;
+/// `rb_big2ll`: raises `RangeError` past an `i64`. Of a Bignum, which
+/// `Integer::split` found; a Fixnum is no [`Big`](nupur_sys::non_raising::Big).
+pub(crate) fn big2ll(n: nupur_sys::non_raising::Big) -> Result<i64, Error> {
     Ok(i64::from(call(|inside| unsafe {
         nupur_sys::raising::rb_big2ll(inside, n)
     })?))
 }
 
-/// `rb_big2ull`: raises `RangeError` past a `u64`. For a non-negative Bignum
-/// only: a Fixnum is refused ([`bignum_or_refuse`]), and a negative one
-/// would wrap, which `Integer::to_u64`, its one caller, refuses first; it
-/// answers a Fixnum itself.
-pub(crate) fn big2ull(n: Integer) -> Result<u64, Error> {
-    let n = bignum_or_refuse(n)?;
+/// `rb_big2ull`: raises `RangeError` past a `u64`. For a non-negative
+/// Bignum only: a negative one would wrap, which `Integer::to_u64`, its one
+/// caller, refuses first.
+pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
     Ok(u64::from(call(|inside| unsafe {
         nupur_sys::raising::rb_big2ull(inside, n)
     })?))
 }
 
 /// `rb_big2str(n, 10)`: a Bignum's decimal digits, as a new US-ASCII String.
-/// Raises `NoMemoryError`. For a Bignum only (a Fixnum is refused,
-/// [`bignum_or_refuse`]); `Integer::to_decimal` writes a Fixnum itself.
-pub(crate) fn big2str(n: Integer) -> Result<RString, Error> {
-    let n = bignum_or_refuse(n)?;
+/// Raises `NoMemoryError`. Of a Bignum, which `Integer::split` found;
+/// `Integer::to_decimal` writes a Fixnum itself.
+pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> {
     let v = call_allocating(|inside| unsafe { nupur_sys::raising::rb_big2str(inside, n, 10) })?;
     typed::<RString>(v)
 }

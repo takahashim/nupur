@@ -34,6 +34,7 @@
 use core::ffi::{c_int, c_void};
 
 use crate::data_type::DataType;
+use crate::non_raising::Big;
 use crate::protect::Protected;
 use crate::value::Value;
 use crate::{rb_encoding, size_t, ID};
@@ -51,6 +52,14 @@ impl<T> IntoC<T> for T {
     #[inline(always)]
     fn into_c(self) -> T {
         self
+    }
+}
+
+/// A Bignum, which the `big*` calls read unchecked: its `VALUE`.
+impl IntoC<VALUE> for Big {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
     }
 }
 
@@ -200,9 +209,9 @@ raising! {
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;
     fn rb_ary_new_from_values(n: core::ffi::c_long, elts: *const Value) -> Value;
     fn rb_ary_push(ary: Value, elem: Value) -> Value;
-    fn rb_big2ll(arg1: Value) -> core::ffi::c_longlong;
-    fn rb_big2str(x: Value, base: core::ffi::c_int) -> Value;
-    fn rb_big2ull(arg1: Value) -> core::ffi::c_ulonglong;
+    fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
+    fn rb_big2str(x: Big, base: core::ffi::c_int) -> Value;
+    fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
     fn rb_autoload_p(space: Value, name: ID) -> Value;
     fn rb_check_typeddata(obj: Value, data_type: &DataType) -> *mut c_void;

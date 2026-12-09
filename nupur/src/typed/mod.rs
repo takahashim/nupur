@@ -51,7 +51,7 @@ use core::ffi::CStr;
 use core::marker::PhantomData;
 
 use crate::rb::value::AsSys;
-use crate::rb::{Error, ReprValue, Value};
+use crate::rb::{Error, RHash, ReprValue, Value};
 use crate::table::IntTable;
 use nupur_sys::value::Root as Slot;
 
@@ -491,9 +491,8 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Typed<T, N, M> {
     #[inline]
     pub fn table<const I: usize>(&self) -> IntTable {
         const { assert!(I < M, "no such table") };
-        // SAFETY: a table slot holds the live hidden Hash the object marks.
-        IntTable::kept(Value::from_sys(unsafe {
-            self.envelope().tables[I].value()
-        }))
+        // SAFETY: a table slot holds the live hidden Hash the object was
+        // made with and marks.
+        IntTable(unsafe { RHash::from_known(Value::from_sys(self.envelope().tables[I].value())) })
     }
 }

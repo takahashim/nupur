@@ -9,7 +9,7 @@
 //! (`ReprValue`: a value is `!Send` and made only where a token is), or a
 //! handle of the layer's that is made only from one of those (`Encoding`,
 //! `Typed`, `Unwritten`), or `nupur_sys`'s own proofs (its `Value`, the
-//! kinds of one - `Str`, `Ary`, `Flo` - and `Ruby`, and `Protected`, inside
+//! kinds of one - `Str`, `Ary`, `Flo`, `Hsh`, `Int`, `Big` - and `Ruby`, and `Protected`, inside
 //! which the GVL is held), or such a `self`. So a function whose
 //! body calls `rb_sys::` - or an `unsafe fn` of `nupur_sys`, whose contract
 //! is the GVL (`nupur_sys::protect::call`) - must take one of them - checked on every function
@@ -44,6 +44,9 @@ const PROOF_TYPES: &[&str] = &[
     "Str",
     "Ary",
     "Flo",
+    "Hsh",
+    "Int",
+    "Big",
 ];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {

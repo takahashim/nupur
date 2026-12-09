@@ -105,7 +105,7 @@ pub trait ReprValue: Copy {
     #[inline]
     fn has_class(self, class: RClass) -> bool {
         let v = self.as_value().0;
-        non_raising::header_klass(v).is_some_and(|k| k.is(class.as_value().0))
+        non_raising::header_klass_is(v, class.as_value().0)
     }
 
     /// `Ok` unfrozen, and Ruby's own `FrozenError` frozen - the message
@@ -169,6 +169,7 @@ macro_rules! handle {
 
             /// `v`, which the caller knows to be one: a value this layer
             /// made as one, or a Ruby global of that kind.
+            ///
             #[inline]
             #[allow(dead_code)]
             pub(crate) fn from_known(v: Value) -> $name {
@@ -208,11 +209,15 @@ macro_rules! proven {
 
             /// `v`, which the caller knows to be one: a value this layer
             /// made as one, or a Ruby global of that kind.
+            ///
+            /// # Safety
+            /// `v` is of this type: its tag was just read, or the layer made
+            /// it as one. A type never changes after the object is made.
             #[inline]
             #[allow(dead_code)]
-            pub(crate) fn from_known(v: Value) -> $name {
+            pub(crate) unsafe fn from_known(v: Value) -> $name {
                 debug_assert!(<$kind>::new(v.0).is_some());
-                // SAFETY: the caller knows `v` is one; its type never changes.
+                // SAFETY: the caller's.
                 $name(unsafe { <$kind>::new_unchecked(v.0) })
             }
 
@@ -243,20 +248,20 @@ proven!(
     RArray,
     non_raising::Ary
 );
-handle!(
+proven!(
     /// A Hash.
     RHash,
-    |v| of_type(v, ruby_value_type::RUBY_T_HASH)
+    non_raising::Hsh
 );
 handle!(
     /// A Symbol, static or dynamic.
     Symbol,
     |v| non_raising::symbol_p(v.0)
 );
-handle!(
+proven!(
     /// An Integer: a Fixnum or a Bignum.
     Integer,
-    |v| non_raising::integer_type_p(v.0)
+    non_raising::Int
 );
 proven!(
     /// A Float.
@@ -352,8 +357,7 @@ impl RHash {
     /// The number of pairs.
     #[inline]
     pub fn len(self) -> usize {
-        /* A Hash, by type: never `None`. */
-        non_raising::rhash_size(self.0 .0).unwrap_or(0)
+        non_raising::hash_len(self.0)
     }
 
     /// Empty?
@@ -465,13 +469,20 @@ impl Value {
             T::RUBY_T_NIL => Kind::Nil,
             T::RUBY_T_TRUE => Kind::True,
             T::RUBY_T_FALSE => Kind::False,
-            T::RUBY_T_FIXNUM => Kind::Fixnum(Integer(self)),
-            T::RUBY_T_BIGNUM => Kind::Bignum(Integer(self)),
-            T::RUBY_T_FLOAT => Kind::Float(Float::from_known(self)),
-            T::RUBY_T_STRING => Kind::String(RString::from_known(self)),
+            /* Each arm's tag was just read: the value is of that type. */
+            // SAFETY: as the match says.
+            T::RUBY_T_FIXNUM => Kind::Fixnum(unsafe { Integer::from_known(self) }),
+            // SAFETY: as above.
+            T::RUBY_T_BIGNUM => Kind::Bignum(unsafe { Integer::from_known(self) }),
+            // SAFETY: as above.
+            T::RUBY_T_FLOAT => Kind::Float(unsafe { Float::from_known(self) }),
+            // SAFETY: as above.
+            T::RUBY_T_STRING => Kind::String(unsafe { RString::from_known(self) }),
             T::RUBY_T_SYMBOL => Kind::Symbol(Symbol(self)),
-            T::RUBY_T_ARRAY => Kind::Array(RArray::from_known(self)),
-            T::RUBY_T_HASH => Kind::Hash(RHash(self)),
+            // SAFETY: as above.
+            T::RUBY_T_ARRAY => Kind::Array(unsafe { RArray::from_known(self) }),
+            // SAFETY: as above.
+            T::RUBY_T_HASH => Kind::Hash(unsafe { RHash::from_known(self) }),
             _ => Kind::Other,
         }
     }

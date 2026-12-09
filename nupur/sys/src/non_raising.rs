@@ -105,14 +105,33 @@ unsafe fn rbasic_flags(v: Value) -> usize {
     crate::int::word(unsafe { (*rbasic(v)).flags })
 }
 
+/// A heap object's `RBasic::klass` word, raw: `None` for an immediate,
+/// which has no header; 0 for a hidden object, which has no class.
+#[inline(always)]
+fn header_klass_word(v: Value) -> Option<VALUE> {
+    // SAFETY: a heap object, as `special_const_p` has just found.
+    (!special_const_p(v)).then(|| unsafe { (*rbasic(v)).klass })
+}
+
 /// A heap object's class as its header holds it (`RBasic::klass`): no
 /// method call, no singleton class made. `None` for an immediate, which
-/// has no header.
+/// has no header, and for a hidden object, which has no class - a zero
+/// word is no `Value` of Ruby's (it is `false`).
 #[inline(always)]
 pub fn header_klass(v: Value) -> Option<Value> {
-    // SAFETY: a heap object, as `special_const_p` has just found; the class
-    // lives as long as its instance.
-    (!special_const_p(v)).then(|| unsafe { Value::from_raw((*rbasic(v)).klass) })
+    // SAFETY: a heap object with a class, which lives as long as its
+    // instance.
+    header_klass_word(v)
+        .filter(|&k| k != 0)
+        .map(|k| unsafe { Value::from_raw(k) })
+}
+
+/// Whether a heap object's header holds `class` as its class: no method
+/// call, no singleton class made. `false` for an immediate, and for a hidden
+/// object (a class is never the zero word).
+#[inline(always)]
+pub fn header_klass_is(v: Value, class: Value) -> bool {
+    header_klass_word(v) == Some(class.as_raw())
 }
 
 /// Whether `v` is a hidden object: a heap object whose header holds no
@@ -120,7 +139,7 @@ pub fn header_klass(v: Value) -> Option<Value> {
 /// immediate is not.
 #[inline(always)]
 pub fn hidden_p(v: Value) -> bool {
-    header_klass(v).is_some_and(|k| k.as_raw() == 0)
+    header_klass_word(v) == Some(0)
 }
 
 /// Whether `v` is marked shareable between Ractors: an immediate, or a heap
@@ -183,16 +202,6 @@ pub fn fixnum_p(v: Value) -> bool {
     get_default().fixnum_p(v.as_raw())
 }
 
-/// A Fixnum's value (`RB_FIX2LONG`, in Rust's width), or `None` for any
-/// other value: the shift is made only of one, so no caller can make it of
-/// a pointer's or a special constant's bits.
-#[inline(always)]
-pub fn fixnum_value(v: Value) -> Option<i64> {
-    let api = get_default();
-    api.fixnum_p(v.as_raw())
-        .then(|| i64::from(api.fix2long(v.as_raw())))
-}
-
 /// `RB_OBJ_FROZEN`: an immediate (a Fixnum, a Symbol, `nil`) is always
 /// frozen, and only a heap object has a header to read.
 #[inline(always)]
@@ -229,14 +238,6 @@ pub fn float_type_p(v: Value) -> bool {
     unsafe { get_default().float_type_p(v.as_raw()) }
 }
 
-/// `RBIGNUM_NEGATIVE_P`: `None` for anything but a Bignum.
-#[inline(always)]
-pub fn bignum_negative_p(v: Value) -> Option<bool> {
-    // SAFETY: a Bignum, as the type just read says.
-    (rb_type(v) == ruby_value_type::RUBY_T_BIGNUM)
-        .then(|| unsafe { get_default().bignum_negative_p(v.as_raw()) })
-}
-
 #[inline(always)]
 unsafe fn rstring_len(v: Value) -> usize {
     // SAFETY: the caller's: a live String.
@@ -253,14 +254,6 @@ unsafe fn rstring_ptr(v: Value) -> *const core::ffi::c_char {
 unsafe fn rarray_len(v: Value) -> usize {
     // SAFETY: the caller's: a live Array.
     crate::int::len(unsafe { get_default().rarray_len(v.as_raw()) })
-}
-
-/// `RHASH_SIZE`: `None` for anything but a Hash.
-#[inline(always)]
-pub fn rhash_size(v: Value) -> Option<usize> {
-    // SAFETY: a Hash, as the type just read says.
-    (rb_type(v) == ruby_value_type::RUBY_T_HASH)
-        .then(|| unsafe { get_default().rhash_size(v.as_raw()) })
 }
 
 /// `RTYPEDDATA_GET_DATA`.
@@ -443,25 +436,6 @@ pub unsafe fn obj_is_kind_of_module(v: Value, module: Value) -> bool {
 pub unsafe fn class_inherited_p_of_modules(sub: Value, sup: Value) -> bool {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_class_inherited_p(sub.as_raw(), sup.as_raw()) == QTRUE }
-}
-
-/// `rb_absint_size` of an Integer: the bytes its magnitude takes. Reads its
-/// digits, converts nothing.
-///
-/// # Safety
-///
-/// `v` is an Integer.
-#[inline(always)]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        raising_call_outside_protect,
-        reason = "its raise is for a non-Integer, converted by `#to_int`; the contract is an Integer"
-    )
-)]
-pub unsafe fn absint_size_of_integer(v: Value) -> size_t {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_absint_size(v.as_raw(), core::ptr::null_mut()) }
 }
 
 /// `rb_str_set_len(str, 0)` of a String just made: empty it.
@@ -711,4 +685,82 @@ pub fn array_get(a: Ary, i: usize) -> Option<Value> {
 pub fn float_value(f: Flo) -> f64 {
     // SAFETY: a Float (flonum or heap), by its kind.
     unsafe { get_default().num2dbl(f.0.as_raw()) }
+}
+
+kind!(
+    /// A Hash.
+    Hsh,
+    |v| rb_type(v) == ruby_value_type::RUBY_T_HASH
+);
+kind!(
+    /// An Integer: a Fixnum or a Bignum.
+    Int,
+    integer_type_p
+);
+
+/// `RHASH_SIZE`.
+#[inline(always)]
+pub fn hash_len(h: Hsh) -> usize {
+    // SAFETY: a Hash, by its kind.
+    unsafe { get_default().rhash_size(h.0.as_raw()) }
+}
+
+/// An Integer found to be a Bignum: a heap object whose header the `big*`
+/// calls read. Made only by [`Int::split`].
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct Big(Value);
+
+impl Big {
+    /// The value, as the plain one.
+    #[inline(always)]
+    pub const fn as_value(self) -> Value {
+        self.0
+    }
+}
+
+/// What an [`Int`] is, found by the one test of its tag.
+#[derive(Clone, Copy)]
+pub enum IntKind {
+    /// A Fixnum, with its value.
+    Fixnum(i64),
+    /// A Bignum.
+    Bignum(Big),
+}
+
+impl Int {
+    /// A Fixnum with its value, or a Bignum: the Integer's one branch, which
+    /// the reads that follow rest on.
+    #[inline(always)]
+    pub fn split(self) -> IntKind {
+        let api = get_default();
+        if api.fixnum_p(self.0.as_raw()) {
+            IntKind::Fixnum(i64::from(api.fix2long(self.0.as_raw())))
+        } else {
+            /* An Integer that is no Fixnum is a Bignum. */
+            IntKind::Bignum(Big(self.0))
+        }
+    }
+}
+
+/// `RBIGNUM_NEGATIVE_P`.
+#[inline(always)]
+pub fn bignum_negative_p(b: Big) -> bool {
+    // SAFETY: a Bignum, by its kind.
+    unsafe { get_default().bignum_negative_p(b.0.as_raw()) }
+}
+
+/// `rb_absint_size` of a Bignum: the bytes its magnitude takes. Reads its
+/// digits, converts nothing.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "its raise is for a non-Integer, converted by `#to_int`; a Big is one"
+    )
+)]
+pub fn bignum_absint_size(b: Big) -> size_t {
+    // SAFETY: a Bignum, by its kind.
+    unsafe { rb_sys::rb_absint_size(b.0.as_raw(), core::ptr::null_mut()) }
 }

@@ -251,6 +251,8 @@ fn run_in(
                         }
                         let (from, n) = pairs_at(top, pairs, fl)?;
                         let h = c::rb_hash_new_capa(inside, capacity(n / 2));
+                        // SAFETY: `rb_hash_new_capa` made a Hash.
+                        let hs = nupur_sys::non_raising::Hsh::new_unchecked(h);
                         c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
                         // SAFETY: `from < cap`: the slot of a value it held.
                         base.add(from).write(Value::from_sys(h));
@@ -262,7 +264,7 @@ fn run_in(
                                 nopen += 1;
                             }
                         }
-                        if unique && nupur_sys::non_raising::rhash_size(h) != Some(n / 2) {
+                        if unique && nupur_sys::non_raising::hash_len(hs) != n / 2 {
                             return Err(Halt::Duplicate);
                         }
                         None
@@ -276,12 +278,14 @@ fn run_in(
                             return Err(Halt::Refused("extends no open Hash"));
                         }
                         let h = at(top, fl - 1)?;
-                        let Some(before) = nupur_sys::non_raising::rhash_size(h) else {
+                        /* Found a Hash once, for the sizes before and after. */
+                        let Some(hs) = nupur_sys::non_raising::Hsh::new(h) else {
                             return Err(Halt::Refused("extends no open Hash"));
                         };
+                        let before = nupur_sys::non_raising::hash_len(hs);
                         c::rb_hash_bulk_insert(inside, capacity(n), ptr(from), h);
                         top = from;
-                        if unique && nupur_sys::non_raising::rhash_size(h) != Some(before + n / 2) {
+                        if unique && nupur_sys::non_raising::hash_len(hs) != before + n / 2 {
                             return Err(Halt::Duplicate);
                         }
                         None

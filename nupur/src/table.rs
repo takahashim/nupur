@@ -18,7 +18,7 @@ use crate::rb::{Error, RHash, ReprValue, Ruby, Value};
 
 /// A Hash keyed by small non-negative integers ([module docs](self)).
 #[derive(Clone, Copy)]
-pub struct IntTable(RHash);
+pub struct IntTable(pub(crate) RHash);
 
 impl IntTable {
     /// An empty table, hidden from `ObjectSpace` from the moment it is made:
@@ -26,13 +26,6 @@ impl IntTable {
     /// Ruby code - a hidden object has no class - only to an owner's slot.
     pub fn new_hidden(ruby: &Ruby) -> Result<IntTable, Error> {
         crate::raw::hidden_hash_new(ruby).map(IntTable)
-    }
-
-    /// The table `v` is, read back from the table slot its owner keeps it
-    /// in ([`crate::typed::Typed::table`]), where only a table is written.
-    #[inline]
-    pub(crate) fn kept(v: Value) -> IntTable {
-        IntTable(RHash::from_known(v))
     }
 
     /// The table as a value. The layer's alone: a hidden object has no
