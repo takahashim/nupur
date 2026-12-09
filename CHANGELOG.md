@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys`: the exception-class globals (`rb_eRuntimeError`, ...) answer
+  `Exc`, a class proved to derive from `Exception`, and `rb_exc_new_str` is
+  safe over `Exc` and `Str`.
 - `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
   is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
   `Option<Value>`.

@@ -16,10 +16,9 @@ pub(crate) fn exception_new(
     class: ExceptionClass,
     msg: &[u8],
 ) -> Result<Value, Error> {
-    let s = utf8_str_new(ruby, msg)?.as_sys();
-    let class = class.as_sys();
-    let exc =
-        call_allocating(|inside| unsafe { nupur_sys::raising::rb_exc_new_str(inside, class, s) })?;
+    let s = utf8_str_new(ruby, msg)?.proof();
+    let class = class.proof();
+    let exc = call_allocating(|inside| nupur_sys::raising::rb_exc_new_str(inside, class, s))?;
     Ok(Value::from_sys(exc))
 }
 

@@ -35,7 +35,7 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Cls, Enc, Hsh, Mdl, Nsp, Str, Sym};
+use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Hsh, Mdl, Nsp, Str, Sym};
 use crate::protect::Protected;
 use crate::size_t;
 use crate::value::{Id, Value};
@@ -86,6 +86,13 @@ impl IntoC<VALUE> for Str {
 }
 
 impl IntoC<VALUE> for Sym {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Exc {
     #[inline(always)]
     fn into_c(self) -> VALUE {
         self.as_value().as_raw()
@@ -297,7 +304,6 @@ raising! {
     fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
-    fn rb_exc_new_str(etype: Value, str_: Value) -> Value;
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
@@ -306,6 +312,7 @@ raising! {
 }
 
 safe_raising! {
+    fn rb_exc_new_str(etype: Exc, str_: Str) -> Value;
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Value;

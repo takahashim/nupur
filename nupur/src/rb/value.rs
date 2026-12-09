@@ -146,12 +146,6 @@ impl<T: ReprValue> AsSys for T {
     }
 }
 
-/// The value of a type `rb_type` names.
-#[inline]
-fn of_type(v: Value, t: ruby_value_type) -> bool {
-    non_raising::rb_type(v.0) == t
-}
-
 macro_rules! handle {
     ($(#[$doc:meta])* $name:ident, $test:expr) => {
         $(#[$doc])*
@@ -286,23 +280,24 @@ proven!(
     RModule,
     non_raising::Mdl
 );
-handle!(
+proven!(
     /// A Class deriving from `Exception`, for raising.
     ExceptionClass,
-    /* `rb_eException` read directly, not through `Ruby::exception_exception`:
-     * that is an `ExceptionClass::from_known`, whose debug assertion is this
-     * test, so a debug build would recurse without end. */
-    |v| of_type(v, ruby_value_type::RUBY_T_CLASS)
-        && class_inherits(v, Value::from_sys(non_raising::rb_eException(v.0.ruby())))
+    non_raising::Exc
 );
 
 impl ExceptionClass {
+    /// The class `nupur_sys` proved an exception class: one of Ruby's own
+    /// globals, or one found by [`ExceptionClass::from_value`].
+    #[inline(always)]
+    pub(crate) fn from_proof(e: non_raising::Exc) -> ExceptionClass {
+        ExceptionClass(e)
+    }
+
     /// The Class it is: an exception class is a Class by its test.
     #[inline]
     pub(crate) fn as_class(self) -> RClass {
-        // SAFETY: an `ExceptionClass` is a Class (`RUBY_T_CLASS`) by its
-        // test, and a type never changes.
-        unsafe { RClass::from_known(self.0) }
+        RClass(self.0.as_cls())
     }
 }
 

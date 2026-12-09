@@ -310,6 +310,23 @@ globals! {
     rb_cRange,
     rb_cString,
     rb_cSymbol,
+}
+
+macro_rules! exception_globals {
+    ($($name:ident,)*) => {$(
+        #[doc = concat!("`", stringify!($name), "`, an exception class Ruby sets once at boot.")]
+        #[inline(always)]
+        #[allow(non_snake_case)]
+        pub fn $name(_: &Ruby) -> Exc {
+            // SAFETY: set at boot and never again, to a class deriving from
+            // `Exception` that lives as long as the process; a Ruby thread
+            // (the token) runs after boot.
+            unsafe { Exc::new_unchecked(Value::from_raw(rb_sys::$name)) }
+        }
+    )*};
+}
+
+exception_globals! {
     rb_eArgError,
     rb_eEncodingError,
     rb_eException,
@@ -678,6 +695,30 @@ kind!(
         ruby_value_type::RUBY_T_CLASS | ruby_value_type::RUBY_T_MODULE
     )
 );
+
+kind!(
+    /// A Class deriving from `Exception`: what `rb_exc_new_str` makes an
+    /// exception of.
+    Exc,
+    exception_class_p
+);
+
+/// Is `v` a Class that is `Exception` or derives from it?
+fn exception_class_p(v: Value) -> bool {
+    let Some(class) = Cls::new(v) else {
+        return false;
+    };
+    let exception = rb_eException(v.ruby()).as_cls().namespace();
+    class_inherited_p_of_modules(class.namespace(), exception)
+}
+
+impl Exc {
+    /// The Class it is: an exception class is a Class by its test.
+    #[inline(always)]
+    pub const fn as_cls(self) -> Cls {
+        Cls(self.0)
+    }
+}
 
 impl Cls {
     /// The Class as a namespace.

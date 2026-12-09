@@ -79,9 +79,16 @@ impl Ruby {
 
     /* The classes an `Error` can name are `error`'s (`builtins!`), which
      * makes their accessors; these two are ancestors no error is made of. */
-    globals! { ExceptionClass:
-        exception_exception => rb_eException,
-        exception_standard_error => rb_eStandardError,
+    /// `rb_eException`.
+    #[inline]
+    pub fn exception_exception(&self) -> ExceptionClass {
+        ExceptionClass::from_proof(nupur_sys::non_raising::rb_eException(self.sys()))
+    }
+
+    /// `rb_eStandardError`.
+    #[inline]
+    pub fn exception_standard_error(&self) -> ExceptionClass {
+        ExceptionClass::from_proof(nupur_sys::non_raising::rb_eStandardError(self.sys()))
     }
 
     globals! { RClass:

@@ -71,9 +71,7 @@ macro_rules! builtins {
                 #[doc = concat!("`", stringify!($global), "`.")]
                 #[inline]
                 pub fn $method(&self) -> ExceptionClass {
-                    ExceptionClass::from_known(Value::from_sys(
-                        nupur_sys::non_raising::$global(self.sys()),
-                    ))
+                    ExceptionClass::from_proof(nupur_sys::non_raising::$global(self.sys()))
                 }
             )*
         }
