@@ -266,11 +266,10 @@ pub unsafe fn keeping_errinfo<T>(f: impl FnOnce() -> T) -> T {
 unsafe fn restore_errinfo(before: VALUE) {
     // SAFETY: live, under the GVL (the contract).
     let v = unsafe { Value::from_raw(before) };
-    let exception = crate::non_raising::rb_eException(v.ruby()).as_value();
-    if v.is_nil()
-        || crate::non_raising::Nsp::new(exception)
-            .is_some_and(|e| crate::non_raising::obj_is_kind_of_module(v, e))
-    {
+    let exception = crate::non_raising::rb_eException(v.ruby())
+        .as_cls()
+        .namespace();
+    if v.is_nil() || crate::non_raising::obj_is_kind_of_module(v, exception) {
         // SAFETY: nil or an exception, which `rb_set_errinfo` takes
         // without raising.
         unsafe { rb_sys::rb_set_errinfo(before) };
