@@ -122,11 +122,20 @@ pub unsafe fn finish(f: impl FnOnce(&Ruby) -> Result<Value, Error>) -> Value {
             // SAFETY: the body answered an error, which the closure wrote
             // to `err`; read once.
             Ok(None) => unsafe { err.assume_init_read() },
-            Err(payload) => crate::rb::error::internal_error(crate::caught::panic_message(payload)),
+            Err(payload) => panicked(payload),
         };
         // SAFETY: the trampoline's last act; nothing is owned on the way.
         unsafe { raise(e, &ruby) }
     })
+}
+
+/// The internal error a panic becomes, its payload worded and dropped:
+/// what a method's body and each phase of `Init_` answer when one unwinds.
+/// Inlined into the trampolines, as `panic_message` is, or `rake no_unwind`
+/// cannot see that the call does not unwind.
+#[inline(always)]
+fn panicked(payload: Box<dyn core::any::Any + Send>) -> Error {
+    crate::rb::error::internal_error(crate::caught::panic_message(payload))
 }
 
 /// Raise `e`: its exception made and raised, or its exit resumed
@@ -514,44 +523,41 @@ pub unsafe fn run_init(
     crate::no_unwind::must_not_unwind::<crate::no_unwind::Init, _>(|| {
         // SAFETY: Ruby calls an extension's `Init_` on its thread, with the GVL.
         let ruby = unsafe { entry_token() };
-        match std::panic::catch_unwind(AssertUnwindSafe(|| check(&ruby))) {
-            Ok(Ok(())) => match std::panic::catch_unwind(AssertUnwindSafe(|| {
-                /* What the layer asks Ruby once, before any of the extension
-                 * runs - and after `check`, which is the first thing to
-                 * touch the interpreter. */
-                crate::encoding::init(&ruby);
-                init(&ruby)
-            })) {
-                /* Complete. An exit `init` dropped is still resumed, as
-                 * `finish` resumes a method's: a `throw`'s catcher waits, a
-                 * killed thread must end. */
-                Ok(Ok(())) => match crate::raw::pending_exit() {
-                    None => (),
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    Some(exit) => unsafe { raise(exit, &ruby) },
-                },
-                /* Stopped half-way: marked, then raised (an exit pending
-                 * goes first, `raise`). */
-                Ok(Err(e)) => {
-                    UNFINISHED.store(true, Ordering::Relaxed);
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    unsafe { raise(e, &ruby) }
-                }
-                Err(payload) => {
-                    UNFINISHED.store(true, Ordering::Relaxed);
-                    let e = crate::rb::error::internal_error(crate::caught::panic_message(payload));
-                    // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                    unsafe { raise(e, &ruby) }
-                }
-            },
+        if let Err(e) = phase(|| check(&ruby)) {
+            /* Nothing is defined yet: raised as it is, as a method's. */
             // SAFETY: `Init_`'s last act; nothing is owned on the way.
-            Ok(Err(e)) => unsafe { raise(e, &ruby) },
-            /* Nothing is defined yet: the panic is raised, as a method's. */
-            Err(payload) => {
-                let e = crate::rb::error::internal_error(crate::caught::panic_message(payload));
+            unsafe { raise(e, &ruby) }
+        }
+        let defined = phase(|| {
+            /* What the layer asks Ruby once, before any of the extension
+             * runs - and after `check`, which is the first thing to touch
+             * the interpreter. */
+            crate::encoding::init(&ruby);
+            init(&ruby)
+        });
+        match defined {
+            /* Complete. An exit `init` dropped is still resumed, as
+             * `finish` resumes a method's: a `throw`'s catcher waits, a
+             * killed thread must end. */
+            Ok(()) => match crate::raw::pending_exit() {
+                None => (),
+                // SAFETY: `Init_`'s last act; nothing is owned on the way.
+                Some(exit) => unsafe { raise(exit, &ruby) },
+            },
+            /* Stopped half-way: marked, then raised (an exit pending goes
+             * first, `raise`). */
+            Err(e) => {
+                UNFINISHED.store(true, Ordering::Relaxed);
                 // SAFETY: `Init_`'s last act; nothing is owned on the way.
                 unsafe { raise(e, &ruby) }
             }
         }
     })
+}
+
+/// Run one phase of `Init_`: its answer, or the internal error for a panic
+/// ([`panicked`]) - so whatever stops a phase is an `Err` to raise.
+#[inline(always)]
+fn phase(f: impl FnOnce() -> Result<(), Error>) -> Result<(), Error> {
+    std::panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|payload| Err(panicked(payload)))
 }
