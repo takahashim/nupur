@@ -189,15 +189,59 @@ macro_rules! handle {
     };
 }
 
-handle!(
+/// A handle that holds `nupur_sys`'s proof of its kind (`$kind`), made by
+/// the one test `from_value` runs: the reads of `nupur_sys` that need the
+/// kind take the proof, so none tests it again.
+macro_rules! proven {
+    ($(#[$doc:meta])* $name:ident, $kind:ty) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy)]
+        #[repr(transparent)]
+        pub struct $name($kind);
+
+        impl $name {
+            /// `v` as this type, or `None` when it is something else.
+            #[inline]
+            pub fn from_value(v: Value) -> Option<$name> {
+                <$kind>::new(v.0).map($name)
+            }
+
+            /// `v`, which the caller knows to be one: a value this layer
+            /// made as one, or a Ruby global of that kind.
+            #[inline]
+            #[allow(dead_code)]
+            pub(crate) fn from_known(v: Value) -> $name {
+                debug_assert!(<$kind>::new(v.0).is_some());
+                // SAFETY: the caller knows `v` is one; its type never changes.
+                $name(unsafe { <$kind>::new_unchecked(v.0) })
+            }
+
+            /// The proof of the kind, for `nupur_sys`'s reads.
+            #[inline(always)]
+            #[allow(dead_code)]
+            pub(crate) fn proof(self) -> $kind {
+                self.0
+            }
+        }
+
+        impl ReprValue for $name {
+            #[inline]
+            fn as_value(self) -> Value {
+                Value(self.0.as_value())
+            }
+        }
+    };
+}
+
+proven!(
     /// A String.
     RString,
-    |v| of_type(v, ruby_value_type::RUBY_T_STRING)
+    non_raising::Str
 );
-handle!(
+proven!(
     /// An Array.
     RArray,
-    |v| of_type(v, ruby_value_type::RUBY_T_ARRAY)
+    non_raising::Ary
 );
 handle!(
     /// A Hash.
@@ -214,10 +258,10 @@ handle!(
     Integer,
     |v| non_raising::integer_type_p(v.0)
 );
-handle!(
+proven!(
     /// A Float.
     Float,
-    |v| non_raising::float_type_p(v.0)
+    non_raising::Flo
 );
 handle!(
     /// A Range (or an instance of a subclass).
@@ -250,8 +294,7 @@ impl RString {
     /// The length in bytes.
     #[inline]
     pub fn len(self) -> usize {
-        /* A String, by type: never `None`. */
-        non_raising::string_len(self.0 .0).unwrap_or(0)
+        non_raising::string_len(self.0)
     }
 
     /// Empty?
@@ -268,9 +311,7 @@ impl RString {
     /// is held.
     #[inline]
     pub(crate) unsafe fn as_slice(&self) -> &[u8] {
-        let Some((p, n)) = non_raising::string_parts(self.0 .0) else {
-            return &[];
-        };
+        let (p, n) = non_raising::string_parts(self.0);
         if n == 0 || p.is_null() {
             return &[];
         }
@@ -283,8 +324,7 @@ impl RArray {
     /// The length.
     #[inline]
     pub fn len(self) -> usize {
-        /* An Array, by type: never `None`. */
-        non_raising::array_len(self.0 .0).unwrap_or(0)
+        non_raising::array_len(self.0)
     }
 
     /// Empty?
@@ -297,7 +337,8 @@ impl RArray {
     /// length check), raising nothing.
     #[inline]
     pub fn entry(self, i: usize) -> Value {
-        non_raising::array_get(self.0 .0, i).map_or_else(|| Value(self.0 .0.ruby().qnil()), Value)
+        non_raising::array_get(self.0, i)
+            .map_or_else(|| Value(self.0.as_value().ruby().qnil()), Value)
     }
 
     /// The elements, read one at a time, the length read afresh before
@@ -386,8 +427,7 @@ impl Float {
     /// As an `f64`.
     #[inline]
     pub fn to_f64(self) -> f64 {
-        /* A Float, by type: never `None`. */
-        non_raising::float_value(self.0 .0).unwrap_or(0.0)
+        non_raising::float_value(self.0)
     }
 }
 
@@ -427,10 +467,10 @@ impl Value {
             T::RUBY_T_FALSE => Kind::False,
             T::RUBY_T_FIXNUM => Kind::Fixnum(Integer(self)),
             T::RUBY_T_BIGNUM => Kind::Bignum(Integer(self)),
-            T::RUBY_T_FLOAT => Kind::Float(Float(self)),
-            T::RUBY_T_STRING => Kind::String(RString(self)),
+            T::RUBY_T_FLOAT => Kind::Float(Float::from_known(self)),
+            T::RUBY_T_STRING => Kind::String(RString::from_known(self)),
             T::RUBY_T_SYMBOL => Kind::Symbol(Symbol(self)),
-            T::RUBY_T_ARRAY => Kind::Array(RArray(self)),
+            T::RUBY_T_ARRAY => Kind::Array(RArray::from_known(self)),
             T::RUBY_T_HASH => Kind::Hash(RHash(self)),
             _ => Kind::Other,
         }

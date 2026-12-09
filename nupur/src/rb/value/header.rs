@@ -23,8 +23,8 @@ impl RString {
     /// The header's flags word.
     #[inline]
     fn flags(self) -> usize {
-        /* A String, by type: never `None`. Reading its flags runs no Ruby. */
-        nupur_sys::non_raising::string_flags(self.as_sys()).unwrap_or(0)
+        /* Reading a String's flags runs no Ruby. */
+        nupur_sys::non_raising::string_flags(self.proof())
     }
 
     /// The String's cached coderange - a read of its header flags, which

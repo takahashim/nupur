@@ -85,9 +85,8 @@ pub fn utf8_str_filled(
     // pointer is its buffer, the room `rb_str_new` allocated), referenced only
     // from this frame. Seen as `MaybeUninit`, so nothing reads it unwritten.
     let buf: &mut [core::mem::MaybeUninit<u8>] = unsafe {
-        let dst = nupur_sys::non_raising::string_parts(str.as_sys())
-            .map_or(core::ptr::null(), |(p, _)| p)
-            as *mut core::mem::MaybeUninit<u8>;
+        let dst =
+            nupur_sys::non_raising::string_parts(str.proof()).0 as *mut core::mem::MaybeUninit<u8>;
         if len == 0 || dst.is_null() {
             &mut []
         } else {
