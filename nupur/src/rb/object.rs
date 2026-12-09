@@ -30,10 +30,23 @@ pub fn ivar_get(obj: Value, id: HiddenId) -> Value {
 #[inline]
 pub fn ivar_set(obj: Value, id: HiddenId, v: impl ReprValue) -> Result<(), Error> {
     let v = v.as_value();
-    if nupur_sys::non_raising::marked_shareable_p(obj.as_sys()) && !is_shareable(v)? {
+    /* Frozen first, as the C would refuse it: an immediate or a frozen
+     * shareable object is a `FrozenError`, whatever `v` is. */
+    obj.check_frozen()?;
+    if is_shared(obj) && !is_shareable(v)? {
         return Err(not_shareable());
     }
     crate::raw::ivar_set(obj, id, v)
+}
+
+/// Whether every Ractor may reach `obj`: marked shareable, or a class or a
+/// module - which Ruby before 4.0 marks only once something asks
+/// (`Ractor.shareable?`), though every Ractor shares one from its birth.
+#[inline]
+fn is_shared(obj: Value) -> bool {
+    nupur_sys::non_raising::marked_shareable_p(obj.as_sys())
+        || super::value::RClass::from_value(obj).is_some()
+        || super::value::RModule::from_value(obj).is_some()
 }
 
 /// Whether `v` is shareable between Ractors (`Ractor.shareable?`): marked

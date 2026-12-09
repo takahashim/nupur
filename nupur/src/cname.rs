@@ -1,6 +1,7 @@
 //! [`CName`]: a short name - a class or method to define, a constant or an
 //! encoding to look up, a method to call - as the NUL-terminated C string
-//! Ruby's C API takes, held on the stack. Ruby-free.
+//! Ruby's C API takes, held on the stack. Ruby-free but for the
+//! `ArgumentError` [`CName::of`] answers for a name it refuses.
 
 #![forbid(unsafe_code)]
 

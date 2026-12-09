@@ -504,24 +504,32 @@ pub fn unfinished() -> bool {
 /// true of the one Ruby looks up, which is this, and no other function may
 /// make the token (`nupur_lints`'s `gvl_token_outside_entry`).
 ///
+/// The function is written inside an anonymous `const`, as a trampoline is
+/// inside a block: exported by its symbol for Ruby to look up, but with no
+/// name the extension's Rust can call it by - a safe call from a thread
+/// without the GVL would otherwise make the token there.
+///
 /// ```ignore
 /// nupur::init!(Init_my_ext, check, init);
 /// ```
 #[macro_export]
 macro_rules! init {
     ($name:ident, $check:expr, $init:expr $(,)?) => {
-        #[unsafe(no_mangle)]
-        #[allow(non_snake_case)]
-        pub extern "C" fn $name() {
-            /* Bound outside the `unsafe` block, as `method!`'s `f`. */
-            let (check, init): (
-                fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
-                fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
-            ) = ($check, $init);
-            // SAFETY: this is the `Init_` function Ruby calls as it loads the
-            // extension, on its thread with the GVL held.
-            unsafe { $crate::rb::method::run_init(check, init) }
-        }
+        const _: () = {
+            #[unsafe(no_mangle)]
+            #[allow(non_snake_case)]
+            pub extern "C" fn $name() {
+                /* Bound outside the `unsafe` block, as `method!`'s `f`. */
+                let (check, init): (
+                    fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
+                    fn(&$crate::rb::Ruby) -> ::core::result::Result<(), $crate::rb::Error>,
+                ) = ($check, $init);
+                // SAFETY: this is the `Init_` function Ruby calls as it loads
+                // the extension, on its thread with the GVL held; nothing
+                // else can name it.
+                unsafe { $crate::rb::method::run_init(check, init) }
+            }
+        };
     };
 }
 
