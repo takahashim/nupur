@@ -116,9 +116,26 @@ impl IntoC<rb_enumerator_size_func> for EnumeratorSize {
 }
 
 /// `rb_hash_foreach`'s callback: a pair of the Hash's, and the walk's own
-/// data. `Value` is `repr(transparent)`, and a pointer is a `VALUE`'s width
-/// (`uintptr_t`), so this is the function C calls.
-pub type HashEach = unsafe extern "C" fn(key: Value, val: Value, arg: *mut c_void) -> c_int;
+/// data, which C declares a `VALUE` (an integer, not a pointer: the two are
+/// not call-compatible by their width alone). `Value` is
+/// `repr(transparent)` over `VALUE`, so this is the function C calls; the
+/// callback makes its pointer of `arg` with [`callback_data`].
+pub type HashEach = unsafe extern "C" fn(key: Value, val: Value, arg: CallbackData) -> c_int;
+
+/// A callback's own data as C passes it back, the integer a pointer was
+/// made into by the wrapper that took it (a `*mut c_void`, exposed).
+pub type CallbackData = VALUE;
+
+/// The pointer a callback's own data was made of.
+///
+/// # Safety
+/// `arg` is what `rb_hash_foreach` passed back: the pointer given to the
+/// wrapper, whose provenance that pointer exposed.
+#[inline(always)]
+pub unsafe fn callback_data<T>(arg: CallbackData) -> *mut T {
+    /* `VALUE` is a pointer's width (`uintptr_t`), so this never falls back. */
+    core::ptr::with_exposed_provenance_mut(usize::try_from(arg).unwrap_or(usize::MAX))
+}
 
 impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashEach {
     #[inline(always)]
@@ -137,7 +154,7 @@ impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashE
 impl IntoC<VALUE> for *mut c_void {
     #[inline(always)]
     fn into_c(self) -> VALUE {
-        self as VALUE
+        VALUE::try_from(self.expose_provenance()).unwrap_or(VALUE::MAX)
     }
 }
 
@@ -192,7 +209,7 @@ raising! {
     fn rb_const_defined_at(space: Value, name: ID) -> core::ffi::c_int;
     fn rb_const_get(space: Value, name: ID) -> Value;
     fn rb_const_set(space: Value, name: ID, val: Value);
-    fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &DataType) -> Value;
+    fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
     fn rb_define_class_under(outer: Value, name: *const core::ffi::c_char, super_: Value) -> Value;
     fn rb_define_method(klass: Value, mid: *const core::ffi::c_char, func: Option<unsafe extern "C" fn() -> Value>, arity: core::ffi::c_int);
     fn rb_define_module(name: *const core::ffi::c_char) -> Value;

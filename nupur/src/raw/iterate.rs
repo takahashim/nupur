@@ -25,12 +25,12 @@ pub(crate) fn hash_foreach(
     unsafe extern "C" fn each(
         k: nupur_sys::value::Value,
         v: nupur_sys::value::Value,
-        arg: *mut c_void,
+        arg: nupur_sys::raising::CallbackData,
     ) -> c_int {
         crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
             // SAFETY: `arg` is the `Walk` `hash_foreach` passed, live for the
             // walk; `k` and `v` are the Hash's, live while it is walked.
-            let walk = unsafe { &mut *(arg as *mut Walk<'_>) };
+            let walk = unsafe { &mut *nupur_sys::raising::callback_data::<Walk<'_>>(arg) };
             let (k, v) = (Value::from_sys(k), Value::from_sys(v));
             let visit = &mut walk.visit;
             if walk.latch.guard(false, || visit(k, v)) {
@@ -99,13 +99,13 @@ pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
     unsafe extern "C" fn each(
         k: nupur_sys::value::Value,
         v: nupur_sys::value::Value,
-        arg: *mut c_void,
+        arg: nupur_sys::raising::CallbackData,
     ) -> c_int {
         crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
             // SAFETY: `arg` is the `Walk` the loop passed, live for the walk,
             // which the loop does not touch until `rb_hash_foreach` returns;
             // `k` and `v` are the Hash's, live while it is walked.
-            let walk = unsafe { &mut *arg.cast::<Walk>() };
+            let walk = unsafe { &mut *nupur_sys::raising::callback_data::<Walk>(arg) };
             let (k, v) = (Value::from_sys(k), Value::from_sys(v));
             let (visit, pair) = (walk.visit, walk.pair);
             // SAFETY: `pair` is `pair_of` for the type `visit` points to,

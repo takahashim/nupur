@@ -20,7 +20,9 @@ impl Integer {
     /// A Fixnum's value, read from its own bits; `None` for a Bignum.
     #[inline]
     fn fixnum(self) -> Option<i64> {
-        self.is_fixnum().then(|| non_raising::fix2long(self.0 .0))
+        // SAFETY: read only once found a Fixnum.
+        self.is_fixnum()
+            .then(|| unsafe { non_raising::fix2long(self.0 .0) })
     }
 
     /// As a `u64`; a negative value or one out of range is `RangeError`.

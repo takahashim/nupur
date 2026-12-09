@@ -186,9 +186,14 @@ pub fn fixnum_p(v: Value) -> bool {
     get_default().fixnum_p(v.as_raw())
 }
 
-/// `RB_FIX2LONG`, in Rust's width: `v` must be a Fixnum.
+/// `RB_FIX2LONG`, in Rust's width.
+///
+/// # Safety
+///
+/// `v` is a Fixnum: of anything else the shift reads a pointer's or a
+/// special constant's bits as a number.
 #[inline(always)]
-pub fn fix2long(v: Value) -> i64 {
+pub unsafe fn fix2long(v: Value) -> i64 {
     i64::from(get_default().fix2long(v.as_raw()))
 }
 
@@ -490,17 +495,19 @@ pub unsafe fn absint_size_of_integer(v: Value) -> size_t {
     unsafe { rb_sys::rb_absint_size(v.as_raw(), core::ptr::null_mut()) }
 }
 
-/// `rb_str_set_len(str, 0)` of an unfrozen String: empty it.
+/// `rb_str_set_len(str, 0)` of a String just made: empty it.
 ///
 /// # Safety
 ///
-/// `str` is an unfrozen String.
+/// `str` is an unfrozen String that nothing else holds - so it is not
+/// locked (`rb_str_locktmp`) and its buffer is not shared with another
+/// String, for which `rb_str_set_len` raises too.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "rb_str_set_len raises for a frozen String or a length past its room; the contract is unfrozen, and 0 is within any"
+        reason = "rb_str_set_len raises for a frozen, locked or buffer-sharing String or a length past its room; the contract is a String just made, unfrozen, unlocked and unshared, and 0 is within any room"
     )
 )]
 pub unsafe fn str_empty_unfrozen(str: Value) {
