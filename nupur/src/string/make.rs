@@ -77,56 +77,80 @@ pub fn utf8_str_filled(
     len: usize,
     fill: impl FnOnce(&mut Unwritten<'_>) -> Result<(), Error>,
 ) -> Result<RString, Error> {
-    // SAFETY: filled below, or emptied by `EmptyUnlessFilled` on every other
-    // way out, before Ruby code can see it.
-    let str = unsafe { crate::raw::utf8_str_unwritten(ruby, len) }?;
-    // SAFETY: `str` is the String just made, of `len` bytes (`string_parts`'s
-    // pointer is its buffer, the room `rb_str_new` allocated), referenced only
-    // from this frame. Seen as `MaybeUninit`, so nothing reads it unwritten.
-    let buf: &mut [core::mem::MaybeUninit<u8>] = unsafe {
-        let dst =
-            nupur_sys::non_raising::string_parts(str.proof()).0 as *mut core::mem::MaybeUninit<u8>;
-        if len == 0 || dst.is_null() {
-            &mut []
-        } else {
-            core::slice::from_raw_parts_mut(dst, len)
-        }
-    };
-    /* Armed before `fill` runs, so whatever ends it early - an `Err`, or a
-     * panic unwinding through this frame to the trampoline - empties the
-     * String on the way out; disarmed only once the String is whole. */
-    // SAFETY: the String just made, referenced only from this frame; hiding
-    // writes only its class field, which the reveal below restores.
-    unsafe { crate::rb::object::obj_hide(crate::rb::ReprValue::as_value(str)) };
-    let unfilled = EmptyUnlessFilled(str);
-    let mut w = Unwritten { buf, at: 0 };
-    let filled = fill(&mut w).and_then(|()| {
-        if w.at == len {
-            Ok(())
-        } else {
-            Err(crate::rb::error::internal_error(
-                "a String was left part-written",
-            ))
-        }
-    });
-    filled?;
-    core::mem::forget(unfilled);
-    /* Whole now: shown as a String. A refusal (out of memory) leaves it
-     * hidden and filled, for the GC. */
-    // SAFETY: `str` was hidden above, and is not shown since.
-    unsafe { crate::raw::obj_reveal(crate::rb::ReprValue::as_value(str), ruby.class_string())? };
-    Ok(str)
+    let mut str = UnfilledStr::new(ruby, len)?;
+    fill(&mut str.writer)?;
+    str.finish(ruby)
 }
 
-/// Empties, when dropped, a String [`utf8_str_filled`] has not finished
-/// filling: the String is left to the GC, but `ObjectSpace` can still hand it
-/// to Ruby code until then, so it must not carry the bytes it was never
-/// given - whatever its allocation held before. Empty, it holds none. A
-/// `Drop`, so a panic out of `fill` empties it as an `Err` does; forgotten
-/// once the String is whole.
-struct EmptyUnlessFilled(RString);
+/// A String [`utf8_str_filled`] is making, from its allocation until it is
+/// whole: hidden (`rb_obj_hide`) all that time, written only through its
+/// [`Unwritten`], and either shown whole ([`finish`](Self::finish)) or,
+/// dropped any other way - an `Err`, a panic unwinding through the frame
+/// that holds it - emptied, so `ObjectSpace` can never hand Ruby code the
+/// bytes it was never given (whatever its allocation held before). The
+/// order the String needs - hidden before it is written, shown only once
+/// every byte is - is the order these alone can be called in.
+struct UnfilledStr<'a> {
+    str: RString,
+    writer: Unwritten<'a>,
+}
 
-impl Drop for EmptyUnlessFilled {
+impl<'a> UnfilledStr<'a> {
+    /// A hidden UTF-8 String of `len` bytes, none written yet; its
+    /// allocation raises `NoMemoryError`. Lives in the frame of `ruby`'s
+    /// borrow, which keeps the String alive and in place (the GC's stack
+    /// scan pins it) while its buffer is written.
+    #[inline]
+    fn new(ruby: &'a Ruby, len: usize) -> Result<UnfilledStr<'a>, Error> {
+        // SAFETY: written through the `Unwritten` below and shown by
+        // `finish` only once whole, or emptied by `Drop` before Ruby code
+        // can see it.
+        let str = unsafe { crate::raw::utf8_str_unwritten(ruby, len) }?;
+        // SAFETY: `str` is the String just made, of `len` bytes
+        // (`string_parts`'s pointer is its buffer, the room `rb_str_new`
+        // allocated), referenced only from this frame, and neither grown nor
+        // moved while it is hidden. Seen as `MaybeUninit`, so nothing reads
+        // it unwritten.
+        let buf: &'a mut [core::mem::MaybeUninit<u8>] = unsafe {
+            let dst = nupur_sys::non_raising::string_parts(str.proof()).0
+                as *mut core::mem::MaybeUninit<u8>;
+            if len == 0 || dst.is_null() {
+                &mut []
+            } else {
+                core::slice::from_raw_parts_mut(dst, len)
+            }
+        };
+        // SAFETY: the String just made, referenced only from this frame;
+        // hiding writes only its class field, which `finish` restores.
+        unsafe { crate::rb::object::obj_hide(crate::rb::ReprValue::as_value(str)) };
+        Ok(UnfilledStr {
+            str,
+            writer: Unwritten { buf, at: 0 },
+        })
+    }
+
+    /// The String, shown as a String now that every byte is written; one
+    /// left part-written is an internal error, and is emptied as `Drop`
+    /// empties it. A refused reveal (out of memory) leaves it hidden and
+    /// filled, for the GC.
+    #[inline]
+    fn finish(self, ruby: &Ruby) -> Result<RString, Error> {
+        if self.writer.at != self.writer.buf.len() {
+            return Err(crate::rb::error::internal_error(
+                "a String was left part-written",
+            ));
+        }
+        let str = self.str;
+        core::mem::forget(self);
+        // SAFETY: `str` was hidden by `new`, and is not shown since.
+        unsafe {
+            crate::raw::obj_reveal(crate::rb::ReprValue::as_value(str), ruby.class_string())?
+        };
+        Ok(str)
+    }
+}
+
+impl Drop for UnfilledStr<'_> {
     #[cfg_attr(
         dylint_lib = "nupur_lints",
         allow(
@@ -137,9 +161,9 @@ impl Drop for EmptyUnlessFilled {
     fn drop(&mut self) {
         /* Run while a panic unwinds, too, where a second panic aborts. */
         crate::no_unwind::must_not_unwind::<crate::no_unwind::DropUnfilled, _>(|| {
-            // SAFETY: the String just made, unfrozen and referenced only
-            // from `utf8_str_filled`'s frame.
-            unsafe { nupur_sys::non_raising::str_empty_unfrozen(self.0.proof()) };
+            // SAFETY: the String `new` made, unfrozen (hidden, so no Ruby
+            // code can freeze it) and referenced only from this frame.
+            unsafe { nupur_sys::non_raising::str_empty_unfrozen(self.str.proof()) };
         })
     }
 }

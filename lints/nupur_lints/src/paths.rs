@@ -169,7 +169,7 @@ pub const GVL_RELEASED_CALLS: &[&str] = &[
 /// The layer's methods that lend a String's bytes to their one argument, a
 /// closure, held as a GVL-released body is: nothing in it may touch Ruby
 /// while the slice is out.
-pub const BYTES_LENDING_METHODS: &[&str] = &["nupur::string::read::with_bytes"];
+pub const BYTES_LENDING_METHODS: &[&str] = &["nupur::string::read::lend::with_bytes"];
 
 /// `did`'s path, its crate's name first: `my_ext::glue::parse`,
 /// `nupur::raw::invoke::call_method`, `rb_sys::rb_str_new`,
