@@ -180,6 +180,13 @@ pub(crate) fn const_get(
 }
 
 /// [`const_get`] with the name already interned.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_const_get: an autoload or const_missing is the caller's Ruby; each caller allows it"
+    )
+)]
 pub(crate) fn const_get_id(
     outer: impl crate::rb::class::Module,
     id: crate::rb::Id,

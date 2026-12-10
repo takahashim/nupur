@@ -208,7 +208,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
              belongs with the values (rb::value, or rb::object for an object's hidden ivars), and the protection itself in raw::protect",
         );
     }
-    if WRAPPER_HOMES.contains(&module.as_str()) && !may_raise(name) {
+    if WRAPPER_HOMES.iter().any(|h| within(&module, h)) && !may_raise(name) {
         span_lint_and_help(
             cx,
             UNRAISING_CALL_IN_RAW,
