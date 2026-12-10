@@ -11,7 +11,10 @@ use super::*;
 
 /// A String locked by `rb_str_locktmp` (`raising::rb_str_locktmp` makes it),
 /// whose lock is still held. It is not `Copy`: [`str_unlocktmp`] takes it,
-/// so a lock is released once, and only a String that is locked is.
+/// so a lock is released once, and only a String that is locked is. It has
+/// no `Drop` of its own (a drop is no unlock): a holder that can unwind
+/// keeps it in a guard whose `Drop` calls [`str_unlocktmp`].
+#[must_use = "a dropped LockedStr leaves the String locked for good: pass it to `str_unlocktmp`"]
 pub struct LockedStr(pub(crate) Str);
 
 impl LockedStr {
@@ -67,11 +70,10 @@ pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
 }
 
 /// `rb_obj_is_kind_of` of a class or module: an instance of `module` or of
-/// one deriving from it? Runs no Ruby code. `false` for `Qundef` and for a
-/// hidden object, which have no class for the C to read: `CLASS_OF` assumes
-/// every special constant is one of its classes, and a hidden object's
-/// class word is zero. Special constants with a class (a Fixnum, `true`)
-/// are asked as they are.
+/// one deriving from it? Runs no Ruby code. `false` for a hidden object,
+/// which has no class for the C to read: its class word is zero. (A `Value`
+/// is never `Qundef`, the one special constant `CLASS_OF` has no class for.)
+/// Special constants with a class (a Fixnum, `true`) are asked as they are.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
@@ -112,8 +114,9 @@ pub fn class_inherited_p_of_modules(sub: Nsp, sup: Nsp) -> bool {
 /// # Safety
 ///
 /// `str` is an unfrozen String that nothing else holds - so it is not
-/// locked (`rb_str_locktmp`) and its buffer is not shared with another
-/// String, for which `rb_str_set_len` raises too.
+/// locked (`rb_str_locktmp`), not a chilled literal (whose first change
+/// warns, and a warning can raise), and its buffer is not shared with
+/// another String, for which `rb_str_set_len` raises too.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",

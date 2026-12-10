@@ -98,7 +98,9 @@ pub fn marked_shareable_p(v: Value) -> bool {
 /// # Safety
 ///
 /// `v` is a String that no other thread can see yet, and its bytes are
-/// valid in its encoding (and all ASCII when `ascii`). Ruby's string
+/// valid in its encoding (and all ASCII when `ascii`, in an
+/// ASCII-compatible encoding: bytes below 0x80 in UTF-16 are not `7BIT`).
+/// Ruby's string
 /// functions take the mark on trust: a wrong one breaks an invariant they
 /// rely on.
 #[inline]
