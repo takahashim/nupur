@@ -58,6 +58,12 @@ pub struct Config {
     /// prove the bodies it guards, as `rake no_unwind` does the layer's.
     #[serde(default)]
     no_unwind_guards: Vec<String>,
+    /// Types of the extension's that are guards - a borrow or a lock held
+    /// until they drop - beside std's (`Ref`, `RefMut`, `MutexGuard`,
+    /// `RwLock*Guard`), which `guard_across_ruby` holds live across a call
+    /// that runs the caller's Ruby. Each is a path as [`path_of`] spells it.
+    #[serde(default)]
+    guard_types: Vec<String>,
 }
 
 /// The configuration, with the extension resolved.
@@ -65,6 +71,7 @@ struct Resolved {
     extension: Option<String>,
     ruby_free: Vec<String>,
     no_unwind_guards: Vec<String>,
+    guard_types: Vec<String>,
 }
 
 static CONFIG: OnceLock<Resolved> = OnceLock::new();
@@ -96,6 +103,7 @@ pub(crate) fn init(sess: &Session) {
         extension,
         ruby_free: config.ruby_free,
         no_unwind_guards: config.no_unwind_guards,
+        guard_types: config.guard_types,
     });
 }
 
@@ -104,6 +112,7 @@ fn config() -> &'static Resolved {
         extension: None,
         ruby_free: Vec::new(),
         no_unwind_guards: Vec::new(),
+        guard_types: Vec::new(),
     })
 }
 
@@ -123,6 +132,11 @@ pub fn no_unwind_guards() -> &'static [String] {
     &config().no_unwind_guards
 }
 
+/// The extension's own guard types ([`Config`]'s `guard_types`).
+pub fn guard_types() -> &'static [String] {
+    &config().guard_types
+}
+
 /* ---- the layer's functions the lints know by name ---- */
 /*
  * Each table names functions by the path they are DEFINED at (`path_of`),
@@ -140,6 +154,22 @@ pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::raw::define::const_get",
     "nupur::raw::define::const_get_id",
     "nupur::raw::check::thread_check_ints",
+    "nupur::raw::define::define_class_under",
+    "nupur::raw::define::define_module_under",
+    "nupur::raw::define::define_module",
+    "nupur::raw::define::define_method",
+    "nupur::raw::define::define_singleton_method",
+    "nupur::raw::define::const_set",
+    "nupur::rb::class::Module::define_class",
+    "nupur::rb::class::Module::define_data_class",
+    "nupur::rb::class::Module::define_error",
+    "nupur::rb::class::Module::define_module",
+    "nupur::rb::class::Module::const_set",
+    "nupur::rb::class::Module::define_method",
+    "nupur::rb::class::Module::define_private_method",
+    "nupur::rb::class::Module::define_module_function",
+    "nupur::rb::class::Object::define_singleton_method",
+    "nupur::rb::ruby::define_module",
     "nupur::raw::string::enc_find",
     "nupur::raw::string::to_encoding",
     "nupur::encoding::find",

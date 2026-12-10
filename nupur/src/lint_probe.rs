@@ -12,7 +12,7 @@
 /// function with no proof (`ffi_without_gvl_proof`).
 #[allow(unsafe_code)]
 fn sys_contract() {
-    unsafe { nupur_sys::protect::forget_errinfo() } //~ ffi_without_gvl_proof
+    unsafe { nupur_sys::protect::reset_pending_exit() } //~ ffi_without_gvl_proof
 }
 
 /// `nupur_sys`'s value types on the heap (`ruby_value_on_heap`): they hold
@@ -101,11 +101,11 @@ mod raw {
     }
 
     fn a_read_in_raw(ruby: &crate::rb::Ruby) -> bool {
-        unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 } //~ unraising_call_in_raw
+        nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 //~ unraising_call_in_raw
     }
 
     fn protecting_nothing(ruby: &crate::rb::Ruby) -> bool {
-        call(ruby.sys(), || unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
+        call(ruby.sys(), || nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0) //~ unraising_call_in_raw
     }
 
     /* A call of a raising wrapper is what a protected call is for: passes. */
@@ -135,6 +135,7 @@ fn callers_ruby(
     ruby: &crate::rb::Ruby,
     v: crate::rb::Value,
     id: crate::rb::Id,
+    f: crate::rb::method::Func,
 ) -> Result<(), crate::rb::Error> {
     crate::raw::call_method(ruby, v, c"to_s", &[])?; //~ runs_callers_ruby
     crate::raw::thread_check_ints(ruby)?; //~ runs_callers_ruby
@@ -151,5 +152,37 @@ fn callers_ruby(
     crate::raw::to_encoding(ruby, v)?; //~ runs_callers_ruby
     crate::encoding::Encoding::find(ruby, b"UTF-8")?; //~ runs_callers_ruby
     crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
+    crate::raw::define_module(ruby, c"X")?; //~ runs_callers_ruby
+    crate::raw::define_class_under(ruby.class_object(), c"X", ruby.class_object())?; //~ runs_callers_ruby
+    crate::raw::define_module_under(ruby.class_object(), c"X")?; //~ runs_callers_ruby
+    crate::raw::define_method(ruby.class_object(), c"x", f, crate::rb::class::Visibility::Public)?; //~ runs_callers_ruby
+    crate::raw::define_singleton_method(v, c"x", f)?; //~ runs_callers_ruby
+    crate::raw::const_set(ruby, ruby.class_object(), c"X", v)?; //~ runs_callers_ruby
+    Ok(())
+}
+
+/// A guard held across a call that runs the caller's Ruby: bound by a `let`
+/// and not dropped, a temporary of the same statement, one in a `match`
+/// scrutinee; and what is not one (`drop`ped, a copy taken out, a closure).
+#[rustfmt::skip] // keeps each marker on the line reported
+fn guard_held(
+    v: crate::rb::Value,
+    id: crate::rb::Id,
+    cell: &core::cell::RefCell<u32>,
+) -> Result<(), crate::rb::Error> {
+    let held = cell.borrow();
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby guard_across_ruby
+    drop(held);
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
+    let n = *cell.borrow();
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
+    let _ = n;
+    let _ = (cell.borrow().clone(), crate::raw::call_id(v, id, &[])?); //~ runs_callers_ruby guard_across_ruby
+    match cell.borrow().clone() {
+        _ => { crate::raw::call_id(v, id, &[])?; } //~ runs_callers_ruby guard_across_ruby
+    }
+    let _ignored = cell.borrow_mut();
+    let later = || crate::raw::call_id(v, id, &[]); //~ runs_callers_ruby
+    let _ = later;
     Ok(())
 }

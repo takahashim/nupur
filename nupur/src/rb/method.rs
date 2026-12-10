@@ -469,9 +469,8 @@ unsafe fn clear_landed(landed: &mut MaybeUninit<Result<Value, Error>>) {
 /// hook on a class of wrapped objects, through which a Ractor would copy
 /// one.
 pub fn declare_ractor_safe(ruby: &Ruby) {
-    // SAFETY: under the GVL (`&Ruby`); sets the running thread's extension
-    // config.
-    unsafe { nupur_sys::non_raising::rb_ext_ractor_safe(ruby.sys(), true) }
+    /* Under the GVL (`&Ruby`); sets the running thread's extension config. */
+    nupur_sys::non_raising::rb_ext_ractor_safe(ruby.sys(), true)
 }
 
 /// Set when `init` stopped half-way ([`run_init`]): the extension's own,

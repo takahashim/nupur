@@ -326,12 +326,10 @@ unsafe fn take_errinfo() -> VALUE {
 /// under a Ruby that numbers its states otherwise) leaves the exception there,
 /// to become the `cause` of whatever is raised next.
 ///
-/// # Safety
-///
-/// Under the GVL.
+/// The GVL is the token's (`&Ruby`).
 #[inline]
-pub unsafe fn forget_errinfo() {
-    // SAFETY: the contract.
+pub fn forget_errinfo(_: &Ruby) {
+    // SAFETY: under the GVL (the token).
     let _ = unsafe { take_errinfo() };
 }
 

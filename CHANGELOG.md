@@ -44,6 +44,26 @@ Breaking - what an extension must change:
   arithmetic overflows for an end of `LONG_MAX`). `rb_exc_raise`,
   `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
   is hidden.
+- `nupur_sys`: `non_raising` is a directory of modules by what each call is
+  about (every item re-exported, so no path changes); `rb_block_given_p`,
+  `rb_keyword_given_p`, `rb_ext_ractor_safe` and `rb_gc_adjust_memory_usage`
+  are safe fns over the GVL's token, and `protect::forget_errinfo` is safe
+  and takes it (`forget_errinfo(&ruby)`).
+- New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
+  `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
+  call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a
+  temporary of the same statement, or one in the `match` / `if let`
+  scrutinee. Take what is needed out of the guard and drop it before the
+  call, or `allow` it with the reason it cannot be re-entered.
+- Definitions run the caller's Ruby (`runs_callers_ruby`): `Module::define_class`,
+  `define_data_class`, `define_error`, `define_module`, `const_set`,
+  `define_method`, `define_private_method`, `define_module_function`,
+  `Object::define_singleton_method` and `Ruby::define_module` run the
+  `inherited`, `method_added` and `const_added` hooks already defined. An
+  extension that defines in `Init_` allows the lint once, on its `init`
+  function, with that reason.
+- `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
+  Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
 - `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
   a `trap` handler, a finalizer, another thread.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`

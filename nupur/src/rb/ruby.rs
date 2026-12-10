@@ -101,7 +101,15 @@ impl Ruby {
 /* What a token defines: modules, at `Init_` (the classes and methods under
  * them are `class`'s, on the module). */
 impl Ruby {
-    /// A top-level module.
+    /// A top-level module. A definition runs the hooks already defined
+    /// (`const_added`): the caller's Ruby, allowed in `Init_`.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     pub fn define_module(&self, name: &str) -> Result<RModule, Error> {
         crate::raw::define_module(self, &crate::cname::CName::of(name)?)
     }

@@ -153,11 +153,15 @@
 //!   function that needs neither (making an [`rb::Error`], say) - harmless
 //!   today, yet not a guarantee. Checked by `ruby_in_gvl_released_body`.
 //! - **Nothing runs the caller's Ruby unasked** - a `to_s`, a block, a
-//!   method call. Checked by `runs_callers_ruby`, with each sanctioned call
+//!   method call - and a definition (`define_class`, `define_method`,
+//!   `const_set`, ...), which runs the `inherited`, `method_added` and
+//!   `const_added` hooks already defined. Checked by `runs_callers_ruby`, with
+//!   each sanctioned call
 //!   an `allow` stating why. An extension that asks calls through
 //!   [`rb::call`], and holds nothing across the call that the callee could
 //!   invalidate: no payload borrow beyond a `Cell`, no `RefCell` guard, no
-//!   guard of its own, no slice of a Ruby collection (that module says why
+//!   guard of its own (guards are checked by `guard_across_ruby`; a payload
+//!   borrow and a slice are not), no slice of a Ruby collection (that module says why
 //!   each).
 //! - **Declared Ractor-safe, the extension's own state is too.** What the
 //!   layer keeps is safe across Ractors; what the extension keeps - its

@@ -114,7 +114,7 @@ fn lent_bytes(s: RString) -> usize {
 }
 
 #[rustfmt::skip] // keeps each marker on the line reported
-fn callers_ruby(ruby: &Ruby, m: RModule) {
+fn callers_ruby(ruby: &Ruby, m: RModule, f: nupur::rb::method::Func) {
     let _ = nupur::rb::call::call_method(ruby, m, "new", &[]); //~ discarded_ruby_error runs_callers_ruby
     let _ = nupur::rb::class::Module::const_get(m, ruby, "X"); //~ discarded_ruby_error runs_callers_ruby
     let _ = nupur::rb::method::yield_value(ruby, ruby.qnil()); //~ discarded_ruby_error runs_callers_ruby
@@ -126,6 +126,16 @@ fn callers_ruby(ruby: &Ruby, m: RModule) {
         let _ = nupur::rb::call::public_method(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
         let _ = nupur::rb::call::responds_to(m, id); //~ discarded_ruby_error runs_callers_ruby
     }
+    let _ = nupur::rb::class::Module::define_class(m, "X", ruby.class_object()); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_data_class(m, ruby, "X", None); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_error(m, "X", ruby.exception_standard_error()); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_module(m, "X"); //~ discarded_ruby_error runs_callers_ruby
+    let _ = ruby.define_module("X"); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::const_set(m, ruby, "X", ruby.qnil()); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_method(m, "x", f); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_private_method(m, "x", f); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Module::define_module_function(m, "x", f); //~ discarded_ruby_error runs_callers_ruby
+    let _ = nupur::rb::class::Object::define_singleton_method(m, "x", f); //~ discarded_ruby_error runs_callers_ruby
 }
 
 fn fallible() -> Result<u32, Error> {
@@ -160,4 +170,13 @@ fn passes_ruby_errors_on() -> Result<u32, Error> {
         return Err(e);
     }
     Ok(n)
+}
+
+/// A guard held across a call that runs the caller's Ruby, in an extension.
+#[rustfmt::skip] // keeps each marker on the line reported
+fn guard_held(m: RModule, id: nupur::rb::Id, cell: &core::cell::RefCell<u32>) {
+    let held = cell.borrow_mut();
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby guard_across_ruby
+    drop(held);
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
 }

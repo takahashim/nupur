@@ -26,6 +26,8 @@
 //!   GC cannot see it.
 //! - `c_integer_outside_int` ([`c_integer`]): an integer `as` cast, or a C
 //!   `long` named, at the Ruby boundary outside `nupur_sys::int`.
+//! - `guard_across_ruby` ([`guards`]): a `RefCell` borrow or a lock held
+//!   across a call that runs the caller's Ruby.
 //! - From [`boundaries`]: `runs_callers_ruby`, `ruby_in_gvl_released_body`
 //!   and `ruby_in_ruby_free_module`.
 //!
@@ -56,6 +58,7 @@ mod boundaries;
 mod c_integer;
 mod discarded;
 mod entry;
+mod guards;
 mod gvl_proof;
 mod handles;
 mod no_unwind_site;
@@ -91,6 +94,7 @@ pub fn register_lints(sess: &Session, lint_store: &mut LintStore) {
         UNRAISING_CALL_IN_RAW,
         GVL_TOKEN_OUTSIDE_ENTRY,
         FORGOTTEN_HANDLE,
+        GUARD_ACROSS_RUBY,
     ]);
     lint_store.register_late_lint_pass(Box::new(|_| Box::new(NupurLints)));
 }
@@ -266,6 +270,21 @@ declare_lint! {
     "a Result of a Ruby error whose Err is thrown away"
 }
 
+declare_lint! {
+    /// ### What it does
+    /// Reports a call that runs the caller's Ruby (`runs_callers_ruby`) made
+    /// while a `RefCell` borrow, a `Mutex` or `RwLock` guard - or a type
+    /// the extension names in `guard_types` - is live.
+    ///
+    /// ### Why is this bad?
+    /// The caller's Ruby may call back into the extension and take the same
+    /// borrow or lock again: a `RefCell` panics, a `Mutex` deadlocks. Take
+    /// what is needed out of the guard, drop it, then call.
+    pub GUARD_ACROSS_RUBY,
+    Deny,
+    "a guard held across a call that runs the caller's Ruby"
+}
+
 declare_lint_pass!(NupurLints => [
     RUBY_VALUE_ON_HEAP,
     RUBY_IN_RUBY_FREE_MODULE,
@@ -279,6 +298,7 @@ declare_lint_pass!(NupurLints => [
     UNRAISING_CALL_IN_RAW,
     GVL_TOKEN_OUTSIDE_ENTRY,
     FORGOTTEN_HANDLE,
+    GUARD_ACROSS_RUBY,
 ]);
 
 impl<'tcx> LateLintPass<'tcx> for NupurLints {
@@ -318,6 +338,7 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
         raising::check_expr(cx, expr);
         entry::check_expr(cx, expr);
         handles::check_expr(cx, expr);
+        guards::check_expr(cx, expr);
     }
 }
 
