@@ -155,18 +155,19 @@ impl RString {
             nupur_sys::value::keep_alive(self.as_sys());
             return Ok(r);
         }
-        crate::raw::str_locktmp(self)?;
-        let unlock = Unlock(self);
+        let locked = crate::raw::str_locktmp(self)?;
+        let unlock = Unlock(Some(locked), self);
         // SAFETY: the String is locked until `unlock` drops, after `f`, and
         // live and in place on this frame meanwhile (above).
-        let r = f(unsafe { unlock.0.as_slice() });
+        let r = f(unsafe { unlock.1.as_slice() });
         drop(unlock);
         Ok(r)
     }
 }
 
-/// Unlocks a String [`RString::with_locked_bytes`] locked, when dropped.
-struct Unlock(RString);
+/// Unlocks a String [`RString::with_locked_bytes`] locked, when dropped: its
+/// lock, and the String, kept alive to the end.
+struct Unlock(Option<nupur_sys::non_raising::LockedStr>, RString);
 
 impl Drop for Unlock {
     #[cfg_attr(
@@ -180,12 +181,12 @@ impl Drop for Unlock {
         /* Run while a panic unwinds, too, where a second panic aborts. Not
          * a protected call, which refuses to run while an exit is pending
          * and would leave the String locked: unlocking a String that is
-         * locked raises nothing (`str_unlocktmp_of_locked`). */
+         * locked raises nothing (`str_unlocktmp`). */
         crate::no_unwind::must_not_unwind::<crate::no_unwind::DropUnlock, _>(|| {
-            // SAFETY: `Unlock` is made only right after the lock succeeded,
-            // and only this drop unlocks.
-            unsafe { nupur_sys::non_raising::str_unlocktmp_of_locked(self.0.as_sys()) };
-            nupur_sys::value::keep_alive(self.0.as_sys());
+            if let Some(locked) = self.0.take() {
+                nupur_sys::non_raising::str_unlocktmp(locked);
+            }
+            nupur_sys::value::keep_alive(self.1.as_sys());
         })
     }
 }
@@ -259,7 +260,7 @@ pub fn to_utf8(
     }
     /* `$!` is read and put back only here, where a transcode runs: it costs
      * a call into libruby, and a raise that is passed on replaces it anyway. */
-    let made = crate::raw::keeping_errinfo(|| {
+    let made = crate::raw::keeping_errinfo(ruby.sys(), || {
         let input = match read_as {
             Some(enc) if enc != Encoding::of(s) => enc.relabel(s)?,
             _ => s,

@@ -5,9 +5,10 @@ use super::*;
 /// `rb_intern3` of a UTF-8 name: raises `NoMemoryError` when the symbol table
 /// cannot grow (interning valid UTF-8 raises nothing else).
 #[inline]
-pub(crate) fn intern(_: &Ruby, name: &str) -> Result<Id, Error> {
+pub(crate) fn intern(ruby: &Ruby, name: &str) -> Result<Id, Error> {
+    let gvl = ruby.sys();
     let b = c_text(name.as_bytes(), "a name too long for the C API")?;
-    call_allocating(|inside| {
+    call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_intern3(
             inside,
             b,
@@ -38,9 +39,10 @@ pub(crate) fn sym(ruby: &Ruby, name: &str) -> Result<Symbol, Error> {
 /// `rb_id2sym`: the Symbol of `id`, which raises `NoMemoryError` when a
 /// dynamic Symbol is made.
 #[inline]
-pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
+pub(crate) fn id_sym(ruby: &Ruby, id: Id) -> Result<Symbol, Error> {
+    let gvl = ruby.sys();
     let id = id.as_raw();
-    let v = call_allocating(|inside| nupur_sys::raising::rb_id2sym(inside, id))?;
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_id2sym(inside, id))?;
     Ok(Symbol::from_proof(v))
 }
 
@@ -48,7 +50,9 @@ pub(crate) fn id_sym(_: &Ruby, id: Id) -> Result<Symbol, Error> {
 /// made for the first time. Runs no Ruby code.
 #[inline]
 pub(crate) fn sym2str(sym: Symbol) -> Result<RString, Error> {
+    let gvl_of = sym.as_sys();
+    let gvl = gvl_of.ruby();
     let sym = sym.proof();
-    let s = call_allocating(|inside| nupur_sys::raising::rb_sym2str(inside, sym))?;
+    let s = call_allocating(gvl, |inside| nupur_sys::raising::rb_sym2str(inside, sym))?;
     Ok(RString::from_proof(s))
 }

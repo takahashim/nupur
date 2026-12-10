@@ -74,22 +74,23 @@ pub(super) unsafe fn data_pointer(v: nupur_sys::value::Value) -> *mut c_void {
 /// established - a receiver its `TryConvert` checked, or the owner a
 /// checked node holds.
 ///
-/// A mismatch here is a bug in that reasoning, not a user error, so it panics:
-/// the panic unwinds through the Rust frames (running their destructors) and
-/// the method's trampoline makes it the internal error (`rb::error::INTERNAL_ERROR`), where a raise
-/// would longjmp past them.
-pub(super) fn typed_data_known(v: Value, ty: &'static DataType) -> *mut c_void {
+/// Nothing is checked in a release build: the caller's reasoning is the
+/// check, and a test of it here is paid again on every call after the
+/// `check` or `is` that established it. A debug build asserts it.
+///
+/// # Safety
+/// `v` is an object of `ty` (or one deriving from it) whose data was
+/// allocated: `check` answered for it, `is` answered `true`, or `ty` made it.
+pub(super) unsafe fn typed_data_known(v: Value, ty: &'static DataType) -> *mut c_void {
     let sv = v.as_sys();
-    // SAFETY: as in `typed_data`; the assert is the type check.
+    // SAFETY: the caller's contract: the data pointer is of a TypedData.
     unsafe {
-        assert!(
+        debug_assert!(
             nupur_sys::non_raising::rb_typeddata_is_kind_of(sv, ty),
             "a VALUE of an established type had a different one"
         );
         let p = data_pointer(sv);
-        /* An established object was checked (`typed_data`) or made whole
-         * (`wrap_built`), so its data is there. */
-        assert!(!p.is_null(), "an established object without its data");
+        debug_assert!(!p.is_null(), "an established object without its data");
         p
     }
 }

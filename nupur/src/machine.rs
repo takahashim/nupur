@@ -229,7 +229,7 @@ impl<'r, const N: usize> Machine<'r, N> {
             takes: program.takes.prefix(program.len).unwrap_or_default(),
             values: program.values.prefix(program.held).unwrap_or_default(),
         };
-        let hash_class = self.ruby.class_hash().as_value();
+        let hash_class = self.ruby.class_hash();
         let shape = raw::Shape {
             top: self.top,
             nopen: self.nopen,

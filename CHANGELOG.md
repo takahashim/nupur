@@ -13,6 +13,25 @@ Breaking - what an extension must change:
 - `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
   is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
   `Option<Value>`.
+- `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
+  `is` then `known` pays the type test once. Its caller states what it
+  established, as `from_known` does.
+- `nupur_sys`: `rb_obj_reveal` takes the class as a `Cls`; `rb_range_values`
+  and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
+  results, with no out-parameter. `Range` is proved by it, as the other
+  handles are.
+- `nupur_sys::protect::call` and `keeping_errinfo` are safe and take the
+  GVL's token (`&Ruby`): `call(&ruby, |p| ...)`. The GVL was the last
+  contract of `call` a lint alone held.
+- `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
+  `Caught::Jump`, `pending_exit` and `resume`, in place of a `c_int`. A
+  protected call may answer with any `Plain` type: a `Copy` one, or a
+  `LockedStr`.
+- `nupur_sys`: `rb_str_locktmp` answers a `LockedStr`, which `str_unlocktmp`
+  takes - safe, and once - in place of `str_unlocktmp_of_locked`.
+  `rb_class_new_instance_kw` takes a `Cls`, a positional value and a `Hsh`
+  of keywords; `rb_enumeratorize_with_size` takes a `Sym`, and no arguments
+  or size function.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 - `ReprValue::write_classname` is gone: a class name for a message is
@@ -65,6 +84,10 @@ Breaking - what an extension must change:
 
 Added:
 
+- `rb::call::call_method_id` and `Module::const_get_id`: the call and the
+  constant read by a name interned once (`IdConst`), with no intern on each
+  call. `IdConst::symbol` keeps the Symbol after its first read, so a
+  keyword read makes none.
 - `ReprValue::is` (Ruby's `equal?`) and `ReprValue::identity_hash`: a
   cache keyed by which object a value is, whose keys it keeps on the stack.
 - `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one

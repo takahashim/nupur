@@ -13,8 +13,6 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::c_int;
-
 use crate::rb::value::AsSys;
 use crate::rb::{Error, Ruby, Value};
 use nupur_sys::protect::{Caught, Protected};
@@ -56,7 +54,7 @@ pub(crate) fn pending_exit() -> Option<Error> {
         reason = "crate-private: only a trampoline's raise resumes an exit, with the GVL"
     )
 )]
-pub(crate) unsafe fn resume(state: c_int) -> ! {
+pub(crate) unsafe fn resume(state: nupur_sys::protect::PendingExit) -> ! {
     // SAFETY: the contract; a trampoline holds the GVL.
     unsafe { nupur_sys::protect::resume(state) }
 }
@@ -64,21 +62,15 @@ pub(crate) unsafe fn resume(state: c_int) -> ! {
 /// Run `f` - one C call, and the `Copy` values it reads - under
 /// `nupur_sys::protect::call`; a raise comes back as `Err`, and `$!` is
 /// cleared (an error the caller handles rather than raises is run under
-/// [`keeping_errinfo`]). `F: Copy` and `T: Copy` are that call's: the
+/// [`keeping_errinfo`]). `F: Copy` and `T: Plain` are that call's: the
 /// thunk's frame owns nothing a skipped destructor would leak. `f` is lent
 /// the `&Protected` that `nupur_sys::raising`'s wrappers take.
 #[inline]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "the raw module's alone: every wrapper that hands it its C call holds the proof"
-    )
-)]
-pub(super) fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T, Error> {
-    // SAFETY: every caller is a wrapper of `raw` holding a proof of the GVL;
-    // `f` owns nothing (it is `Copy`).
-    match unsafe { nupur_sys::protect::call(f) } {
+pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
+    gvl: &nupur_sys::value::Ruby,
+    f: F,
+) -> Result<T, Error> {
+    match nupur_sys::protect::call(gvl, f) {
         Ok(out) => Ok(out),
         Err(caught) => Err(error_of(caught)),
     }
@@ -96,10 +88,11 @@ pub(super) fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T
         reason = "the C call is `f`'s, which the lint checks where `call_allocating` is called"
     )
 )]
-pub(super) fn call_allocating<T: Copy, F: FnOnce(&Protected) -> T + Copy>(
+pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
+    gvl: &nupur_sys::value::Ruby,
     f: F,
 ) -> Result<T, Error> {
-    call(move |inside| {
+    call(gvl, move |inside| {
         injected_raise(inside);
         f(inside)
     })
@@ -119,16 +112,8 @@ fn error_of(caught: Caught) -> Error {
 /// raises, with `$!` put back as it was after
 /// (`nupur_sys::protect::keeping_errinfo`).
 #[inline]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "crate-private: called only from functions holding a proof, around their protected calls"
-    )
-)]
-pub(crate) fn keeping_errinfo<T>(f: impl FnOnce() -> T) -> T {
-    // SAFETY: under the GVL, as every caller's proof says.
-    unsafe { nupur_sys::protect::keeping_errinfo(f) }
+pub(crate) fn keeping_errinfo<T>(gvl: &nupur_sys::value::Ruby, f: impl FnOnce() -> T) -> T {
+    nupur_sys::protect::keeping_errinfo(gvl, f)
 }
 
 /// Clear the error info a protected call left behind

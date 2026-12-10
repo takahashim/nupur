@@ -891,6 +891,27 @@ RSpec.describe "nupur" do
       expect(NupurTest.set_kept_ivar(Object.new, +"kept")).to eq("kept")
     end
 
+    it "reads a Range's ends and the part of a collection it selects" do
+      expect(NupurTest.range_parts(1..3, 10)).to eq([1, 3, false, [1, 3]])
+      expect(NupurTest.range_parts(2...5, 10)).to eq([2, 5, true, [2, 3]])
+      expect(NupurTest.range_parts(-3..-1, 10)).to eq([-3, -1, false, [7, 3]])
+      expect(NupurTest.range_parts(nil..nil, 4)).to eq([nil, nil, false, [0, 4]])
+      expect(NupurTest.range_parts(11..12, 10)).to eq([11, 12, false, nil])
+      expect { NupurTest.range_parts("a".."c", 5) }.to raise_error(TypeError, /Integers/)
+      expect { NupurTest.range_parts(1, 5) }.to raise_error(TypeError, /Range/)
+      expect { NupurTest.range_parts((2**80)..(2**81), 5) }.to raise_error(RangeError)
+      sub = Class.new(Range)
+      expect(NupurTest.range_parts(sub.new(1, 2), 5)).to eq([1, 2, false, [1, 2]])
+    end
+
+    it "calls a method and reads a constant by an ID interned once" do
+      m = Module.new
+      m.const_set(:Name, :found)
+      expect(NupurTest.by_id([1, 2, 3], m)).to eq([3, :found, true])
+      expect { NupurTest.by_id([1], Module.new) }.to raise_error(NameError)
+      expect { NupurTest.by_id(Object.new, m) }.to raise_error(NoMethodError)
+    end
+
     it "reads a constant whose name is past ASCII, and refuses to define a method by one" do
       m = Module.new
       m.const_set(:Café, 1)

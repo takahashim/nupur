@@ -22,9 +22,11 @@ pub(crate) fn define_class_under(
     name: &core::ffi::CStr,
     sup: RClass,
 ) -> Result<RClass, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(outer.as_value())?;
     let (outer, name, sup) = (outer.namespace(), ascii_name(name)?, sup.proof());
-    let v = call_allocating(|inside| {
+    let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_class_under(inside, outer, name, sup)
     })?;
     Ok(RClass::from_proof(v))
@@ -37,23 +39,30 @@ pub(crate) fn define_module_under(
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
 ) -> Result<RModule, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(outer.as_value())?;
     let (outer, name) = (outer.namespace(), ascii_name(name)?);
-    let v =
-        call_allocating(|inside| nupur_sys::raising::rb_define_module_under(inside, outer, name))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_define_module_under(inside, outer, name)
+    })?;
     Ok(RModule::from_proof(v))
 }
 
 /// `rb_define_module`: a top-level module; raises as `define_module_under`.
-pub(crate) fn define_module(_: &Ruby, name: &core::ffi::CStr) -> Result<RModule, Error> {
+pub(crate) fn define_module(ruby: &Ruby, name: &core::ffi::CStr) -> Result<RModule, Error> {
+    let gvl = ruby.sys();
     let name = ascii_name(name)?;
-    let v = call_allocating(|inside| nupur_sys::raising::rb_define_module(inside, name))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_define_module(inside, name)
+    })?;
     Ok(RModule::from_proof(v))
 }
 
 /// `rb_module_new`: an anonymous module. Raises `NoMemoryError`.
-pub(crate) fn module_new(_: &Ruby) -> Result<RModule, Error> {
-    let v = call_allocating(nupur_sys::raising::rb_module_new)?;
+pub(crate) fn module_new(ruby: &Ruby) -> Result<RModule, Error> {
+    let gvl = ruby.sys();
+    let v = call_allocating(gvl, nupur_sys::raising::rb_module_new)?;
     Ok(RModule::from_proof(v))
 }
 
@@ -63,16 +72,24 @@ pub(crate) fn include_module(
     klass: impl crate::rb::class::Module,
     module: RModule,
 ) -> Result<(), Error> {
+    let gvl_of = klass.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(klass.as_value())?;
     let (klass, module) = (klass.namespace(), module.proof());
-    call_allocating(|inside| nupur_sys::raising::rb_include_module(inside, klass, module))
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_include_module(inside, klass, module)
+    })
 }
 
 /// `rb_undef_alloc_func`: raises `TypeError` for a singleton class, which
 /// may not have an allocator of its own taken.
 pub(crate) fn undef_alloc_func(klass: RClass) -> Result<(), Error> {
+    let gvl_of = klass.as_sys();
+    let gvl = gvl_of.ruby();
     let k = klass.proof();
-    call(|inside| nupur_sys::raising::rb_undef_alloc_func(inside, k))
+    call(gvl, |inside| {
+        nupur_sys::raising::rb_undef_alloc_func(inside, k)
+    })
 }
 
 /// `rb_define_method` / `_private_method` / `_module_function`: raise
@@ -85,17 +102,19 @@ pub(crate) fn define_method(
     func: crate::rb::method::Func,
     visibility: crate::rb::class::Visibility,
 ) -> Result<(), Error> {
+    let gvl_of = target.as_sys();
+    let gvl = gvl_of.ruby();
     use crate::rb::class::Visibility;
     check_frozen(target.as_value())?;
     let (target, name, func) = (target.namespace(), ascii_name(name)?, func.0);
     match visibility {
-        Visibility::Public => call_allocating(|inside| {
+        Visibility::Public => call_allocating(gvl, |inside| {
             nupur_sys::raising::rb_define_method(inside, target, name, func)
         }),
-        Visibility::Private => call_allocating(|inside| {
+        Visibility::Private => call_allocating(gvl, |inside| {
             nupur_sys::raising::rb_define_private_method(inside, target, name, func)
         }),
-        Visibility::ModuleFunction => call_allocating(|inside| {
+        Visibility::ModuleFunction => call_allocating(gvl, |inside| {
             nupur_sys::raising::rb_define_module_function(inside, target, name, func)
         }),
     }
@@ -109,12 +128,14 @@ pub(crate) fn define_singleton_method(
     name: &core::ffi::CStr,
     func: crate::rb::method::Func,
 ) -> Result<(), Error> {
+    let gvl_of = obj.as_sys();
+    let gvl = gvl_of.ruby();
     /* An immediate is the C's `TypeError`, not a frozen object's. */
     if !obj.is_immediate() {
         check_frozen(obj)?;
     }
     let (obj, name, func) = (obj.as_sys(), ascii_name(name)?, func.0);
-    call_allocating(|inside| {
+    call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_singleton_method(inside, obj, name, func)
     })
 }
@@ -127,23 +148,45 @@ pub(crate) fn const_set(
     name: &core::ffi::CStr,
     v: Value,
 ) -> Result<(), Error> {
+    let gvl = ruby.sys();
     check_frozen(outer.as_value())?;
     let id = intern_cstr(ruby, name)?.as_raw();
     let (outer, v) = (outer.namespace(), v.as_sys());
-    call_allocating(|inside| nupur_sys::raising::rb_const_set(inside, outer, id, v))
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_const_set(inside, outer, id, v)
+    })
 }
 
 /// The constant `name` of `outer` (`rb_const_get`): raises `NameError` for
 /// none, and runs Ruby code - an autoload's `require`, a `const_missing` -
 /// so it is named among those that run the caller's Ruby.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_const_get: the wrapper `Module::const_get` is, and its callers allow it"
+    )
+)]
 pub(crate) fn const_get(
     ruby: &Ruby,
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
 ) -> Result<Value, Error> {
-    let id = intern_cstr(ruby, name)?.as_raw();
-    let outer = outer.namespace();
-    let v = call(|inside| nupur_sys::raising::rb_const_get(inside, outer, id))?;
+    let id = intern_cstr(ruby, name)?;
+    const_get_id(outer, id)
+}
+
+/// [`const_get`] with the name already interned.
+pub(crate) fn const_get_id(
+    outer: impl crate::rb::class::Module,
+    id: crate::rb::Id,
+) -> Result<Value, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
+    let (outer, id) = (outer.namespace(), id.as_raw());
+    let v = call(gvl, |inside| {
+        nupur_sys::raising::rb_const_get(inside, outer, id)
+    })?;
     Ok(Value::from_sys(v))
 }
 
@@ -154,8 +197,12 @@ pub(crate) fn const_defined_at(
     outer: impl crate::rb::class::Module,
     id: crate::rb::Id,
 ) -> Result<bool, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
     let (outer, id) = (outer.namespace(), id.as_raw());
-    let r = call(|inside| nupur_sys::raising::rb_const_defined_at(inside, outer, id))?;
+    let r = call(gvl, |inside| {
+        nupur_sys::raising::rb_const_defined_at(inside, outer, id)
+    })?;
     Ok(r != 0)
 }
 
@@ -166,7 +213,11 @@ pub(crate) fn autoload_pending(
     outer: impl crate::rb::class::Module,
     id: crate::rb::Id,
 ) -> Result<bool, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
     let (outer, id) = (outer.namespace(), id.as_raw());
-    let v = call(|inside| nupur_sys::raising::rb_autoload_p(inside, outer, id))?;
+    let v = call(gvl, |inside| {
+        nupur_sys::raising::rb_autoload_p(inside, outer, id)
+    })?;
     Ok(!crate::rb::ReprValue::is_nil(Value::from_sys(v)))
 }

@@ -87,13 +87,16 @@ mod c_integer {
 #[allow(unsafe_code)]
 #[rustfmt::skip] // keeps each marker on the line reported
 mod raw {
-    fn call<T>(f: impl FnOnce() -> T) -> T {
+    fn call<T>(_: &nupur_sys::value::Ruby, f: impl FnOnce() -> T) -> T {
         f()
     }
 
     /* The protected form, whose closure is lent the token: never run here,
      * only checked. */
-    fn call_protected<T>(_: impl FnOnce(&nupur_sys::protect::Protected) -> T) -> Option<T> {
+    fn call_protected<T>(
+        _: &nupur_sys::value::Ruby,
+        _: impl FnOnce(&nupur_sys::protect::Protected) -> T,
+    ) -> Option<T> {
         None
     }
 
@@ -102,12 +105,12 @@ mod raw {
     }
 
     fn protecting_nothing(ruby: &crate::rb::Ruby) -> bool {
-        call(|| unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
+        call(ruby.sys(), || unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
     }
 
     /* A call of a raising wrapper is what a protected call is for: passes. */
-    fn protecting_a_raise(_: &crate::rb::Ruby) {
-        let _ = call_protected(nupur_sys::raising::rb_hash_new);
+    fn protecting_a_raise(ruby: &crate::rb::Ruby) {
+        let _ = call_protected(ruby.sys(), nupur_sys::raising::rb_hash_new);
     }
 }
 
@@ -134,9 +137,11 @@ fn callers_ruby(
     id: crate::rb::Id,
 ) -> Result<(), crate::rb::Error> {
     crate::raw::call_method(ruby, v, c"to_s", &[])?; //~ runs_callers_ruby
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
     crate::raw::call_public(v, id, &[])?; //~ runs_callers_ruby
     crate::raw::respond_to(v, id)?; //~ runs_callers_ruby
     crate::raw::const_get(ruby, ruby.class_object(), c"X")?; //~ runs_callers_ruby
+    crate::raw::const_get_id(ruby.class_object(), id)?; //~ runs_callers_ruby
     crate::raw::exception_new(ruby, ruby.exception_runtime_error(), b"x")?; //~ runs_callers_ruby
     crate::raw::frozen_error_new(ruby, b"x", v)?; //~ runs_callers_ruby
     crate::raw::yield_value(ruby, v)?; //~ runs_callers_ruby

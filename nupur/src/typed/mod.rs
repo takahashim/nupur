@@ -245,7 +245,9 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
     fn share(&'static self, obj: Value) -> Result<(), Error> {
         if self.flags.is_frozen_shareable() {
             crate::raw::obj_freeze(obj)?;
-            crate::raw::mark_shareable(obj)?;
+            // SAFETY: frozen just above; all it reaches was checked
+            // shareable before the birth (`shareable_or_refuse`, in `make`).
+            unsafe { crate::raw::mark_shareable(obj)? };
         }
         Ok(())
     }
@@ -362,16 +364,23 @@ impl<T: Payload, const N: usize, const M: usize> TypedType<T, N, M> {
 
     /// A handle on `v`, an object of this type whose type the caller already
     /// established - a node's Document from its slot, a receiver its method's
-    /// conversion checked; a mismatch is a bug in that reasoning, and panics.
+    /// conversion checked.
     ///
-    /// The fast way in for those: one `rb_typeddata_is_kind_of`, asserted,
-    /// where [`check`](Self::check) answers a `TypeError`. Its data is
+    /// The fast way in for those: no check at all (a debug build asserts the
+    /// type), where [`check`](Self::check) answers a `TypeError`, and
+    /// [`is`](Self::is) then `known` would pay the test twice. Its data is
     /// borrowed from the handle, as any [`Typed`]'s, so the object is held
     /// for as long as the borrow - there is no way from a bare `Value` to a
     /// `&T`, whose lifetime the GC would not see.
+    ///
+    /// # Safety
+    /// `v` is an object of this type (or one deriving from it) whose data
+    /// is whole: one `check` or `is` answered for, or one this type made.
+    /// Any other object would have its data read and dropped as a `T`.
     #[inline]
-    pub fn known(&'static self, v: Value) -> Typed<T, N, M> {
-        typed_data_known(v, &self.0.raw);
+    pub unsafe fn known(&'static self, v: Value) -> Typed<T, N, M> {
+        // SAFETY: the caller's contract.
+        unsafe { typed_data_known(v, &self.0.raw) };
         Typed::new(v)
     }
 

@@ -113,10 +113,8 @@ pub fn utf8_str_filled(
     core::mem::forget(unfilled);
     /* Whole now: shown as a String. A refusal (out of memory) leaves it
      * hidden and filled, for the GC. */
-    crate::raw::obj_reveal(
-        crate::rb::ReprValue::as_value(str),
-        crate::rb::ReprValue::as_value(ruby.class_string()),
-    )?;
+    // SAFETY: `str` was hidden above, and is not shown since.
+    unsafe { crate::raw::obj_reveal(crate::rb::ReprValue::as_value(str), ruby.class_string())? };
     Ok(str)
 }
 
@@ -239,5 +237,5 @@ pub fn utf8_str_from_slices<'a>(
 /// copied unchecked, and bytes that were not would make a wrong String,
 /// never a memory error.
 pub fn interned_utf8_trusting(ruby: &Ruby, bytes: &[u8]) -> Result<RString, Error> {
-    crate::raw::enc_interned_str(bytes, crate::encoding::Encoding::utf8(ruby))
+    crate::raw::enc_interned_str(ruby, bytes, crate::encoding::Encoding::utf8(ruby))
 }

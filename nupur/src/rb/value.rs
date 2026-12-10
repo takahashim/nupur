@@ -146,44 +146,6 @@ impl<T: ReprValue> AsSys for T {
     }
 }
 
-macro_rules! handle {
-    ($(#[$doc:meta])* $name:ident, $test:expr) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy)]
-        #[repr(transparent)]
-        pub struct $name(Value);
-
-        impl $name {
-            /// `v` as this type, or `None` when it is something else.
-            #[inline]
-            pub fn from_value(v: Value) -> Option<$name> {
-                let test: fn(Value) -> bool = $test;
-                test(v).then_some($name(v))
-            }
-
-            /// `v`, which the caller knows to be one: a value this layer
-            /// made as one, or a Ruby global of that kind.
-            ///
-            #[inline]
-            #[allow(dead_code)]
-            pub(crate) fn from_known(v: Value) -> $name {
-                debug_assert!({
-                    let test: fn(Value) -> bool = $test;
-                    test(v)
-                });
-                $name(v)
-            }
-        }
-
-        impl ReprValue for $name {
-            #[inline]
-            fn as_value(self) -> Value {
-                self.0
-            }
-        }
-    };
-}
-
 /// A handle that holds `nupur_sys`'s proof of its kind (`$kind`), made by
 /// the one test `from_value` runs: the reads of `nupur_sys` that need the
 /// kind take the proof, so none tests it again.
@@ -269,10 +231,10 @@ proven!(
     Float,
     non_raising::Flo
 );
-handle!(
+proven!(
     /// A Range (or an instance of a subclass).
     Range,
-    |v| v.is_kind_of(RClass::from_proof(non_raising::rb_cRange(v.0.ruby())))
+    non_raising::Rng
 );
 proven!(
     /// A Class.

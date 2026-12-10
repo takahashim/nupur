@@ -70,6 +70,20 @@ pub fn call_method(
     crate::raw::call_method(ruby, recv.as_value(), &crate::cname::CName::of(name)?, args)
 }
 
+/// `recv.name(*args)` with the name already interned - an [`IdConst`] read:
+/// any method, private ones included, as [`call_method`] is, without the
+/// intern on each call.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "the one way to call any method; each caller's own allow says why"
+    )
+)]
+pub fn call_method_id(recv: impl ReprValue, id: Id, args: &[Value]) -> Result<Value, Error> {
+    crate::raw::call_id(recv.as_value(), id, args)
+}
+
 /// Whether `recv` has a public method `id`: Ruby's own `respond_to?`, which
 /// a class may redefine (so the caller's Ruby too), and which a
 /// `respond_to_missing?` answers for a method `method_missing` handles.
@@ -92,6 +106,9 @@ pub fn responds_to(recv: impl ReprValue, id: Id) -> Result<bool, Error> {
 pub struct IdConst {
     name: &'static core::ffi::CStr,
     id: OnceLock<Id>,
+    /// The name's Symbol, once the first read made it and it was static -
+    /// an interned name's is - so a later read makes none.
+    sym: OnceLock<nupur_sys::non_raising::StaticSym>,
 }
 
 impl IdConst {
@@ -99,6 +116,7 @@ impl IdConst {
         IdConst {
             name,
             id: OnceLock::new(),
+            sym: OnceLock::new(),
         }
     }
 
@@ -112,11 +130,20 @@ impl IdConst {
         Ok(*self.id.get_or_init(|| id))
     }
 
-    /// The name's Symbol, made from the interned name: no intern after the
-    /// first read.
+    /// The name's Symbol: made once, from the interned name, and kept. An
+    /// interned name's Symbol is a static one, an immediate the GC neither
+    /// moves nor frees and every Ractor sees alike; a dynamic one (which an
+    /// interned name does not make) is made on each read.
     #[inline]
     pub fn symbol(&self, ruby: &Ruby) -> Result<crate::rb::Symbol, Error> {
-        crate::raw::id_sym(ruby, self.get(ruby)?)
+        if let Some(kept) = self.sym.get() {
+            return Ok(crate::rb::Symbol::from_proof(kept.get(&ruby.0)));
+        }
+        let sym = crate::raw::id_sym(ruby, self.get(ruby)?)?;
+        if let Some(kept) = sym.proof().pin_static() {
+            let _ = self.sym.set(kept);
+        }
+        Ok(sym)
     }
 
     /// The name, as it was given.

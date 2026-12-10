@@ -121,6 +121,8 @@ fn callers_ruby(ruby: &Ruby, m: RModule) {
     let _ = nupur::rb::method::yield_values(ruby, [ruby.qnil()]); //~ discarded_ruby_error runs_callers_ruby
     static TO_S: nupur::rb::call::IdConst = nupur::rb::call::IdConst::new(c"to_s");
     if let Ok(id) = TO_S.get(ruby) { //~ discarded_ruby_error
+        let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
+        let _ = nupur::rb::class::Module::const_get_id(m, id); //~ discarded_ruby_error runs_callers_ruby
         let _ = nupur::rb::call::public_method(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
         let _ = nupur::rb::call::responds_to(m, id); //~ discarded_ruby_error runs_callers_ruby
     }

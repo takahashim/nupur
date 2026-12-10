@@ -7,8 +7,10 @@ use super::*;
 /// `rb_obj_freeze`: raises `NoMemoryError` - freezing moves an object with
 /// instance variables to a frozen shape, which may allocate.
 pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
+    let gvl_of = v.as_sys();
+    let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    call_allocating(|inside| nupur_sys::raising::rb_obj_freeze(inside, v)).map(|_| ())
+    call_allocating(gvl, |inside| nupur_sys::raising::rb_obj_freeze(inside, v)).map(|_| ())
 }
 
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
@@ -22,11 +24,15 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 /// [`OwnedId`](crate::rb::OwnedId), a name of the extension's own.
 #[inline]
 pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(), Error> {
+    let gvl_of = obj.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
     // SAFETY: `obj` is not frozen (checked above); the rest is the caller's.
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_ivar_set(inside, o, id, v) })
-        .map(|_| ())
+    call_allocating(gvl, |inside| unsafe {
+        nupur_sys::raising::rb_ivar_set(inside, o, id, v)
+    })
+    .map(|_| ())
 }
 
 /// `rb_obj_reveal`: show `obj`, hidden by `rb_obj_hide`, as an instance of
@@ -34,16 +40,31 @@ pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> R
 /// barrier, which may grow the remembered set (found by the C API raise
 /// survey, takahashim.github.io/ruby-c-apis - Ruby's header says nothing of
 /// it). On `Err` the object stays hidden.
-pub(crate) fn obj_reveal(obj: Value, klass: Value) -> Result<(), Error> {
-    let (o, k) = (obj.as_sys(), klass.as_sys());
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_obj_reveal(inside, o, k) }).map(|_| ())
+///
+/// # Safety
+/// `obj` is an object hidden by `rb_obj_hide` (`rb::object::obj_hide`) and
+/// not revealed since: a visible object would have its class overwritten.
+/// `klass` is a Class by its type.
+pub(crate) unsafe fn obj_reveal(obj: Value, klass: RClass) -> Result<(), Error> {
+    let gvl_of = obj.as_sys();
+    let gvl = gvl_of.ruby();
+    let (o, k) = (obj.as_sys(), klass.proof());
+    // SAFETY: `obj` is hidden, the caller's contract.
+    call_allocating(gvl, |inside| unsafe {
+        nupur_sys::raising::rb_obj_reveal(inside, o, k)
+    })
+    .map(|_| ())
 }
 
 /// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
 /// cannot grow.
 pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
+    let gvl_of = v.as_sys();
+    let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    call_allocating(|inside| nupur_sys::raising::rb_gc_register_mark_object(inside, v))
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_gc_register_mark_object(inside, v)
+    })
 }
 
 /// `rb_ractor_make_shareable` of `v`, frozen already, every value it
@@ -51,6 +72,12 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
 /// calls no `#freeze` - which on anything not frozen would be the caller's
 /// Ruby. The one caller, a shareable wrapped type's birth
 /// (`typed::TypedType::share`), holds both. Raises `NoMemoryError`.
+///
+/// # Safety
+/// `v` is frozen, and every value it reaches is marked shareable already:
+/// otherwise `rb_ractor_make_shareable` freezes what it reaches, calling
+/// `#freeze` - the caller's Ruby - and may mark an object shareable that
+/// another Ractor can then mutate.
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     expect(
@@ -58,9 +85,14 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
         reason = "v is frozen and all it reaches is marked shareable: no #freeze is called"
     )
 )]
-pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
+pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
+    let gvl_of = v.as_sys();
+    let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    call_allocating(|inside| nupur_sys::raising::rb_ractor_make_shareable(inside, v)).map(|_| ())
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_ractor_make_shareable(inside, v)
+    })
+    .map(|_| ())
 }
 
 /// Whether `v`, an object not marked shareable, is shareable between
@@ -70,8 +102,10 @@ pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
 /// `NoMemoryError`.
 #[inline]
 pub(crate) fn shareable_walk(v: Value) -> Result<bool, Error> {
+    let gvl_of = v.as_sys();
+    let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    call_allocating(|inside| unsafe {
+    call_allocating(gvl, |inside| unsafe {
         nupur_sys::raising::rb_ractor_shareable_p_continue(inside, v)
     })
 }
@@ -84,8 +118,12 @@ const CLASSNAME_MAX: usize = 128;
 /// made on each call, referenced by nothing once the call returns - so `f`
 /// is handed a copy, up to [`CLASSNAME_MAX`] bytes, and may do anything.
 pub(crate) fn with_classname<R>(v: Value, f: impl FnOnce(&[u8]) -> R) -> Result<R, Error> {
+    let gvl_of = v.as_sys();
+    let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    let p = call_allocating(|inside| unsafe { nupur_sys::raising::rb_obj_classname(inside, v) })?;
+    let p = call_allocating(gvl, |inside| unsafe {
+        nupur_sys::raising::rb_obj_classname(inside, v)
+    })?;
     if p.is_null() {
         return Ok(f(b"Object"));
     }
