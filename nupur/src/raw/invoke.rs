@@ -161,6 +161,6 @@ pub(crate) fn enumeratorize(obj: Value, meth: Symbol) -> Result<Value, Error> {
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_enumeratorize_with_size(inside, o, m)
     })?
-    .ok_or_else(|| refused(obj))?;
+    .map_err(|why| refusal(obj, why))?;
     Ok(Value::from_sys(v))
 }

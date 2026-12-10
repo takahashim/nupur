@@ -25,8 +25,8 @@ pub(crate) fn ary_from_values(ruby: &Ruby, vals: &[Value]) -> Result<RArray, Err
     Ok(RArray::from_proof(v))
 }
 
-/// `rb_ary_push`: raises `NoMemoryError`; a frozen Array is
-/// [`refused`]'s `FrozenError`, which the wrapper answers `None` for.
+/// `rb_ary_push`: raises `NoMemoryError`; a frozen Array is `FrozenError`
+/// ([`refusal`]), which the wrapper refuses.
 #[inline]
 pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
     let gvl_of = a.as_sys();
@@ -34,7 +34,7 @@ pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
     let (ap, v) = (a.proof(), v.as_sys());
     call_allocating(gvl, |inside| nupur_sys::raising::rb_ary_push(inside, ap, v))?
         .map(|_| ())
-        .ok_or_else(|| refused(a.as_value()))
+        .map_err(|why| refusal(a.as_value(), why))
 }
 
 /// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`;
@@ -49,7 +49,7 @@ pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
         nupur_sys::raising::rb_ary_cat(inside, ap, vals)
     })?
     .map(|_| ())
-    .ok_or_else(|| refused(a.as_value()))
+    .map_err(|why| refusal(a.as_value(), why))
 }
 
 /* ---- Hashes ---- */
@@ -63,21 +63,21 @@ pub(crate) fn hash_new(ruby: &Ruby) -> Result<RHash, Error> {
 }
 
 /// `rb_hash_aset` for a Symbol or String key, whose hash Ruby computes
-/// itself ([`crate::rb::value::plain_key`]): any other key - an instance of a
-/// String subclass included - would have its `#hash` and `#eql?` called, so
-/// it is a `TypeError` here. Raises `NoMemoryError`; a frozen Hash is
-/// refused as [`ary_push`] refuses a frozen Array.
+/// itself (`nupur_sys::non_raising::plain_key_p`): any other key - an
+/// instance of a String subclass included - would have its `#hash` and
+/// `#eql?` called, so the wrapper refuses it, and it is a `TypeError` here.
+/// Raises `NoMemoryError`; a frozen Hash is refused as [`ary_push`] refuses a
+/// frozen Array.
 #[inline]
 pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
     let gvl_of = h.as_sys();
     let gvl = gvl_of.ruby();
-    crate::rb::value::plain_key_or_refuse(k)?;
     let (hp, ks, v) = (h.proof(), k.as_sys(), v.as_sys());
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_hash_aset(inside, hp, ks, v)
     })?
     .map(|_| ())
-    .ok_or_else(|| refused(h.as_value()))
+    .map_err(|why| refusal(h.as_value(), why))
 }
 
 /// `rb_hash_lookup2` at `key`, `Ok(None)` for no entry. The key must be a
@@ -93,12 +93,24 @@ pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
 pub(crate) fn hash_lookup(h: RHash, key: Value) -> Result<Option<Value>, Error> {
     let gvl_of = h.as_sys();
     let gvl = gvl_of.ruby();
-    crate::rb::value::plain_key_or_refuse(key)?;
-    let (h, key) = (h.proof(), key.as_sys());
+    let (hp, ks) = (h.proof(), key.as_sys());
     let v = call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_hash_lookup2(inside, h, key)
-    })?;
+        nupur_sys::raising::rb_hash_lookup2(inside, hp, ks)
+    })?
+    .map_err(|why| refusal(key, why))?;
     Ok(v.map(Value::from_sys))
+}
+
+/// `pairs` as `rb_hash_bulk_insert` takes them: an even count (the keys' own
+/// check is the wrapper's).
+#[inline]
+fn pairs_even(pairs: &[Value]) -> Result<(), Error> {
+    if pairs.len().is_multiple_of(2) {
+        return Ok(());
+    }
+    Err(crate::rb::error::arg_error(
+        "an odd number of keys and values",
+    ))
 }
 
 /// A new Hash of `pairs`, whole: `rb_hash_new_capa` and
@@ -109,16 +121,16 @@ pub(crate) fn hash_lookup(h: RHash, key: Value) -> Result<Option<Value>, Error> 
 #[inline]
 pub(crate) fn hash_of_pairs(ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
     let gvl = ruby.sys();
-    crate::rb::value::plain_pairs_or_refuse(pairs)?;
+    pairs_even(pairs)?;
     let capa = nupur_sys::int::capacity(pairs.len() / 2);
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
     let v = call_allocating(gvl, |inside| {
         let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
-        // SAFETY: the Hash made just now, which nothing else holds, and keys
-        // checked plain (`plain_pairs_or_refuse` above): none runs Ruby code.
-        unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) };
-        h
-    })?;
+        // SAFETY: the Hash made just now, which nothing else holds; the
+        // wrapper refuses any key that runs Ruby code.
+        unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) }.map(|()| h)
+    })?
+    .map_err(|why| refusal(ruby.qnil(), why))?;
     Ok(RHash::from_proof(v))
 }
 
@@ -153,7 +165,7 @@ impl HiddenHash {
     /// refused before the call. Raises `NoMemoryError`.
     #[inline]
     pub(crate) fn bulk_insert(&self, pairs: &[Value]) -> Result<(), Error> {
-        crate::rb::value::plain_pairs_or_refuse(pairs)?;
+        pairs_even(pairs)?;
         bulk_insert_hidden(self, pairs)
     }
 
@@ -171,20 +183,24 @@ impl HiddenHash {
     /// [`show`](Self::show), in one protected call.
     #[inline]
     pub(crate) fn show_with(self, ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
-        crate::rb::value::plain_pairs_or_refuse(pairs)?;
+        pairs_even(pairs)?;
         let p = c_pairs(pairs, "too many keys and values for one Hash")?;
         let (hs, h) = (self.0.proof(), self.0.as_sys());
         let class = ruby.class_hash().proof();
         call_allocating(ruby.sys(), |inside| {
             // SAFETY: a Hash hidden by `HiddenHash`: no Ruby code can have it
-            // frozen or be walking it; every key is plain (`plain_pairs_or_refuse`
-            // above), so none runs Ruby as it is inserted; shown as the Hash
-            // class after.
+            // frozen or be walking it; the wrapper refuses any key that runs
+            // Ruby as it is inserted; shown as the Hash class after, only if
+            // every pair went in.
             unsafe {
-                nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
-                nupur_sys::raising::rb_obj_reveal(inside, h, class)
+                let filled = nupur_sys::raising::rb_hash_bulk_insert(inside, p, hs);
+                if filled.is_ok() {
+                    nupur_sys::raising::rb_obj_reveal(inside, h, class);
+                }
+                filled
             }
-        })?;
+        })?
+        .map_err(|why| refusal(self.0.as_value(), why))?;
         Ok(self.0)
     }
 
@@ -197,17 +213,18 @@ impl HiddenHash {
 
 /// `rb_hash_bulk_insert` of `pairs`, checked, into a [`HiddenHash`], which
 /// no Ruby code can have frozen or be walking. Every key is one Ruby hashes
-/// in C (`plain_pairs_or_refuse`, which the callers make first): no Ruby code runs
+/// in C (the wrapper refuses any other): no Ruby code runs
 /// as they are inserted.
 #[inline]
 fn bulk_insert_hidden(h: &HiddenHash, pairs: &[Value]) -> Result<(), Error> {
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
     let h = h.0.proof();
     // SAFETY: a hidden Hash (by the type), and keys checked plain by the
-    // caller (`plain_pairs_or_refuse`).
+    // wrapper.
     call_allocating(h.as_value().ruby(), |inside| unsafe {
         nupur_sys::raising::rb_hash_bulk_insert(inside, p, h)
-    })
+    })?
+    .map_err(|why| refusal(Value::from_sys(h.as_value()), why))
 }
 
 /// `rb_hash_lookup2` at the Fixnum `n`: a Fixnum hashes and compares by
@@ -225,7 +242,8 @@ pub(crate) fn table_get(h: RHash, n: u32) -> Result<Option<Value>, Error> {
     };
     let v = call(gvl, |inside| {
         nupur_sys::raising::rb_hash_lookup2(inside, h, key)
-    })?;
+    })?
+    .map_err(|_| crate::rb::error::internal_error("a Fixnum key was refused"))?;
     Ok(v.map(Value::from_sys))
 }
 
@@ -246,7 +264,7 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
         nupur_sys::raising::rb_hash_aset(inside, hp, key, v)
     })?
     .map(|_| ())
-    .ok_or_else(|| refused(h.as_value()))
+    .map_err(|why| refusal(h.as_value(), why))
 }
 
 /* ---- Ranges ---- */

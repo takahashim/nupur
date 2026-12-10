@@ -31,8 +31,8 @@ mod integer;
 mod range;
 // What a Hash may be keyed with.
 mod hash_key;
+pub(crate) use hash_key::not_plain_key;
 pub use hash_key::HashKey;
-pub(crate) use hash_key::{not_plain_key, plain_key, plain_key_or_refuse, plain_pairs_or_refuse};
 // Interned names: a method's, a constant's, a hidden ivar's.
 mod id;
 pub use id::{

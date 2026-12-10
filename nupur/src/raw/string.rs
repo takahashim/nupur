@@ -147,7 +147,7 @@ pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error>
     let r = call(gvl, |inside| {
         nupur_sys::raising::rb_enc_associate(inside, v, e)
     })?
-    .ok_or_else(|| refused(s.as_value()))?;
+    .map_err(|why| refusal(s.as_value(), why))?;
     Ok(RString::from_proof(r))
 }
 

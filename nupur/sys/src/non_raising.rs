@@ -635,6 +635,18 @@ pub use crate::kind::{
     Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, IntKind, Mdl, Nsp, Rng, StaticSym, Str, Sym,
 };
 
+/// Whether `k` is a key Ruby hashes and compares in C: a Symbol, a Fixnum,
+/// or a String whose class is String itself. Any other key - a subclass's
+/// instance, an object - has its `#hash` and `#eql?` called when it is
+/// stored or looked up: the caller's Ruby. Reads the header; runs no Ruby.
+#[inline(always)]
+pub fn plain_key_p(k: Value) -> bool {
+    if symbol_p(k) || fixnum_p(k) {
+        return true;
+    }
+    Str::new(k).is_some() && header_klass_is(k, rb_cString(k.ruby()).as_value())
+}
+
 /// `RHASH_SIZE`.
 #[inline(always)]
 pub fn hash_len(h: Hsh) -> usize {

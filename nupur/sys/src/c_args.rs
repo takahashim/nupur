@@ -91,6 +91,17 @@ impl<'a> CPairs<'a> {
         unsafe { CValues::from_raw_parts(ptr, len) }.map(CPairs)
     }
 
+    /// The keys: every other value, from the first.
+    #[inline(always)]
+    pub(crate) fn keys(self) -> impl Iterator<Item = Value> {
+        // SAFETY: `ptr` is valid for `len` values for `'a` (the constructors'
+        // contract), which `Value` is `repr(transparent)` over.
+        let all = unsafe {
+            core::slice::from_raw_parts(self.0.ptr(), crate::int::len(self.0.len().get()))
+        };
+        all.iter().step_by(2).copied()
+    }
+
     #[inline(always)]
     pub(crate) fn len(self) -> Length {
         self.0.len()

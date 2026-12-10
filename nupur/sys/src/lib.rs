@@ -56,6 +56,7 @@ pub mod no_unwind;
 pub mod non_raising;
 pub mod protect;
 pub mod raising;
+pub mod state;
 pub mod value;
 
 /* `rake dylint`'s self-test: what the lints must report here. */

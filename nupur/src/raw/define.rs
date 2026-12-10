@@ -24,17 +24,12 @@ pub(crate) fn define_class_under(
 ) -> Result<RClass, Error> {
     let gvl_of = outer.as_sys();
     let gvl = gvl_of.ruby();
-    outer.check_frozen()?;
+    let at = outer.as_value();
     let (outer, name, sup) = (outer.namespace(), ascii_name(name)?, sup.proof());
-    /* `Class.allocate` is a class that was never initialised, with no
-     * superclass: Ruby's `Class.new` refuses it as a superclass, `rb_class_new`
-     * does not. Asking its superclass raises `TypeError` for one. */
-    call(gvl, |inside| {
-        nupur_sys::raising::rb_class_superclass(inside, sup)
-    })?;
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_class_under(inside, outer, name, sup)
-    })?;
+    })?
+    .map_err(|why| refusal(at, why))?;
     Ok(RClass::from_proof(v))
 }
 
@@ -47,11 +42,12 @@ pub(crate) fn define_module_under(
 ) -> Result<RModule, Error> {
     let gvl_of = outer.as_sys();
     let gvl = gvl_of.ruby();
-    outer.check_frozen()?;
+    let at = outer.as_value();
     let (outer, name) = (outer.namespace(), ascii_name(name)?);
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_module_under(inside, outer, name)
-    })?;
+    })?
+    .map_err(|why| refusal(at, why))?;
     Ok(RModule::from_proof(v))
 }
 
@@ -80,11 +76,12 @@ pub(crate) fn include_module(
 ) -> Result<(), Error> {
     let gvl_of = klass.as_sys();
     let gvl = gvl_of.ruby();
-    klass.check_frozen()?;
+    let at = klass.as_value();
     let (klass, module) = (klass.namespace(), module.proof());
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_include_module(inside, klass, module)
-    })
+    })?
+    .map_err(|why| refusal(at, why))
 }
 
 /// `rb_undef_alloc_func`: raises `TypeError` for a singleton class, which
@@ -111,9 +108,9 @@ pub(crate) fn define_method(
     let gvl_of = target.as_sys();
     let gvl = gvl_of.ruby();
     use crate::rb::class::Visibility;
-    target.check_frozen()?;
+    let at = target.as_value();
     let (target, name, func) = (target.namespace(), ascii_name(name)?, func.0);
-    match visibility {
+    let made = match visibility {
         Visibility::Public => call_allocating(gvl, |inside| {
             nupur_sys::raising::rb_define_method(inside, target, name, func)
         }),
@@ -123,7 +120,8 @@ pub(crate) fn define_method(
         Visibility::ModuleFunction => call_allocating(gvl, |inside| {
             nupur_sys::raising::rb_define_module_function(inside, target, name, func)
         }),
-    }
+    }?;
+    made.map_err(|why| refusal(at, why))
 }
 
 /// `rb_define_singleton_method` on any object: raises `TypeError` for one
@@ -136,19 +134,12 @@ pub(crate) fn define_singleton_method(
 ) -> Result<(), Error> {
     let gvl_of = obj.as_sys();
     let gvl = gvl_of.ruby();
-    /* An immediate is the C's `TypeError`, not a frozen object's. */
-    if !obj.is_immediate() {
-        obj.check_frozen()?;
-    }
+    let at = obj;
     let (obj, name, func) = (obj.as_sys(), ascii_name(name)?, func.0);
-    let defined = call_allocating(gvl, |inside| {
+    call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_singleton_method(inside, obj, name, func)
-    })?;
-    if defined {
-        Ok(())
-    } else {
-        Err(refused(Value::from_sys(obj)))
-    }
+    })?
+    .map_err(|why| refusal(at, why))
 }
 
 /// `rb_const_set`: raises `NoMemoryError`. A frozen namespace is refused
@@ -160,12 +151,13 @@ pub(crate) fn const_set(
     v: Value,
 ) -> Result<(), Error> {
     let gvl = ruby.sys();
-    outer.check_frozen()?;
     let id = intern_cstr(ruby, name)?.as_raw();
+    let at = outer.as_value();
     let (outer, v) = (outer.namespace(), v.as_sys());
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_const_set(inside, outer, id, v)
-    })
+    })?
+    .map_err(|why| refusal(at, why))
 }
 
 /// The constant `name` of `outer` (`rb_const_get`): raises `NameError` for
