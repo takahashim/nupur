@@ -20,6 +20,10 @@ pub enum Refused {
     /// A hidden object (`rb_obj_hide`): it has no class, and the C would
     /// read it or send it a method.
     NoClass,
+    /// A value an object every Ractor shares - a class, a module, an object
+    /// marked shareable - may not keep: it is not marked shareable, and
+    /// would reach every Ractor that reads it.
+    NotShareable,
 }
 
 /// `Ok` for an object that may be changed, `Frozen` for one that may not.
@@ -51,4 +55,12 @@ pub(crate) fn plain_key(k: crate::value::Value) -> Result<(), Refused> {
     } else {
         Err(Refused::NotPlainKey)
     }
+}
+
+/// Whether every Ractor may reach `v`: marked shareable, or a class or a
+/// module - which Ruby before 4.0 marks only once something asks
+/// (`Ractor.shareable?`), though every Ractor shares one from its birth.
+#[inline(always)]
+pub(crate) fn shared(v: crate::value::Value) -> bool {
+    crate::non_raising::marked_shareable_p(v) || crate::non_raising::Nsp::new(v).is_some()
 }

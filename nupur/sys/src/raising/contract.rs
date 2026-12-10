@@ -81,35 +81,3 @@ pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str
     // GVL.
     Some(unsafe { FromC::from_c(rb_sys::rb_utf8_str_new(core::ptr::null(), len.get())) })
 }
-
-/// `rb_ivar_set`, inside the protection.
-///
-/// # Safety
-/// `name` is no `@` name - Ruby's Ractor checks on an ivar apply to those
-/// alone - and one the extension owns, not one Ruby keeps its own state
-/// under. When Ractors share `obj` - a class, a module, an object marked
-/// shareable - `val` is shareable: the C does not check it for a name
-/// without `@`, and would hand `val` to every Ractor that reads it.
-///
-/// A frozen `obj` (the C's `FrozenError`, worded by calling its `inspect`)
-/// is [`Refused::Frozen`], and a hidden one (a new ivar's shape is read from
-/// its class, which it has none of) [`Refused::NoClass`].
-#[inline(always)]
-pub unsafe fn rb_ivar_set(
-    _: &Protected,
-    obj: Value,
-    name: Id,
-    val: Value,
-) -> Result<Value, Refused> {
-    classed(obj)?;
-    unfrozen(obj)?;
-    // SAFETY: the caller's contract, and `obj` unfrozen with a class (above);
-    // the token is the protection and the GVL.
-    Ok(unsafe {
-        Value::from_raw(rb_sys::rb_ivar_set(
-            obj.into_c(),
-            name.into_c(),
-            val.into_c(),
-        ))
-    })
-}

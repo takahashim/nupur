@@ -122,3 +122,38 @@ pub fn rb_hash_new_of_pairs(
     unsafe { rb_hash_bulk_insert(inside, pairs, hash) }?;
     Ok(hash)
 }
+
+/// `rb_ivar_set`, inside the protection: a hidden ivar of `obj` (an
+/// [`OwnedIvar`]: no `@`, behind the extension's own prefix) set to `val`.
+///
+/// A frozen `obj` (the C's `FrozenError`, worded by calling its `inspect`)
+/// is [`Refused::Frozen`], and a hidden one (a new ivar's shape is read from
+/// its class, which it has none of) [`Refused::NoClass`]. When Ractors share
+/// `obj` - a class, a module, an object marked shareable - `val` must be
+/// marked shareable, or it is [`Refused::NotShareable`]: Ruby checks `@`
+/// names alone, and would hand `val` to every Ractor that reads it.
+/// ([`rb_ractor_shareable_p_continue`] walks a value not marked yet, and marks
+/// it when it is.)
+#[inline(always)]
+pub fn rb_ivar_set(
+    _: &Protected,
+    obj: Value,
+    name: OwnedIvar,
+    val: Value,
+) -> Result<Value, Refused> {
+    classed(obj)?;
+    unfrozen(obj)?;
+    if shared(obj) && !marked_shareable_p(val) {
+        return Err(Refused::NotShareable);
+    }
+    // SAFETY: a value with a class, unfrozen, an owned name (no `@`), and a
+    // `val` that is shareable where `obj` is shared (above); the token is the
+    // protection and the GVL.
+    Ok(unsafe {
+        Value::from_raw(rb_sys::rb_ivar_set(
+            obj.into_c(),
+            name.id().into_c(),
+            val.into_c(),
+        ))
+    })
+}
