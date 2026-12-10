@@ -245,7 +245,9 @@ fn run_in(
                         };
                         let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes an Array too large"))?;
-                        c::rb_ary_cat(inside, arr.proof(), vals);
+                        if c::rb_ary_cat(inside, arr.proof(), vals).is_none() {
+                            return Err(Halt::Refused("extends a frozen Array"));
+                        }
                         top = from;
                         None
                     }

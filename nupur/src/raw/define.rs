@@ -14,8 +14,8 @@ fn ascii_name(name: &core::ffi::CStr) -> Result<nupur_sys::c_args::AsciiName<'_>
 }
 
 /// `rb_define_class_under`, its superclass `sup`: raises `TypeError` when
-/// `name` is bound to something else, or to a class with another
-/// superclass, and `NoMemoryError`. A name past ASCII and a frozen `outer`
+/// `name` is bound to something else, to a class with another
+/// superclass, or when `sup` was never initialised, and `NoMemoryError`. A name past ASCII and a frozen `outer`
 /// are refused before the call.
 pub(crate) fn define_class_under(
     outer: impl crate::rb::class::Module,
@@ -26,6 +26,12 @@ pub(crate) fn define_class_under(
     let gvl = gvl_of.ruby();
     check_frozen(outer.as_value())?;
     let (outer, name, sup) = (outer.namespace(), ascii_name(name)?, sup.proof());
+    /* `Class.allocate` is a class that was never initialised, with no
+     * superclass: Ruby's `Class.new` refuses it as a superclass, `rb_class_new`
+     * does not. Asking its superclass raises `TypeError` for one. */
+    call(gvl, |inside| {
+        nupur_sys::raising::rb_class_superclass(inside, sup)
+    })?;
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_class_under(inside, outer, name, sup)
     })?;
@@ -135,9 +141,14 @@ pub(crate) fn define_singleton_method(
         check_frozen(obj)?;
     }
     let (obj, name, func) = (obj.as_sys(), ascii_name(name)?, func.0);
-    call_allocating(gvl, |inside| {
+    let defined = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_singleton_method(inside, obj, name, func)
-    })
+    })?;
+    if defined {
+        Ok(())
+    } else {
+        Err(refused(Value::from_sys(obj)))
+    }
 }
 
 /// `rb_const_set`: raises `NoMemoryError`. A frozen namespace is refused

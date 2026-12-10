@@ -136,18 +136,18 @@ pub(crate) fn str_locktmp(s: RString) -> Result<nupur_sys::non_raising::LockedSt
 }
 
 /// `rb_enc_associate`: `s` itself, tagged `enc`. A frozen String is
-/// [`check_frozen`]'s `FrozenError`, before the call; nothing checks that its bytes are valid in `enc` (Ruby's
-/// check of that is commented out), so a String may come back broken in
-/// it.
+/// [`refused`]'s `FrozenError`; nothing checks that its bytes are valid in
+/// `enc` (Ruby's check of that is commented out), so a String may come back
+/// broken in it.
 #[inline]
 pub(crate) fn enc_associate(s: RString, enc: Encoding) -> Result<RString, Error> {
     let gvl_of = s.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(s.as_value())?;
     let (v, e) = (s.proof(), enc.proof());
     let r = call(gvl, |inside| {
         nupur_sys::raising::rb_enc_associate(inside, v, e)
-    })?;
+    })?
+    .ok_or_else(|| refused(s.as_value()))?;
     Ok(RString::from_proof(r))
 }
 
@@ -160,13 +160,8 @@ pub(crate) fn str_encode(s: RString, enc: Encoding, flags: c_int) -> Result<RStr
     let gvl_of = s.as_sys();
     let gvl = gvl_of.ruby();
     let (v, e) = (s.proof(), enc.proof());
-    /* The Encoding object first, in a protection of its own: one C call
-     * that can raise to each. */
-    let to = call(gvl, |inside| {
-        nupur_sys::raising::rb_enc_from_encoding(inside, e)
-    })?;
     let r = call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_str_encode(inside, v, to, flags, inside.ruby().qnil())
+        nupur_sys::raising::rb_str_encode(inside, v, e, flags)
     })?;
     Ok(RString::from_proof(r))
 }

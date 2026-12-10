@@ -36,7 +36,8 @@ use core::ffi::{c_int, c_void};
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
 use crate::non_raising::{
-    Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
+    frozen_value_p, hidden_p, Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng,
+    Str, Sym,
 };
 use crate::protect::Protected;
 use crate::size_t;
@@ -343,31 +344,26 @@ safe_raising! {
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
     fn rb_ary_new_capa(capa: core::ffi::c_long) -> Ary;
-    fn rb_enc_associate(obj: Str, enc: Enc) -> Str;
     fn rb_enc_from_encoding(enc: Enc) -> Value;
-    fn rb_str_encode(str_: Str, to: Value, ecflags: core::ffi::c_int, ecopts: Value) -> Str;
     fn rb_autoload_p(space: Nsp, name: Id) -> Value;
     fn rb_const_defined_at(space: Nsp, name: Id) -> core::ffi::c_int;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
+    fn rb_class_superclass(klass: Cls) -> Value;
     fn rb_const_set(space: Nsp, name: Id, val: Value);
     fn rb_define_class_under(outer: Nsp, name: AsciiName, super_: Cls) -> Cls;
     fn rb_define_module(name: AsciiName) -> Mdl;
     fn rb_define_module_under(outer: Nsp, name: AsciiName) -> Mdl;
     fn rb_include_module(klass: Nsp, module: Mdl);
     fn rb_undef_alloc_func(klass: Cls);
-    fn rb_ary_push(ary: Ary, elem: Value) -> Value;
     fn rb_enc_str_coderange(str_: Str) -> core::ffi::c_int;
     fn rb_float_new(d: f64) -> Flo;
     fn rb_gc_register_mark_object(object: Value);
-    fn rb_hash_aset(hash: Hsh, key: Value, val: Value) -> Value;
     fn rb_hash_new() -> Hsh;
-    fn rb_hash_new_capa(capa: core::ffi::c_long) -> Hsh;
     fn rb_id2sym(id: Id) -> Sym;
     fn rb_ll2inum(num: core::ffi::c_longlong) -> Int;
     fn rb_module_new() -> Mdl;
     fn rb_obj_freeze(obj: Value) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
-    fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
     fn rb_str_dup(str_: Str) -> Str;
     fn rb_sym2str(symbol: Sym) -> Str;
     fn rb_thread_check_ints();
@@ -377,9 +373,12 @@ safe_raising! {
 
 /// `rb_exc_raise`, inside the protection: raise `exc`. Raises, by design.
 ///
+/// The C calls `exc`'s `exception` and `backtrace` and runs `TracePoint`'s
+/// `:raise` hooks: the caller's Ruby.
+///
 /// # Safety
 ///
-/// `exc` is an exception object.
+/// `exc` is an exception object, not hidden (it is sent methods).
 #[inline(always)]
 pub unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
     // SAFETY: the contract; the token is the protection.
@@ -396,6 +395,10 @@ unsafe extern "C" {
 
 /// `rb_ractor_shareable_p_continue`, inside the protection: the walk of an
 /// object not marked shareable, which marks what it finds shareable.
+///
+/// # Safety
+/// `obj` and everything it reaches is not hidden; the walk reads their
+/// classes. It runs no Ruby: an unfrozen object ends it.
 #[inline(always)]
 pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool {
     // SAFETY: the caller's (the module's contract); the token is the
@@ -405,18 +408,113 @@ pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool 
 
 /* ---- the calls that take an array or bytes, and a length ---- */
 
-/// `rb_ary_cat`, inside the protection.
+/// `rb_ary_push`, inside the protection: `None`, and nothing pushed, for a
+/// frozen Array - the C would raise `FrozenError` worded by calling the
+/// Array's `inspect`, the caller's Ruby (and a crash for a hidden Array).
 #[inline(always)]
-pub fn rb_ary_cat(_: &Protected, ary: Ary, vals: CValues<'_>) -> Value {
-    // SAFETY: an Array, `vals` valid for its length, by their types; the
+pub fn rb_ary_push(_: &Protected, ary: Ary, elem: Value) -> Option<Value> {
+    if frozen_value_p(ary.as_value()) {
+        return None;
+    }
+    // SAFETY: an Array, unfrozen (above), and a value, by their types; the
     // token is the protection and the GVL.
-    unsafe {
+    Some(unsafe { Value::from_raw(rb_sys::rb_ary_push(ary.into_c(), elem.into_c())) })
+}
+
+/// `rb_ary_cat`, inside the protection: `None` for a frozen Array, as
+/// [`rb_ary_push`].
+#[inline(always)]
+pub fn rb_ary_cat(_: &Protected, ary: Ary, vals: CValues<'_>) -> Option<Value> {
+    if frozen_value_p(ary.as_value()) {
+        return None;
+    }
+    // SAFETY: an Array, unfrozen (above), `vals` valid for its length, by
+    // their types; the token is the protection and the GVL.
+    Some(unsafe {
         Value::from_raw(rb_sys::rb_ary_cat(
             ary.into_c(),
             vals.ptr().cast(),
             vals.len().get(),
         ))
+    })
+}
+
+/// `rb_hash_aset`, inside the protection: `None`, and nothing stored, for a
+/// frozen Hash (as [`rb_ary_push`]) or a hidden key, which a Hash hashes by
+/// sending it a method. A key that is not a Symbol, String or other value
+/// Ruby hashes in C has its `#hash` (and `#eql?`) called: the caller's
+/// Ruby, which the layer's callers keep out by what keys they pass.
+#[inline(always)]
+pub fn rb_hash_aset(_: &Protected, hash: Hsh, key: Value, val: Value) -> Option<Value> {
+    if frozen_value_p(hash.as_value()) || hidden_p(key) {
+        return None;
     }
+    // SAFETY: a Hash, unfrozen (above), a key with a class to hash by, and a
+    // value; the token is the protection and the GVL.
+    Some(unsafe {
+        Value::from_raw(rb_sys::rb_hash_aset(
+            hash.into_c(),
+            key.into_c(),
+            val.into_c(),
+        ))
+    })
+}
+
+/// The most room `rb_hash_new_capa` is asked for: a capacity is a hint, and
+/// a count past this makes the table's size arithmetic wrap in some Rubies
+/// (3.3's `st.c`) or the process run out of memory.
+const HASH_CAPA_MAX: core::ffi::c_long = 1 << 24;
+
+/// `rb_hash_new_capa`, inside the protection: a Hash with room for about
+/// `capa` entries, `capa` held to 2^24 (and 0 from below).
+#[inline(always)]
+pub fn rb_hash_new_capa(_: &Protected, capa: core::ffi::c_long) -> Hsh {
+    // SAFETY: a count within what the C sizes a table for; the token is the
+    // protection and the GVL.
+    unsafe { FromC::from_c(rb_sys::rb_hash_new_capa(capa.clamp(0, HASH_CAPA_MAX))) }
+}
+
+/// `rb_enc_associate`, inside the protection: `s` tagged `enc`; `None` for a
+/// frozen String (as [`rb_ary_push`]).
+#[inline(always)]
+pub fn rb_enc_associate(_: &Protected, s: Str, enc: Enc) -> Option<Str> {
+    if frozen_value_p(s.as_value()) {
+        return None;
+    }
+    // SAFETY: a String, unfrozen (above), and an encoding, by their types;
+    // the token is the protection and the GVL.
+    Some(unsafe { FromC::from_c(rb_sys::rb_enc_associate(s.into_c(), enc.into_c())) })
+}
+
+/// `rb_str_encode` to the encoding `to`, inside the protection, with
+/// `ecflags` and no options (`ecopts` is nil: any other value is not an
+/// options Hash the C would crash on). Runs Ruby's converters.
+#[inline(always)]
+pub fn rb_str_encode(_: &Protected, s: Str, to: Enc, ecflags: core::ffi::c_int) -> Str {
+    // SAFETY: a String, an Encoding object made of `to`, and nil for the
+    // options, which the C accepts; the token is the protection and the GVL.
+    unsafe {
+        let to = rb_sys::rb_enc_from_encoding(to.into_c());
+        FromC::from_c(rb_sys::rb_str_encode(
+            s.into_c(),
+            to,
+            ecflags,
+            crate::value::QNIL,
+        ))
+    }
+}
+
+/// `rb_respond_to`, inside the protection: whether `obj` responds to `mid`
+/// (`respond_to?`, which a class may redefine: the caller's Ruby). A hidden
+/// object, which has no class to ask, answers `false`.
+#[inline(always)]
+pub fn rb_respond_to(_: &Protected, obj: Value, mid: Id) -> bool {
+    if hidden_p(obj) {
+        return false;
+    }
+    // SAFETY: a value with a class, and a name; the token is the protection
+    // and the GVL.
+    unsafe { rb_sys::rb_respond_to(obj.into_c(), mid.into_c()) != 0 }
 }
 
 /// `rb_ary_new_from_values`, inside the protection.
@@ -470,13 +568,16 @@ pub fn rb_class_new_instance_kw(
 
 /// `rb_enumeratorize_with_size` of `recv.meth` with no arguments and no size
 /// function, inside the protection: the Enumerator that calls `meth` on
-/// `recv` when it is iterated.
+/// `recv` when it is iterated; `None` for a hidden `recv`.
 #[inline(always)]
-pub fn rb_enumeratorize_with_size(_: &Protected, recv: Value, meth: Sym) -> Value {
-    // SAFETY: a value and a Symbol, by their types; no arguments (a null
-    // `argv` of count 0) and no size function; the token is the protection
-    // and the GVL.
-    unsafe {
+pub fn rb_enumeratorize_with_size(_: &Protected, recv: Value, meth: Sym) -> Option<Value> {
+    if hidden_p(recv) {
+        return None;
+    }
+    // SAFETY: a value with a class and a Symbol, by their types; no
+    // arguments (a null `argv` of count 0) and no size function; the token
+    // is the protection and the GVL.
+    Some(unsafe {
         Value::from_raw(rb_sys::rb_enumeratorize_with_size(
             recv.into_c(),
             meth.into_c(),
@@ -484,7 +585,7 @@ pub fn rb_enumeratorize_with_size(_: &Protected, recv: Value, meth: Sym) -> Valu
             core::ptr::null(),
             None,
         ))
-    }
+    })
 }
 
 /// `rb_funcallv`, inside the protection.
@@ -556,7 +657,10 @@ pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
 /// # Safety
 /// Before Ruby code can see the String, every one of its `len` bytes is
 /// written or its length set to 0: its buffer holds whatever the allocation
-/// held, and nothing but `rb_utf8_str_new` with bytes may be given it.
+/// held, and nothing but `rb_utf8_str_new` with bytes may be given it. Nothing
+/// scans the String for its coderange meanwhile (`rb_enc_str_coderange`,
+/// and everything that reads it): Ruby would cache the answer for the
+/// garbage, and keep it after the bytes are written.
 #[inline(always)]
 pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str> {
     let len = crate::int::Length::new(len)?;
@@ -607,14 +711,25 @@ pub fn rb_define_module_function(_: &Protected, klass: Nsp, name: AsciiName<'_>,
     }
 }
 
-/// `rb_define_singleton_method`, inside the protection.
+/// `rb_define_singleton_method`, inside the protection: `false`, and
+/// nothing defined, for a hidden object, which has no class to hang a
+/// singleton class on.
 #[inline(always)]
-pub fn rb_define_singleton_method(_: &Protected, obj: Value, name: AsciiName<'_>, func: MethodFn) {
+pub fn rb_define_singleton_method(
+    _: &Protected,
+    obj: Value,
+    name: AsciiName<'_>,
+    func: MethodFn,
+) -> bool {
+    if hidden_p(obj) {
+        return false;
+    }
     // SAFETY: as `rb_define_method`; an object with no singleton class (an
     // immediate) is the C's `TypeError`, raised inside the protection.
     unsafe {
         rb_sys::rb_define_singleton_method(obj.into_c(), name.ptr(), Some(func.ptr()), func.arity())
-    }
+    };
+    true
 }
 
 /* ---- the calls that take or answer an encoding ---- */
@@ -684,24 +799,6 @@ pub fn rb_range_values(_: &Protected, range: Rng) -> (Value, Value, bool) {
     unsafe { (Value::from_raw(beg), Value::from_raw(end), excl != 0) }
 }
 
-/// `rb_range_beg_len` with `err = 0`, inside the protection: the start and
-/// length `range` selects of `len` elements, `None` for a start outside
-/// them. A bound too large for a `long` raises `RangeError`, and an end that
-/// is not an Integer or nil has its `to_int` called: the caller refuses
-/// those first.
-#[inline(always)]
-pub fn rb_range_beg_len(
-    _: &Protected,
-    range: Rng,
-    len: core::ffi::c_long,
-) -> Option<(core::ffi::c_long, core::ffi::c_long)> {
-    let (mut beg, mut count) = (0, 0);
-    // SAFETY: a Range, by its kind; the out-pointers are locals of this
-    // frame, live for the call; the token is the protection and the GVL.
-    let answer = unsafe { rb_sys::rb_range_beg_len(range.into_c(), &mut beg, &mut count, len, 0) };
-    (answer == crate::value::QTRUE).then_some((beg, count))
-}
-
 /// `rb_hash_lookup2`, inside the protection: the value `key` has in `hash`,
 /// or `None` for no entry. The C's "no value" marker is kept inside.
 #[inline(always)]
@@ -752,7 +849,8 @@ pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Int {
 /// `name` is no `@` name - Ruby's Ractor checks on an ivar apply to those
 /// alone - and one the extension owns, not one Ruby keeps its own state
 /// under. `obj` is not frozen (a frozen one is the C's `FrozenError`, worded
-/// by calling its `inspect`), and when Ractors share `obj` - a class, a
+/// by calling its `inspect`) and not hidden (a new ivar's shape is read from
+/// its class, which a hidden object has none of), and when Ractors share `obj` - a class, a
 /// module, an object marked shareable - `val` is shareable: the C does not
 /// check it for a name without `@`, and would hand `val` to every Ractor that
 /// reads it.

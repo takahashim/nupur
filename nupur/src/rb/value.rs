@@ -373,13 +373,57 @@ impl Range {
     }
 
     /// The part of a collection of `count` elements this Range selects, as
-    /// `Array#[]` reads one (`rb_range_beg_len`): the start and the length,
-    /// `None` for a start outside the collection, `RangeError` for a bound
-    /// too large, and a `TypeError` for an end that is not an Integer or
-    /// nil - whose `to_int` the C would run.
-    #[inline]
+    /// `Array#[]` reads one (`rb_range_component_beg_len` with `err = 0`):
+    /// the start and the length, `None` for a start outside the collection,
+    /// `RangeError` for a bound past an `i64`, and a `TypeError` for an end
+    /// that is not an Integer or nil - whose `to_int` the C would run.
+    ///
+    /// Worked out here, in `i128`, from the Range's ends: the C's own
+    /// arithmetic overflows a `long` for an end of `LONG_MAX`.
     pub fn beg_len(self, count: usize) -> Result<Option<(usize, usize)>, Error> {
-        crate::raw::range_beg_len(self, count)
+        let (beg, end, excl) = self.values()?;
+        /* An endless Range includes its last element. */
+        let excl = excl && !end.is_nil();
+        let bound = |v: Value, nil: i64| -> Result<i64, Error> {
+            if v.is_nil() {
+                return Ok(nil);
+            }
+            Integer::from_value(v)
+                .ok_or_else(|| {
+                    crate::rb::error::type_error(
+                        "a Range whose ends are Integers (or nil) was expected",
+                    )
+                })?
+                .to_i64()
+        };
+        let (beg, end) = (bound(beg, 0)?, bound(end, -1)?);
+        let count = i128::try_from(count)
+            .map_err(|_| crate::rb::error::arg_error("a collection too large for a long"))?;
+        let mut beg = i128::from(beg);
+        let mut end = i128::from(end);
+        if beg < 0 {
+            beg += count;
+            if beg < 0 {
+                return Ok(None);
+            }
+        }
+        if end < 0 {
+            end += count;
+        }
+        if !excl {
+            end += 1;
+        }
+        if beg > count {
+            return Ok(None);
+        }
+        end = end.min(count);
+        let len = (end - beg).max(0);
+        match (usize::try_from(beg), usize::try_from(len)) {
+            (Ok(beg), Ok(len)) => Ok(Some((beg, len))),
+            _ => Err(crate::rb::error::internal_error(
+                "a Range's part is not within its collection",
+            )),
+        }
     }
 }
 

@@ -904,6 +904,36 @@ RSpec.describe "nupur" do
       expect(NupurTest.range_parts(sub.new(1, 2), 5)).to eq([1, 2, false, [1, 2]])
     end
 
+    it "selects of a collection as Array#[] does, for any Integer ends" do
+      ends = [nil, 0, 1, 2, 4, 5, 6, -1, -2, -5, -6, 2**62, -(2**62), 2**63 - 1, -(2**63)]
+      [0, 1, 5].each do |n|
+        a = (0...n).to_a
+        ends.product(ends, [true, false]).each do |b, e, excl|
+          r = Range.new(b, e, excl)
+          part = NupurTest.range_parts(r, n)[3]
+          want = a[r]
+          expect(part.nil?).to eq(want.nil?), "#{r.inspect} of #{n}"
+          next if part.nil?
+
+          expect(a[part[0], part[1]]).to eq(want), "#{r.inspect} of #{n}"
+        end
+      end
+    end
+
+    it "refuses a superclass that was never initialised, as Class.new does" do
+      m = Module.new
+      expect { NupurTest.class_under(m, "Bad", Class.allocate) }.to raise_error(TypeError, /uninitialized/)
+      expect(NupurTest.class_under(m, "Good", Object).superclass).to eq(Object)
+    end
+
+    it "refuses a frozen Array without calling its inspect" do
+      calls = []
+      klass = Class.new(Array) { define_method(:inspect) { calls << :inspect; "x" } }
+      ary = klass.new([1]).freeze
+      expect { NupurTest.push_onto(ary, 2) }.to raise_error(FrozenError)
+      expect(calls).to eq([])
+    end
+
     it "calls a method and reads a constant by an ID interned once" do
       m = Module.new
       m.const_set(:Name, :found)

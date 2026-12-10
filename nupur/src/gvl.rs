@@ -108,6 +108,13 @@ pub fn without_gvl_cancellable<F: FnMut(&Cancel) -> R + Send, R>(
         if !cancel.requested() {
             return Ok(out);
         }
+        #[cfg_attr(
+            dylint_lib = "nupur_lints",
+            allow(
+                runs_callers_ruby,
+                reason = "the interrupt a cancelled body waits to deliver: a trap handler, a Timeout, Thread#raise - Ruby's own, run on this thread as it would be at any blocking call"
+            )
+        )]
         crate::raw::thread_check_ints(ruby)?;
         /* Asked to stop, and nothing to deliver: the answer may be the
          * body's "stopped", so it is dropped and the body run again. */
@@ -186,6 +193,13 @@ unsafe fn release<F: FnOnce() -> R + Send, R>(
             ));
         }
         /* An interrupt was pending, so the body never started: deliver it. */
+        #[cfg_attr(
+            dylint_lib = "nupur_lints",
+            allow(
+                runs_callers_ruby,
+                reason = "the pending interrupt: a trap handler, a Timeout, Thread#raise - Ruby's own, run on this thread as at any blocking call"
+            )
+        )]
         crate::raw::thread_check_ints(ruby)?;
     }
 }

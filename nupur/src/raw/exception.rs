@@ -40,6 +40,11 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     let r = receiver.as_sys();
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_hash_aset(inside, kwh.proof(), key, r)
+    })?
+    .ok_or_else(|| {
+        /* Not `refused`: this is the raise path, which must not unwind, and a
+         * Hash made just now is neither frozen nor hidden. */
+        crate::rb::error::internal_error("a Hash made just now was refused")
     })?;
     let (positional, keywords) = (s.as_sys(), kwh.proof());
     let class = ruby.exception_frozen_error().as_class().proof();

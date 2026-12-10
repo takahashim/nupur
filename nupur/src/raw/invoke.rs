@@ -81,10 +81,9 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
     let gvl_of = recv.as_sys();
     let gvl = gvl_of.ruby();
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let r = call(gvl, |inside| {
+    call(gvl, |inside| {
         nupur_sys::raising::rb_respond_to(inside, recv, id)
-    })?;
-    Ok(r != 0)
+    })
 }
 
 /// `rb_yield`: runs the caller's block - Ruby code, which can raise, `break`,
@@ -161,6 +160,7 @@ pub(crate) fn enumeratorize(obj: Value, meth: Symbol) -> Result<Value, Error> {
     let (o, m) = (obj.as_sys(), meth.proof());
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_enumeratorize_with_size(inside, o, m)
-    })?;
+    })?
+    .ok_or_else(|| refused(obj))?;
     Ok(Value::from_sys(v))
 }

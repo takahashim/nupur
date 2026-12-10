@@ -137,6 +137,7 @@ fn callers_ruby(
     id: crate::rb::Id,
 ) -> Result<(), crate::rb::Error> {
     crate::raw::call_method(ruby, v, c"to_s", &[])?; //~ runs_callers_ruby
+    crate::raw::thread_check_ints(ruby)?; //~ runs_callers_ruby
     crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
     crate::raw::call_public(v, id, &[])?; //~ runs_callers_ruby
     crate::raw::respond_to(v, id)?; //~ runs_callers_ruby

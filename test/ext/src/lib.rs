@@ -638,6 +638,18 @@ fn range_parts(ruby: &Ruby, r: Value, count: Value) -> Result<Value, Error> {
     Ok(nupur::build::ary_from(ruby, &[beg, end, ruby.boolean(excl), slice])?.as_value())
 }
 
+/// `m::name`, a class under `sup`, by `Module::define_class`.
+fn class_under(ruby: &Ruby, m: Value, name: Value, sup: Value) -> Result<Value, Error> {
+    use nupur::rb::class::Module;
+    let m = nupur::rb::RModule::from_value(m)
+        .ok_or_else(|| nupur::rb::error::type_error("a Module"))?;
+    let sup = nupur::rb::RClass::from_value(sup)
+        .ok_or_else(|| nupur::rb::error::type_error("a Class"))?;
+    let name =
+        nupur::string::read_utf8(ruby, string_arg(name)?, |_| None::<()>).map_err(read_error)?;
+    Ok(m.define_class(name.as_str(), sup)?.as_value())
+}
+
 /// `recv.size` and `m::Name`, each by an ID interned once: `call_method_id`
 /// and `const_get_id`, read twice, and the second read's Symbol kept.
 fn by_id(ruby: &Ruby, recv: Value, m: Value) -> Result<Value, Error> {
@@ -1362,6 +1374,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("bare_kept_ivar", function!(bare_kept_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
     m.define_module_function("range_parts", function!(range_parts, 2))?;
+    m.define_module_function("class_under", function!(class_under, 3))?;
     m.define_module_function("by_id", function!(by_id, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;

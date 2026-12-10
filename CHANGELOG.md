@@ -32,6 +32,20 @@ Breaking - what an extension must change:
   `rb_class_new_instance_kw` takes a `Cls`, a positional value and a `Hsh`
   of keywords; `rb_enumeratorize_with_size` takes a `Sym`, and no arguments
   or size function.
+- `nupur_sys::raising`, from an audit of the safe wrappers against CRuby's
+  C: `rb_ary_push`, `rb_ary_cat`, `rb_hash_aset`, `rb_enc_associate` and
+  `rb_enumeratorize_with_size` answer an `Option` (`None` for a frozen or
+  hidden argument, which the C words by calling its `inspect`, or
+  crashes on); `rb_respond_to` answers a `bool`, `false` for a hidden
+  object; `rb_define_singleton_method` answers `false` for one;
+  `rb_str_encode` takes an `Enc` and no options (`ecopts` took any value,
+  and aborted on most); `rb_hash_new_capa` holds its capacity to 2^24;
+  `rb_range_beg_len` is gone (`Range::beg_len` works it out in Rust: the C's
+  arithmetic overflows for an end of `LONG_MAX`). `rb_exc_raise`,
+  `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
+  is hidden.
+- `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
+  a `trap` handler, a finalizer, another thread.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 - `ReprValue::write_classname` is gone: a class name for a message is

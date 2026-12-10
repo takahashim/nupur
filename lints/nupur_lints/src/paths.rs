@@ -139,6 +139,7 @@ pub fn no_unwind_guards() -> &'static [String] {
 pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::raw::define::const_get",
     "nupur::raw::define::const_get_id",
+    "nupur::raw::check::thread_check_ints",
     "nupur::raw::exception::exception_new",
     "nupur::raw::exception::frozen_error_new",
     "nupur::raw::invoke::call_id",

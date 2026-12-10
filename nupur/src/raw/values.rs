@@ -26,14 +26,15 @@ pub(crate) fn ary_from_values(ruby: &Ruby, vals: &[Value]) -> Result<RArray, Err
 }
 
 /// `rb_ary_push`: raises `NoMemoryError`; a frozen Array is
-/// [`check_frozen`]'s `FrozenError`, before the call.
+/// [`refused`]'s `FrozenError`, which the wrapper answers `None` for.
 #[inline]
 pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
     let gvl_of = a.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(a.as_value())?;
-    let (a, v) = (a.proof(), v.as_sys());
-    call_allocating(gvl, |inside| nupur_sys::raising::rb_ary_push(inside, a, v)).map(|_| ())
+    let (ap, v) = (a.proof(), v.as_sys());
+    call_allocating(gvl, |inside| nupur_sys::raising::rb_ary_push(inside, ap, v))?
+        .map(|_| ())
+        .ok_or_else(|| refused(a.as_value()))
 }
 
 /// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`;
@@ -42,13 +43,13 @@ pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
 pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
     let gvl_of = a.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(a.as_value())?;
     let vals = c_values(vals, "too many values for one Array")?;
-    let a = a.proof();
+    let ap = a.proof();
     call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_ary_cat(inside, a, vals)
-    })
+        nupur_sys::raising::rb_ary_cat(inside, ap, vals)
+    })?
     .map(|_| ())
+    .ok_or_else(|| refused(a.as_value()))
 }
 
 /* ---- Hashes ---- */
@@ -86,13 +87,13 @@ pub(crate) fn hash_new(ruby: &Ruby) -> Result<RHash, Error> {
 pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
     let gvl_of = h.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(h.as_value())?;
     plain_key_or_refuse(k)?;
-    let (h, k, v) = (h.proof(), k.as_sys(), v.as_sys());
+    let (hp, ks, v) = (h.proof(), k.as_sys(), v.as_sys());
     call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_hash_aset(inside, h, k, v)
-    })
+        nupur_sys::raising::rb_hash_aset(inside, hp, ks, v)
+    })?
     .map(|_| ())
+    .ok_or_else(|| refused(h.as_value()))
 }
 
 /// `rb_hash_lookup2` at `key`, `Ok(None)` for no entry. The key must be a
@@ -271,11 +272,12 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
             "a table key past a Fixnum (2^30 - 1 on Windows)",
         )
     })?;
-    let (h, v) = (h.proof(), v.as_sys());
+    let (hp, v) = (h.proof(), v.as_sys());
     call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_hash_aset(inside, h, key, v)
-    })
+        nupur_sys::raising::rb_hash_aset(inside, hp, key, v)
+    })?
     .map(|_| ())
+    .ok_or_else(|| refused(h.as_value()))
 }
 
 /* ---- Ranges ---- */
@@ -289,45 +291,6 @@ pub(crate) fn range_values(r: Range) -> Result<(Value, Value, bool), Error> {
     let (beg, end, excl) = call(gvl, |inside| nupur_sys::raising::rb_range_values(inside, r))?;
     /* The Range's own ends, live while it is. */
     Ok((Value::from_sys(beg), Value::from_sys(end), excl))
-}
-
-/// `rb_range_beg_len` with `err = 0` over a collection of `count` elements:
-/// the start and the length it selects, `None` for a start outside it, and
-/// `RangeError` for a bound too large for a `long`. A Range whose ends are
-/// not Integers or nil is a `TypeError`, checked here: the C would convert
-/// such an end with its `to_int`.
-#[inline]
-pub(crate) fn range_beg_len(r: Range, count: usize) -> Result<Option<(usize, usize)>, Error> {
-    let gvl_of = r.as_sys();
-    let gvl = gvl_of.ruby();
-    /* Checked here, not left to the caller: an end of any other kind would
-     * have its `to_int` run by the C, the caller's Ruby. */
-    let (beg, end, _) = range_values(r)?;
-    if [beg, end]
-        .iter()
-        .any(|&e| !crate::rb::ReprValue::is_nil(e) && Integer::from_value(e).is_none())
-    {
-        return Err(crate::rb::error::type_error(
-            "a Range whose ends are Integers (or nil) was expected",
-        ));
-    }
-    let count = count
-        .try_into()
-        .map_err(|_| crate::rb::error::arg_error("a collection too large for a long"))?;
-    let r = r.proof();
-    let Some((beg, len)) = call(gvl, |inside| {
-        nupur_sys::raising::rb_range_beg_len(inside, r, count)
-    })?
-    else {
-        return Ok(None);
-    };
-    /* Within `0..=count` both, when the C answers true. */
-    match (usize::try_from(beg), usize::try_from(len)) {
-        (Ok(beg), Ok(len)) => Ok(Some((beg, len))),
-        _ => Err(crate::rb::error::internal_error(
-            "rb_range_beg_len answered a negative bound",
-        )),
-    }
 }
 
 /* ---- numbers ---- */
