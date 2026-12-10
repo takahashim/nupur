@@ -18,7 +18,8 @@
 //! ([`raising`]): `total` (the types are all of it), `guarded` (the wrapper
 //! checks a value's state itself and answers [`state::Refused`]), `runs_ruby`
 //! (the caller's Ruby runs) and `contract` (`unsafe`). The kinds of a value
-//! ([`kind`]) are proved once.
+//! ([`kind`]) are proved once; an object hidden from Ruby is a
+//! [`hidden::Hidden`], shown once by value.
 //!
 //! The crate denies `unsafe_code`, and the files that need it carry an
 //! `allow` each, as Nupur does.
