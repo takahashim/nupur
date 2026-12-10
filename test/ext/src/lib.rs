@@ -620,8 +620,8 @@ fn const_of(ruby: &Ruby, m: Value, name: Value) -> Result<Value, Error> {
 /// A Range's ends and whether it excludes its end, and what it selects of
 /// `count` elements (`[beg, end, excl, [start, len] | nil]`).
 fn range_parts(ruby: &Ruby, r: Value, count: Value) -> Result<Value, Error> {
-    let r = nupur::rb::Range::from_value(r)
-        .ok_or_else(|| nupur::rb::error::type_error("a Range"))?;
+    let r =
+        nupur::rb::Range::from_value(r).ok_or_else(|| nupur::rb::error::type_error("a Range"))?;
     let count = nupur::rb::Integer::from_value(count)
         .ok_or_else(|| nupur::rb::error::type_error("a count"))?
         .to_i64()?;

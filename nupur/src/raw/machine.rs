@@ -82,13 +82,14 @@ pub(crate) fn run_ops<const N: usize>(
 
 /// [`run_ops`] over the stack's slots, every one below `shape.top` written.
 fn run_in(
-    _: &Ruby,
+    ruby: &Ruby,
     hash_class: RClass,
     code: Code<'_, '_>,
     stack: &mut [core::mem::MaybeUninit<Value>],
     opens: &mut [usize; OPEN_MAX],
     shape: Shape,
 ) -> Result<Ran, Error> {
+    let gvl = ruby.sys();
     use nupur_sys::int::capacity;
     use nupur_sys::raising as c;
     use nupur_sys::value::Value as Sys;
@@ -100,7 +101,7 @@ fn run_in(
     let hash_class = hash_class.proof();
     /* A pointer, as the closure must be `Copy`. */
     let opens = core::ptr::from_mut(opens);
-    call_allocating(|inside| {
+    call_allocating(gvl, |inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
         let utf8 = nupur_sys::non_raising::utf8_encoding(inside.ruby());
         // SAFETY: the machine's, lent for the call; nothing else reaches it

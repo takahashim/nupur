@@ -259,7 +259,7 @@ pub fn to_utf8(
     }
     /* `$!` is read and put back only here, where a transcode runs: it costs
      * a call into libruby, and a raise that is passed on replaces it anyway. */
-    let made = crate::raw::keeping_errinfo(|| {
+    let made = crate::raw::keeping_errinfo(ruby.sys(), || {
         let input = match read_as {
             Some(enc) if enc != Encoding::of(s) => enc.relabel(s)?,
             _ => s,

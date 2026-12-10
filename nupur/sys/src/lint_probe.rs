@@ -88,6 +88,6 @@ struct Kept {
 /// A protected call's `Caught` thrown away (`discarded_ruby_error`): a raise
 /// or an exit in it would be lost before Nupur made it an `Error`.
 #[rustfmt::skip] // keeps the marker on the line reported
-fn discarded(_: &crate::value::Ruby) -> Option<()> {
-    unsafe { crate::protect::call(|_| ()) }.ok() //~ discarded_ruby_error
+fn discarded(ruby: &crate::value::Ruby) -> Option<()> {
+    crate::protect::call(ruby, |_| ()).ok() //~ discarded_ruby_error
 }

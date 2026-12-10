@@ -6,18 +6,22 @@ use super::*;
 
 /// `rb_ary_new_capa`: raises `NoMemoryError`.
 #[inline]
-pub(crate) fn ary_new_capa(_: &Ruby, capa: usize) -> Result<RArray, Error> {
+pub(crate) fn ary_new_capa(ruby: &Ruby, capa: usize) -> Result<RArray, Error> {
+    let gvl = ruby.sys();
     let n = crate::int::capacity(capa);
-    let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_capa(inside, n))?;
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_ary_new_capa(inside, n))?;
     Ok(RArray::from_proof(v))
 }
 
 /// `rb_ary_new_from_values`: a new Array of `vals`, in one call. Raises
 /// `NoMemoryError`.
 #[inline]
-pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error> {
+pub(crate) fn ary_from_values(ruby: &Ruby, vals: &[Value]) -> Result<RArray, Error> {
+    let gvl = ruby.sys();
     let vals = c_values(vals, "too many values for one Array")?;
-    let v = call_allocating(|inside| nupur_sys::raising::rb_ary_new_from_values(inside, vals))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_ary_new_from_values(inside, vals)
+    })?;
     Ok(RArray::from_proof(v))
 }
 
@@ -25,19 +29,26 @@ pub(crate) fn ary_from_values(_: &Ruby, vals: &[Value]) -> Result<RArray, Error>
 /// [`check_frozen`]'s `FrozenError`, before the call.
 #[inline]
 pub(crate) fn ary_push(a: RArray, v: Value) -> Result<(), Error> {
+    let gvl_of = a.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(a.as_value())?;
     let (a, v) = (a.proof(), v.as_sys());
-    call_allocating(|inside| nupur_sys::raising::rb_ary_push(inside, a, v)).map(|_| ())
+    call_allocating(gvl, |inside| nupur_sys::raising::rb_ary_push(inside, a, v)).map(|_| ())
 }
 
 /// `rb_ary_cat`: append `vals` to `a`, in one call. Raises `NoMemoryError`;
 /// a frozen Array is refused as [`ary_push`] refuses it.
 #[inline]
 pub(crate) fn ary_cat(a: RArray, vals: &[Value]) -> Result<(), Error> {
+    let gvl_of = a.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(a.as_value())?;
     let vals = c_values(vals, "too many values for one Array")?;
     let a = a.proof();
-    call_allocating(|inside| nupur_sys::raising::rb_ary_cat(inside, a, vals)).map(|_| ())
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_ary_cat(inside, a, vals)
+    })
+    .map(|_| ())
 }
 
 /* ---- Hashes ---- */
@@ -60,8 +71,9 @@ pub(crate) fn not_plain_key() -> Error {
 
 /// `rb_hash_new`: raises `NoMemoryError`.
 #[inline]
-pub(crate) fn hash_new(_: &Ruby) -> Result<RHash, Error> {
-    let v = call_allocating(nupur_sys::raising::rb_hash_new)?;
+pub(crate) fn hash_new(ruby: &Ruby) -> Result<RHash, Error> {
+    let gvl = ruby.sys();
+    let v = call_allocating(gvl, nupur_sys::raising::rb_hash_new)?;
     Ok(RHash::from_proof(v))
 }
 
@@ -72,10 +84,15 @@ pub(crate) fn hash_new(_: &Ruby) -> Result<RHash, Error> {
 /// refused as [`ary_push`] refuses a frozen Array.
 #[inline]
 pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
+    let gvl_of = h.as_sys();
+    let gvl = gvl_of.ruby();
     check_frozen(h.as_value())?;
     plain_key_or_refuse(k)?;
     let (h, k, v) = (h.proof(), k.as_sys(), v.as_sys());
-    call_allocating(|inside| nupur_sys::raising::rb_hash_aset(inside, h, k, v)).map(|_| ())
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_hash_aset(inside, h, k, v)
+    })
+    .map(|_| ())
 }
 
 /// `rb_hash_lookup2` at `key`, `Ok(None)` for no entry. The key must be a
@@ -89,9 +106,13 @@ pub(crate) fn hash_aset(h: RHash, k: Value, v: Value) -> Result<(), Error> {
 /// keyword taken as absent. In the raise sweep's set (`call_allocating`), so
 /// that path is run.
 pub(crate) fn hash_lookup(h: RHash, key: Value) -> Result<Option<Value>, Error> {
+    let gvl_of = h.as_sys();
+    let gvl = gvl_of.ruby();
     plain_key_or_refuse(key)?;
     let (h, key) = (h.proof(), key.as_sys());
-    let v = call_allocating(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_hash_lookup2(inside, h, key)
+    })?;
     Ok(v.map(Value::from_sys))
 }
 
@@ -116,11 +137,12 @@ fn pairs_or_refuse(pairs: &[Value]) -> Result<(), Error> {
 /// C), so none can have the Hash before it is whole - and freeze it or walk
 /// it, which `rb_hash_bulk_insert` does not check. Raises `NoMemoryError`.
 #[inline]
-pub(crate) fn hash_of_pairs(_: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
+pub(crate) fn hash_of_pairs(ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
+    let gvl = ruby.sys();
     pairs_or_refuse(pairs)?;
     let capa = nupur_sys::int::capacity(pairs.len() / 2);
     let p = c_pairs(pairs, "too many keys and values for one Hash")?;
-    let v = call_allocating(|inside| {
+    let v = call_allocating(gvl, |inside| {
         let h = nupur_sys::raising::rb_hash_new_capa(inside, capa);
         // SAFETY: the Hash made just now, which nothing else holds, and keys
         // checked plain (`pairs_or_refuse` above): none runs Ruby code.
@@ -183,7 +205,7 @@ impl HiddenHash {
         let p = c_pairs(pairs, "too many keys and values for one Hash")?;
         let (hs, h) = (self.0.proof(), self.0.as_sys());
         let class = ruby.class_hash().proof();
-        call_allocating(|inside| {
+        call_allocating(ruby.sys(), |inside| {
             // SAFETY: a Hash hidden by `HiddenHash`: no Ruby code can have it
             // frozen or be walking it; every key is plain (`pairs_or_refuse`
             // above), so none runs Ruby as it is inserted; shown as the Hash
@@ -213,7 +235,9 @@ fn bulk_insert_hidden(h: &HiddenHash, pairs: &[Value]) -> Result<(), Error> {
     let h = h.0.proof();
     // SAFETY: a hidden Hash (by the type), and keys checked plain by the
     // caller (`pairs_or_refuse`).
-    call_allocating(|inside| unsafe { nupur_sys::raising::rb_hash_bulk_insert(inside, p, h) })
+    call_allocating(h.as_value().ruby(), |inside| unsafe {
+        nupur_sys::raising::rb_hash_bulk_insert(inside, p, h)
+    })
 }
 
 /// `rb_hash_lookup2` at the Fixnum `n`: a Fixnum hashes and compares by
@@ -221,19 +245,25 @@ fn bulk_insert_hidden(h: &HiddenHash, pairs: &[Value]) -> Result<(), Error> {
 /// passed on, as [`hash_lookup`]'s is.
 #[inline]
 pub(crate) fn table_get(h: RHash, n: u32) -> Result<Option<Value>, Error> {
+    let gvl_of = h.as_sys();
+    let gvl = gvl_of.ruby();
     let ruby = h.as_sys();
     let h = h.proof();
     /* No entry has a key past a Fixnum - past 2^30 - 1 on Windows. */
     let Some(key) = ruby.ruby().fixnum(i64::from(n)) else {
         return Ok(None);
     };
-    let v = call(|inside| nupur_sys::raising::rb_hash_lookup2(inside, h, key))?;
+    let v = call(gvl, |inside| {
+        nupur_sys::raising::rb_hash_lookup2(inside, h, key)
+    })?;
     Ok(v.map(Value::from_sys))
 }
 
 /// `rb_hash_aset` at the Fixnum `n`: raises `NoMemoryError`.
 #[inline]
 pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
+    let gvl_of = h.as_sys();
+    let gvl = gvl_of.ruby();
     /* No entry for a key past a Fixnum: refused, never wrapped round. */
     let key = h.as_sys().ruby().fixnum(i64::from(n)).ok_or_else(|| {
         Error::new(
@@ -242,7 +272,10 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
         )
     })?;
     let (h, v) = (h.proof(), v.as_sys());
-    call_allocating(|inside| nupur_sys::raising::rb_hash_aset(inside, h, key, v)).map(|_| ())
+    call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_hash_aset(inside, h, key, v)
+    })
+    .map(|_| ())
 }
 
 /* ---- Ranges ---- */
@@ -250,8 +283,10 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
 /// `rb_range_values`: a Range's ends and whether it excludes its end. For a
 /// Range (or a subclass's instance) the fields are read, and no Ruby runs.
 pub(crate) fn range_values(r: Range) -> Result<(Value, Value, bool), Error> {
+    let gvl_of = r.as_sys();
+    let gvl = gvl_of.ruby();
     let r = r.proof();
-    let (beg, end, excl) = call(|inside| nupur_sys::raising::rb_range_values(inside, r))?;
+    let (beg, end, excl) = call(gvl, |inside| nupur_sys::raising::rb_range_values(inside, r))?;
     /* The Range's own ends, live while it is. */
     Ok((Value::from_sys(beg), Value::from_sys(end), excl))
 }
@@ -263,6 +298,8 @@ pub(crate) fn range_values(r: Range) -> Result<(Value, Value, bool), Error> {
 /// such an end with its `to_int`.
 #[inline]
 pub(crate) fn range_beg_len(r: Range, count: usize) -> Result<Option<(usize, usize)>, Error> {
+    let gvl_of = r.as_sys();
+    let gvl = gvl_of.ruby();
     /* Checked here, not left to the caller: an end of any other kind would
      * have its `to_int` run by the C, the caller's Ruby. */
     let (beg, end, _) = range_values(r)?;
@@ -278,7 +315,9 @@ pub(crate) fn range_beg_len(r: Range, count: usize) -> Result<Option<(usize, usi
         .try_into()
         .map_err(|_| crate::rb::error::arg_error("a collection too large for a long"))?;
     let r = r.proof();
-    let Some((beg, len)) = call(|inside| nupur_sys::raising::rb_range_beg_len(inside, r, count))?
+    let Some((beg, len)) = call(gvl, |inside| {
+        nupur_sys::raising::rb_range_beg_len(inside, r, count)
+    })?
     else {
         return Ok(None);
     };
@@ -309,8 +348,9 @@ pub(crate) fn int_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
 /// where an Integer is made, then holds no protected call.
 #[cold]
 #[inline(never)]
-fn bignum_from_i64(_: &Ruby, n: i64) -> Result<Integer, Error> {
-    let v = call_allocating(|inside| nupur_sys::raising::rb_ll2inum(inside, n))?;
+fn bignum_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
+    let gvl = ruby.sys();
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_ll2inum(inside, n))?;
     Ok(Integer::from_proof(v))
 }
 
@@ -328,8 +368,9 @@ pub(crate) fn int_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
 /// [`int_from_u64`] past a Fixnum, out of line as [`bignum_from_i64`].
 #[cold]
 #[inline(never)]
-fn bignum_from_u64(_: &Ruby, n: u64) -> Result<Integer, Error> {
-    let v = call_allocating(|inside| nupur_sys::raising::rb_ull2inum(inside, n))?;
+fn bignum_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
+    let gvl = ruby.sys();
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_ull2inum(inside, n))?;
     Ok(Integer::from_proof(v))
 }
 
@@ -348,15 +389,16 @@ pub(crate) fn float_new(ruby: &Ruby, f: f64) -> Result<Float, Error> {
 /// [`float_new`] past a flonum, out of line as [`bignum_from_i64`].
 #[cold]
 #[inline(never)]
-fn heap_float(_: &Ruby, f: f64) -> Result<Float, Error> {
-    let v = call_allocating(|inside| nupur_sys::raising::rb_float_new(inside, f))?;
+fn heap_float(ruby: &Ruby, f: f64) -> Result<Float, Error> {
+    let gvl = ruby.sys();
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_float_new(inside, f))?;
     Ok(Float::from_proof(v))
 }
 
 /// `rb_big2ll`: raises `RangeError` past an `i64`. Of a Bignum, which
 /// `Integer::split` found; a Fixnum is no [`Big`](nupur_sys::non_raising::Big).
 pub(crate) fn big2ll(n: nupur_sys::non_raising::Big) -> Result<i64, Error> {
-    Ok(i64::from(call(|inside| {
+    Ok(i64::from(call(n.as_value().ruby(), |inside| {
         nupur_sys::raising::rb_big2ll(inside, n)
     })?))
 }
@@ -365,7 +407,7 @@ pub(crate) fn big2ll(n: nupur_sys::non_raising::Big) -> Result<i64, Error> {
 /// Bignum only: a negative one would wrap, which `Integer::to_u64`, its one
 /// caller, refuses first.
 pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
-    Ok(u64::from(call(|inside| {
+    Ok(u64::from(call(n.as_value().ruby(), |inside| {
         nupur_sys::raising::rb_big2ull(inside, n)
     })?))
 }
@@ -374,7 +416,9 @@ pub(crate) fn big2ull(n: nupur_sys::non_raising::Big) -> Result<u64, Error> {
 /// Raises `NoMemoryError`. Of a Bignum, which `Integer::split` found;
 /// `Integer::to_decimal` writes a Fixnum itself.
 pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> {
-    let v = call_allocating(|inside| nupur_sys::raising::rb_big2str(inside, n))?;
+    let v = call_allocating(n.as_value().ruby(), |inside| {
+        nupur_sys::raising::rb_big2str(inside, n)
+    })?;
     Ok(RString::from_proof(v))
 }
 
@@ -384,7 +428,9 @@ pub(crate) fn big2str(n: nupur_sys::non_raising::Big) -> Result<RString, Error> 
 /// digits first and hands a String of its own, so no caller's String (whose
 /// encoding or subclass the C would read) reaches it.
 pub(crate) fn str_to_inum(s: RString) -> Result<Integer, Error> {
+    let gvl_of = s.as_sys();
+    let gvl = gvl_of.ruby();
     let s = s.proof();
-    let v = call_allocating(|inside| nupur_sys::raising::rb_str_to_inum(inside, s))?;
+    let v = call_allocating(gvl, |inside| nupur_sys::raising::rb_str_to_inum(inside, s))?;
     Ok(Integer::from_proof(v))
 }

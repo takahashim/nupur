@@ -224,7 +224,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 
 /// A `call` whose closure calls nothing of Ruby's C that can raise.
 fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    let ExprKind::Call(f, [arg]) = expr.kind else {
+    let ExprKind::Call(f, [_, arg]) = expr.kind else {
         return;
     };
     if !is_call(cx, f) {

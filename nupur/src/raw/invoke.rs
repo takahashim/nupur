@@ -36,10 +36,14 @@ pub(crate) fn call_method(
     )
 )]
 pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
+    let gvl_of = recv.as_sys();
+    let gvl = gvl_of.ruby();
     let id = id.as_raw();
     let args = c_args(args, "too many arguments")?;
     let recv = recv.as_sys();
-    let v = call_allocating(|inside| nupur_sys::raising::rb_funcallv(inside, recv, id, args))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_funcallv(inside, recv, id, args)
+    })?;
     Ok(Value::from_sys(v))
 }
 
@@ -54,10 +58,13 @@ pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<
     )
 )]
 pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
+    let gvl_of = recv.as_sys();
+    let gvl = gvl_of.ruby();
     let args = c_args(args, "too many arguments")?;
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let v =
-        call_allocating(|inside| nupur_sys::raising::rb_funcallv_public(inside, recv, id, args))?;
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_funcallv_public(inside, recv, id, args)
+    })?;
     Ok(Value::from_sys(v))
 }
 
@@ -71,8 +78,12 @@ pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Res
     )
 )]
 pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> {
+    let gvl_of = recv.as_sys();
+    let gvl = gvl_of.ruby();
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let r = call(|inside| nupur_sys::raising::rb_respond_to(inside, recv, id))?;
+    let r = call(gvl, |inside| {
+        nupur_sys::raising::rb_respond_to(inside, recv, id)
+    })?;
     Ok(r != 0)
 }
 
@@ -87,9 +98,10 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
         reason = "rb_yield: the wrapper `rb::method::yield_value` is, and its callers allow it"
     )
 )]
-pub(crate) fn yield_value(_: &Ruby, v: Value) -> Result<Value, Error> {
+pub(crate) fn yield_value(ruby: &Ruby, v: Value) -> Result<Value, Error> {
+    let gvl = ruby.sys();
     let v = v.as_sys();
-    let out = call(|inside| nupur_sys::raising::rb_yield(inside, v))?;
+    let out = call(gvl, |inside| nupur_sys::raising::rb_yield(inside, v))?;
     Ok(Value::from_sys(out))
 }
 
@@ -105,14 +117,17 @@ pub(crate) fn yield_value(_: &Ruby, v: Value) -> Result<Value, Error> {
         reason = "rb_yield_values2: the wrapper `rb::method::yield_values` is, and its callers allow it"
     )
 )]
-pub(crate) fn yield_values<const N: usize>(_: &Ruby, vals: [Value; N]) -> Result<Value, Error> {
+pub(crate) fn yield_values<const N: usize>(ruby: &Ruby, vals: [Value; N]) -> Result<Value, Error> {
+    let gvl = ruby.sys();
     /* `N` is a constant, so the length check folds away. */
     /* The array is this frame's own, taken by value, so it is on the stack,
      * where the GC's scan sees the values, until `rb_yield_values2` returns:
      * wherever the caller kept them, the C call never reads them from a heap
      * buffer. */
     let argv = c_args(&vals, "too many values to yield")?;
-    let out = call(|inside| nupur_sys::raising::rb_yield_values2(inside, argv))?;
+    let out = call(gvl, |inside| {
+        nupur_sys::raising::rb_yield_values2(inside, argv)
+    })?;
     Ok(Value::from_sys(out))
 }
 
@@ -141,8 +156,10 @@ pub(crate) fn yield_dropping_error_for_test(ruby: &Ruby) {
 /// `NoMemoryError`.
 #[inline]
 pub(crate) fn enumeratorize(obj: Value, meth: Symbol) -> Result<Value, Error> {
+    let gvl_of = obj.as_sys();
+    let gvl = gvl_of.ruby();
     let (o, m) = (obj.as_sys(), meth.as_sys());
-    let v = call_allocating(|inside| unsafe {
+    let v = call_allocating(gvl, |inside| unsafe {
         nupur_sys::raising::rb_enumeratorize_with_size(inside, o, m, 0, core::ptr::null(), None)
     })?;
     Ok(Value::from_sys(v))

@@ -17,7 +17,7 @@ use core::marker::PhantomData;
 
 use rb_sys::VALUE;
 
-use crate::value::{Value, QNIL};
+use crate::value::{Ruby, Value, QNIL};
 
 /// The proof that code runs inside [`call`]'s `rb_protect`, where a raise
 /// comes back to the caller instead of `longjmp`ing over its frames.
@@ -42,14 +42,16 @@ use crate::value::{Value, QNIL};
 /// ```compile_fail,E0521
 /// let kept = core::cell::Cell::new(None);
 /// let at = &kept;
-/// let _ = unsafe { nupur_sys::protect::call(move |p| at.set(Some(p))) };
+/// # let ruby = unsafe { nupur_sys::value::Ruby::assume_gvl() };
+/// let _ = nupur_sys::protect::call(&ruby, move |p| at.set(Some(p)));
 /// ```
 ///
 /// and from another thread:
 ///
 /// ```compile_fail,E0277
 /// fn sent<T: Send>(_: T) {}
-/// let _ = unsafe { nupur_sys::protect::call(|p| sent(p)) };
+/// # let ruby = unsafe { nupur_sys::value::Ruby::assume_gvl() };
+/// let _ = nupur_sys::protect::call(&ruby, |p| sent(p));
 /// ```
 pub struct Protected {
     _not_send: PhantomData<*mut ()>,
@@ -186,12 +188,9 @@ pub unsafe fn resume(state: c_int) -> ! {
 /// Rust, `rb_hash_foreach`, latches its callback's panic inside the callback,
 /// and the callback raises nothing.
 ///
-/// # Safety
-///
-/// On a Ruby thread, with the GVL held. `f` may call Ruby's C, which may
-/// raise; it must own nothing a `longjmp` would skip.
+/// The GVL is the token's (`&Ruby`): a thread that has none cannot call.
 #[inline]
-pub unsafe fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T, Caught> {
+pub fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Result<T, Caught> {
     struct Slot<F, T> {
         f: F,
         out: Option<T>,
@@ -213,7 +212,7 @@ pub unsafe fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T
     let mut slot = Slot { f, out: None };
     let mut state: c_int = 0;
     // SAFETY: the thunk reads only `slot`, which outlives the call; the GVL
-    // is the caller's.
+    // is held (the token).
     unsafe {
         rb_sys::rb_protect(
             Some(thunk::<T, F>),
@@ -240,12 +239,10 @@ pub unsafe fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(f: F) -> Result<T
 /// Nothing is put back once an exit is pending: Ruby resumes it from the
 /// error info the exit left there, which `before` would overwrite.
 ///
-/// # Safety
-///
-/// On a Ruby thread, with the GVL held.
+/// The GVL is the token's (`&Ruby`).
 #[inline]
-pub unsafe fn keeping_errinfo<T>(f: impl FnOnce() -> T) -> T {
-    // SAFETY: under the GVL, as the contract says; a read.
+pub fn keeping_errinfo<T>(_: &Ruby, f: impl FnOnce() -> T) -> T {
+    // SAFETY: under the GVL (the token); a read.
     let before = unsafe { rb_sys::rb_errinfo() };
     let out = f();
     if pending_exit().is_none() {

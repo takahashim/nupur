@@ -20,6 +20,9 @@ Breaking - what an extension must change:
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
   handles are.
+- `nupur_sys::protect::call` and `keeping_errinfo` are safe and take the
+  GVL's token (`&Ruby`): `call(&ruby, |p| ...)`. The GVL was the last
+  contract of `call` a lint alone held.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 - `ReprValue::write_classname` is gone: a class name for a message is

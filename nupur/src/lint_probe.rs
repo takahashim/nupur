@@ -87,13 +87,16 @@ mod c_integer {
 #[allow(unsafe_code)]
 #[rustfmt::skip] // keeps each marker on the line reported
 mod raw {
-    fn call<T>(f: impl FnOnce() -> T) -> T {
+    fn call<T>(_: &nupur_sys::value::Ruby, f: impl FnOnce() -> T) -> T {
         f()
     }
 
     /* The protected form, whose closure is lent the token: never run here,
      * only checked. */
-    fn call_protected<T>(_: impl FnOnce(&nupur_sys::protect::Protected) -> T) -> Option<T> {
+    fn call_protected<T>(
+        _: &nupur_sys::value::Ruby,
+        _: impl FnOnce(&nupur_sys::protect::Protected) -> T,
+    ) -> Option<T> {
         None
     }
 
@@ -102,12 +105,12 @@ mod raw {
     }
 
     fn protecting_nothing(ruby: &crate::rb::Ruby) -> bool {
-        call(|| unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
+        call(ruby.sys(), || unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
     }
 
     /* A call of a raising wrapper is what a protected call is for: passes. */
-    fn protecting_a_raise(_: &crate::rb::Ruby) {
-        let _ = call_protected(nupur_sys::raising::rb_hash_new);
+    fn protecting_a_raise(ruby: &crate::rb::Ruby) {
+        let _ = call_protected(ruby.sys(), nupur_sys::raising::rb_hash_new);
     }
 }
 

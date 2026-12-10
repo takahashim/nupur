@@ -18,6 +18,8 @@ pub(crate) fn hash_foreach(
     h: RHash,
     visit: &mut dyn FnMut(Value, Value) -> bool,
 ) -> Result<(), Error> {
+    let gvl_of = h.as_sys();
+    let gvl = gvl_of.ruby();
     struct Walk<'a> {
         visit: &'a mut dyn FnMut(Value, Value) -> bool,
         latch: crate::caught::PanicLatch,
@@ -45,7 +47,7 @@ pub(crate) fn hash_foreach(
         latch: crate::caught::PanicLatch::new(),
     };
     let (h, arg) = (h.as_sys(), (&mut walk as *mut Walk<'_>).cast::<c_void>());
-    let walked = call(|inside| unsafe {
+    let walked = call(gvl, |inside| unsafe {
         nupur_sys::raising::rb_hash_foreach(inside, h, each, arg);
     });
     /* Out of the C frames: safe to unwind from here. */
@@ -72,7 +74,7 @@ pub(crate) fn hash_foreach(
 /// proved not to unwind once (`no_unwind`) - and reaches `visit` for a pair
 /// through a function made for it ([`pair_of`]).
 pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
-    _: &Ruby,
+    ruby: &Ruby,
     hashes: &[RHash],
     visit: &mut F,
 ) -> Result<usize, Error> {
@@ -126,7 +128,7 @@ pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
     };
     let w = &mut walk as *mut Walk;
     let (base, n) = (hashes.as_ptr(), hashes.len());
-    let walked = call(|inside| {
+    let walked = call(ruby.sys(), |inside| {
         let mut done = 0;
         for i in 0..n {
             /* Each step derives the walk afresh: none is held across a

@@ -29,8 +29,11 @@ use crate::rb::{prelude::*, Error, RString, Ruby, Value};
         reason = "a message's lookup: an allocation failure is written as a fallback, and a pending exit is the trampoline's"
     )
 )]
-pub(crate) fn for_message<T>(f: impl FnOnce() -> Result<T, Error>) -> Option<T> {
-    crate::raw::keeping_errinfo(f).ok()
+pub(crate) fn for_message<T>(
+    gvl: &nupur_sys::value::Ruby,
+    f: impl FnOnce() -> Result<T, Error>,
+) -> Option<T> {
+    crate::raw::keeping_errinfo(gvl, f).ok()
 }
 
 /// Room for a message's worth of a String and the start of the character
@@ -95,7 +98,8 @@ impl core::fmt::Display for Describe {
         let v = self.0;
         if let Some(sym) = crate::rb::Symbol::from_value(v) {
             /* A name that cannot be made is written by the class instead. */
-            if let Some(s) = for_message(|| crate::raw::sym2str(sym)) {
+            if let Some(s) = for_message(sym.proof().as_value().ruby(), || crate::raw::sym2str(sym))
+            {
                 f.write_str(":")?;
                 return Head::of(s).write(f, Lossy);
             }
@@ -123,7 +127,7 @@ impl core::fmt::Display for AsText {
          * build (and format) a whole TypeError for any other value, only for
          * it to be thrown away here. */
         let text = match crate::rb::Symbol::from_value(v) {
-            Some(sym) => for_message(|| crate::raw::sym2str(sym)),
+            Some(sym) => for_message(sym.proof().as_value().ruby(), || crate::raw::sym2str(sym)),
             None => match RString::from_value(v) {
                 Some(s) => Some(s),
                 None => return Describe(v).fmt(f),
@@ -151,7 +155,7 @@ impl core::fmt::Display for ClassName {
 /// be made (an anonymous class's is a fresh String, and so an allocation
 /// that can fail).
 fn write_classname(v: Value, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    for_message(|| {
+    for_message(v.0.ruby(), || {
         crate::raw::with_classname(v, |name| core::fmt::Display::fmt(&Lossy(name), &mut *f))
     })
     .unwrap_or_else(|| f.write_str("Object"))
@@ -175,7 +179,7 @@ impl core::fmt::Display for ExceptionText<'_> {
         /* The message is the exception's `mesg`, read as an attribute: calling
          * `#message` would run its class's Ruby. A message that is not a
          * String is answered as "error". */
-        let Some(id) = for_message(|| MESG.get(self.0)) else {
+        let Some(id) = for_message(self.0.sys(), || MESG.get(self.0)) else {
             return f.write_str("error");
         };
         /* An attribute read: it runs no Ruby and raises nothing. */

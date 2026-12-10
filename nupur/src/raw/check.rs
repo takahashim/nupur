@@ -26,6 +26,7 @@ pub(crate) fn check_frozen(v: Value) -> Result<(), Error> {
 /// `rb_thread_check_ints`: raises a pending interrupt (`Interrupt`,
 /// `Thread#raise`'s exception, a `Timeout`), or ends the thread.
 #[inline]
-pub(crate) fn thread_check_ints(_: &Ruby) -> Result<(), Error> {
-    call(nupur_sys::raising::rb_thread_check_ints)
+pub(crate) fn thread_check_ints(ruby: &Ruby) -> Result<(), Error> {
+    let gvl = ruby.sys();
+    call(gvl, nupur_sys::raising::rb_thread_check_ints)
 }

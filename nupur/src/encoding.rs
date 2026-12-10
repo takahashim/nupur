@@ -139,7 +139,7 @@ impl Encoding {
             return Ok(None);
         };
         use crate::rb::Builtin::{ArgumentError, LoadError};
-        match crate::raw::keeping_errinfo(|| crate::raw::enc_find(ruby, &c)) {
+        match crate::raw::keeping_errinfo(ruby.sys(), || crate::raw::enc_find(ruby, &c)) {
             Ok(found) => Ok(found),
             Err(e) => {
                 e.rescue(ruby, &[LoadError, ArgumentError])?;
