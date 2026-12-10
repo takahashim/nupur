@@ -6,9 +6,11 @@
 //! ([`exc_raise`], [`resume`]).
 //!
 //! Nothing here knows Nupur's types: a raise comes back as the raw
-//! exception ([`Caught`]), which Nupur makes its `Error`. Every function that
-//! calls Ruby's C is an `unsafe fn` whose contract is the GVL, held on a Ruby
-//! thread; the one exception is the thunk, which Ruby itself calls.
+//! exception ([`Caught`]), which Nupur makes its `Error`. The calls that take
+//! the GVL's token ([`call`], [`keeping_errinfo`]) are safe; the ones that
+//! leave on purpose or forget what is pending ([`exc_raise`], [`resume`],
+//! [`reset_pending_exit`], [`forget_errinfo`]) are `unsafe fn`s, whose
+//! contract is the GVL and what they skip.
 
 #![allow(unsafe_code)]
 
