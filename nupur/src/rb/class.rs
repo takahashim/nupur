@@ -33,6 +33,13 @@ use crate::cname::CName;
 /// ```
 pub trait Module: ReprValue + sealed::Sealed {
     /// `class name < superclass` under this module.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_class(self, name: &str, superclass: RClass) -> Result<RClass, Error> {
         crate::raw::define_class_under(self, &CName::of(name)?, superclass)
     }
@@ -51,6 +58,13 @@ pub trait Module: ReprValue + sealed::Sealed {
     /// new class, so a hook defined before `Init_` (`Object.inherited`) runs
     /// and may add to it - load-time Ruby the program itself installed,
     /// which other tools that track subclasses rely on being called.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_data_class(
         self,
         ruby: &Ruby,
@@ -71,6 +85,13 @@ pub trait Module: ReprValue + sealed::Sealed {
     }
 
     /// An exception class `name < superclass` under this module.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_error(self, name: &str, superclass: ExceptionClass) -> Result<ExceptionClass, Error> {
         let sup = superclass.as_class();
         let class = crate::raw::define_class_under(self, &CName::of(name)?, sup)?;
@@ -81,26 +102,61 @@ pub trait Module: ReprValue + sealed::Sealed {
     }
 
     /// `module name` under this module.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_module(self, name: &str) -> Result<RModule, Error> {
         crate::raw::define_module_under(self, &CName::of(name)?)
     }
 
     /// The constant `name` = `value`.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn const_set(self, ruby: &Ruby, name: &str, value: impl ReprValue) -> Result<(), Error> {
         crate::raw::const_set(ruby, self, &CName::of(name)?, value.as_value())
     }
 
     /// A public instance method.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_method(self, name: &str, func: Func) -> Result<(), Error> {
         crate::raw::define_method(self, &CName::of(name)?, func, Visibility::Public)
     }
 
     /// A private instance method.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_private_method(self, name: &str, func: Func) -> Result<(), Error> {
         crate::raw::define_method(self, &CName::of(name)?, func, Visibility::Private)
     }
 
     /// A module function: a private instance method and a singleton method.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_module_function(self, name: &str, func: Func) -> Result<(), Error> {
         crate::raw::define_method(self, &CName::of(name)?, func, Visibility::ModuleFunction)
     }
@@ -150,6 +206,13 @@ pub trait Module: ReprValue + sealed::Sealed {
 /// What every object can have: a singleton method.
 pub trait Object: ReprValue {
     /// A method on this object alone - a class method, for a class.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+        )
+    )]
     fn define_singleton_method(self, name: &str, func: Func) -> Result<(), Error> {
         crate::raw::define_singleton_method(self.as_value(), &CName::of(name)?, func)
     }

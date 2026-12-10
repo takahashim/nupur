@@ -50,6 +50,13 @@ Breaking - what an extension must change:
   temporary of the same statement, or one in the `match` / `if let`
   scrutinee. Take what is needed out of the guard and drop it before the
   call, or `allow` it with the reason it cannot be re-entered.
+- Definitions run the caller's Ruby (`runs_callers_ruby`): `Module::define_class`,
+  `define_data_class`, `define_error`, `define_module`, `const_set`,
+  `define_method`, `define_private_method`, `define_module_function`,
+  `Object::define_singleton_method` and `Ruby::define_module` run the
+  `inherited`, `method_added` and `const_added` hooks already defined. An
+  extension that defines in `Init_` allows the lint once, on its `init`
+  function, with that reason.
 - `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
   Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
 - `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
