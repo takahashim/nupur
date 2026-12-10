@@ -93,6 +93,8 @@ pub fn utf8_str_filled(
 struct UnfilledStr<'a> {
     str: RString,
     writer: Unwritten<'a>,
+    /// The String, hidden: `None` once it is shown, when `Drop` leaves it.
+    hidden: Option<nupur_sys::hidden::Hidden<nupur_sys::non_raising::Str>>,
 }
 
 impl<'a> UnfilledStr<'a> {
@@ -122,10 +124,11 @@ impl<'a> UnfilledStr<'a> {
         };
         // SAFETY: the String just made, referenced only from this frame;
         // hiding writes only its class field, which `finish` restores.
-        unsafe { crate::rb::object::obj_hide(crate::rb::ReprValue::as_value(str)) };
+        let hidden = unsafe { nupur_sys::hidden::Hidden::hide(str.proof()) };
         Ok(UnfilledStr {
             str,
             writer: Unwritten { buf, at: 0 },
+            hidden: Some(hidden),
         })
     }
 
@@ -134,18 +137,20 @@ impl<'a> UnfilledStr<'a> {
     /// empties it. A refused reveal (out of memory) leaves it hidden and
     /// filled, for the GC.
     #[inline]
-    fn finish(self, ruby: &Ruby) -> Result<RString, Error> {
+    fn finish(mut self, ruby: &Ruby) -> Result<RString, Error> {
         if self.writer.at != self.writer.buf.len() {
             return Err(crate::rb::error::internal_error(
                 "a String was left part-written",
             ));
         }
         let str = self.str;
-        core::mem::forget(self);
-        // SAFETY: `str` was hidden by `new`, and is not shown since.
-        unsafe {
-            crate::raw::obj_reveal(crate::rb::ReprValue::as_value(str), ruby.class_string())?
+        let Some(hidden) = self.hidden.take() else {
+            return Err(crate::rb::error::internal_error(
+                "a String was shown before it was whole",
+            ));
         };
+        /* Whole: `Drop` must not empty it now, shown or kept hidden. */
+        crate::raw::reveal(hidden, ruby.sys(), ruby.class_string())?;
         Ok(str)
     }
 }
@@ -159,6 +164,9 @@ impl Drop for UnfilledStr<'_> {
         )
     )]
     fn drop(&mut self) {
+        if self.hidden.is_none() {
+            return;
+        }
         /* Run while a panic unwinds, too, where a second panic aborts. */
         crate::no_unwind::must_not_unwind::<crate::no_unwind::DropUnfilled, _>(|| {
             // SAFETY: the String `new` made, unfrozen (hidden, so no Ruby

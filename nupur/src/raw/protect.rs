@@ -100,7 +100,7 @@ pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected
 
 /// The `Err` a protected call's [`Caught`] stands for.
 #[inline]
-fn error_of(caught: Caught) -> Error {
+pub(super) fn error_of(caught: Caught) -> Error {
     match caught {
         Caught::Exception(exc) => Error::exception(Value::from_sys(exc)),
         Caught::Jump(state) => Error::jump(state),

@@ -59,7 +59,7 @@ use crate::encoding::Encoding;
 mod protect;
 #[cfg(feature = "alloc-inject")]
 pub(crate) use protect::set_raise_injector;
-use protect::{call, call_allocating};
+use protect::{call, call_allocating, error_of};
 pub(crate) use protect::{
     exc_raise, forget_errinfo, keeping_errinfo, pending_exit, reset_pending_exit, resume,
 };

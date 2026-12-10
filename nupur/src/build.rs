@@ -74,7 +74,7 @@ impl<'r> HashFill<'r> {
     /// `ArgumentError`.
     pub fn insert_pairs(&mut self, pairs: &[Value]) -> Result<(), Error> {
         match &self.hash {
-            Some(h) => h.bulk_insert(pairs),
+            Some(h) => h.bulk_insert(self.ruby, pairs),
             None => {
                 self.hash = Some(raw::HiddenHash::of_pairs(self.ruby, pairs)?);
                 Ok(())
