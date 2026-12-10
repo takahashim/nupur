@@ -25,8 +25,21 @@ pub(crate) fn refusal(v: Value, why: nupur_sys::state::Refused) -> Error {
 /// `Thread#raise`'s exception, a `Timeout`), or ends the thread. It also
 /// runs what is due on this thread: a `trap` handler, a finalizer, another
 /// thread's turn - the caller's Ruby.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_thread_check_ints runs what is due on the thread; each caller allows it"
+    )
+)]
 #[inline]
 pub(crate) fn thread_check_ints(ruby: &Ruby) -> Result<(), Error> {
     let gvl = ruby.sys();
-    call(gvl, nupur_sys::raising::rb_thread_check_ints)
+    #[allow(
+        clippy::redundant_closure,
+        reason = "the lint reads calls, not function values"
+    )]
+    call(gvl, |inside| {
+        nupur_sys::raising::rb_thread_check_ints(inside)
+    })
 }

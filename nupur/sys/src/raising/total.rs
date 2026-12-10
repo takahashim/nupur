@@ -24,7 +24,6 @@ safe_raising! {
     fn rb_obj_freeze(obj: Value) -> Value;
     fn rb_str_dup(str_: Str) -> Str;
     fn rb_sym2str(symbol: Sym) -> Str;
-    fn rb_thread_check_ints();
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Int;
 }
 
@@ -80,22 +79,6 @@ pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
 pub fn rb_utf8_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
     // SAFETY: as `rb_str_new`.
     unsafe { FromC::from_c(rb_sys::rb_utf8_str_new(bytes.ptr(), bytes.len().get())) }
-}
-
-/// `rb_enc_find_index` and `rb_enc_from_index`, inside the protection: the
-/// encoding named `name`, `None` for a name Ruby does not know. The lookup
-/// loads an encoding not yet loaded, so the one answered is complete: only a
-/// loaded encoding is an [`Enc`], whose fields no one writes again.
-#[inline(always)]
-pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> Option<Enc> {
-    // SAFETY: a NUL-terminated name, by its type; the token is the
-    // protection and the GVL.
-    let index = unsafe { rb_sys::rb_enc_find_index(name.as_ptr()) };
-    if index < 0 {
-        return None;
-    }
-    // SAFETY: an index the lookup just answered, so its encoding is loaded.
-    unsafe { crate::non_raising::enc_loaded_at(index) }
 }
 
 /// `rb_enc_interned_str`, inside the protection.

@@ -237,16 +237,3 @@ pub fn rb_hash_lookup2(_: &Protected, hash: Hsh, key: Value) -> Result<Option<Va
     let v = unsafe { rb_sys::rb_hash_lookup2(hash.into_c(), key.into_c(), crate::value::QUNDEF) };
     Ok((v != crate::value::QUNDEF).then(|| unsafe { Value::from_raw(v) }))
 }
-
-/// `rb_to_encoding`, inside the protection: the encoding `obj` (an
-/// `Encoding`, or a name) names. `None` for a hidden object,
-/// which the C would send a method to. A name Ruby does not know raises.
-#[inline(always)]
-pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
-    if crate::non_raising::hidden_p(obj) {
-        return None;
-    }
-    // SAFETY: a value Ruby can call, as checked; the token is the protection
-    // and the GVL.
-    Enc::from_c(unsafe { rb_sys::rb_to_encoding(obj.into_c()) })
-}

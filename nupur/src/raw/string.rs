@@ -169,6 +169,13 @@ pub(crate) fn str_encode(s: RString, enc: Encoding, flags: c_int) -> Result<RStr
 /// `rb_to_encoding` of an `Encoding` or a String: raises `ArgumentError` for
 /// an unknown name. Any other value is a `TypeError` here, before the call,
 /// which would convert it with its `to_str`.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_to_encoding: a name's encoding is required, which loads it; each caller allows it"
+    )
+)]
 #[inline]
 pub(crate) fn to_encoding(ruby: &Ruby, v: Value) -> Result<Encoding, Error> {
     let gvl = ruby.sys();
@@ -187,6 +194,13 @@ pub(crate) fn to_encoding(ruby: &Ruby, v: Value) -> Result<Encoding, Error> {
 /// `rb_enc_find_index` + `rb_enc_from_index`: may autoload the encoding,
 /// which can raise (`LoadError`) and is a GC point; `None` for a name Ruby
 /// does not know. Not `rb_enc_find`, which answers ASCII-8BIT for one.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_enc_find_index: an encoding not loaded yet is required; each caller allows it"
+    )
+)]
 #[inline]
 pub(crate) fn enc_find(ruby: &Ruby, name: &core::ffi::CStr) -> Result<Option<Encoding>, Error> {
     let gvl = ruby.sys();

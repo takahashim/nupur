@@ -1,5 +1,6 @@
 //! The calls that run the caller's Ruby by design: a method call, a yield,
-//! `respond_to?`, a conversion, an exception made or raised. A wrapper here
+//! `respond_to?`, a conversion, an exception made or raised, an encoding
+//! loaded by name (a `require`), the interrupts and handlers due on the thread. A wrapper here
 //! only passes the call on; `rake dylint`'s `runs_callers_ruby` names every
 //! call of one, by this module, and each sanctioned call is an `allow` at the
 //! site that makes it.
@@ -15,6 +16,7 @@
 use super::*;
 
 safe_raising! {
+    fn rb_thread_check_ints();
     fn rb_exc_new_str(etype: Exc, str_: Str) -> Value;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
@@ -107,4 +109,33 @@ pub fn rb_yield_values2(_: &Protected, vals: CArgs<'_>) -> Value {
     // SAFETY: `vals` valid for its count, by its type; the token is the
     // protection and the GVL.
     unsafe { Value::from_raw(rb_sys::rb_yield_values2(vals.len(), vals.ptr().cast())) }
+}
+
+/// `rb_enc_find_index` and `rb_enc_from_index`, inside the protection: the
+/// encoding named `name`, `None` for a name Ruby does not know. The lookup
+/// loads an encoding not yet loaded, so the one answered is complete: only a
+/// loaded encoding is an [`Enc`], whose fields no one writes again.
+#[inline(always)]
+pub fn rb_enc_find_index(_: &Protected, name: &core::ffi::CStr) -> Option<Enc> {
+    // SAFETY: a NUL-terminated name, by its type; the token is the
+    // protection and the GVL.
+    let index = unsafe { rb_sys::rb_enc_find_index(name.as_ptr()) };
+    if index < 0 {
+        return None;
+    }
+    // SAFETY: an index the lookup just answered, so its encoding is loaded.
+    unsafe { crate::non_raising::enc_loaded_at(index) }
+}
+
+/// `rb_to_encoding`, inside the protection: the encoding `obj` (an
+/// `Encoding`, or a name) names. `None` for a hidden object,
+/// which the C would send a method to. A name Ruby does not know raises.
+#[inline(always)]
+pub fn rb_to_encoding(_: &Protected, obj: Value) -> Option<Enc> {
+    if crate::non_raising::hidden_p(obj) {
+        return None;
+    }
+    // SAFETY: a value Ruby can call, as checked; the token is the protection
+    // and the GVL.
+    Enc::from_c(unsafe { rb_sys::rb_to_encoding(obj.into_c()) })
 }
