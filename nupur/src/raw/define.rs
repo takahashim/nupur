@@ -17,6 +17,13 @@ fn ascii_name(name: &core::ffi::CStr) -> Result<nupur_sys::c_args::AsciiName<'_>
 /// `name` is bound to something else, to a class with another
 /// superclass, or when `sup` was never initialised, and `NoMemoryError`. A name past ASCII and a frozen `outer`
 /// are refused before the call.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn define_class_under(
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
@@ -36,6 +43,13 @@ pub(crate) fn define_class_under(
 /// `rb_define_module_under`: raises `TypeError` when `name` is bound to
 /// something that is not a module, and `NoMemoryError`; refuses as
 /// [`define_class_under`].
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn define_module_under(
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
@@ -52,6 +66,13 @@ pub(crate) fn define_module_under(
 }
 
 /// `rb_define_module`: a top-level module; raises as `define_module_under`.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn define_module(ruby: &Ruby, name: &core::ffi::CStr) -> Result<RModule, Error> {
     let gvl = ruby.sys();
     let name = ascii_name(name)?;
@@ -99,6 +120,13 @@ pub(crate) fn undef_alloc_func(klass: RClass) -> Result<(), Error> {
 /// `NoMemoryError`; a frozen target and a name past ASCII are refused before
 /// the call. The target is a class or module by its type, as the C reads its
 /// method table unchecked.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn define_method(
     target: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
@@ -127,6 +155,13 @@ pub(crate) fn define_method(
 /// `rb_define_singleton_method` on any object: raises `TypeError` for one
 /// that can have no singleton class (an immediate), and `NoMemoryError`; a
 /// frozen object and a name past ASCII are refused before the call.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn define_singleton_method(
     obj: Value,
     name: &core::ffi::CStr,
@@ -144,6 +179,13 @@ pub(crate) fn define_singleton_method(
 
 /// `rb_const_set`: raises `NoMemoryError`. A frozen namespace is refused
 /// before the call, whose `FrozenError` would be worded with its `#to_s`.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
 pub(crate) fn const_set(
     ruby: &Ruby,
     outer: impl crate::rb::class::Module,

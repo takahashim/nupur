@@ -135,6 +135,7 @@ fn callers_ruby(
     ruby: &crate::rb::Ruby,
     v: crate::rb::Value,
     id: crate::rb::Id,
+    f: crate::rb::method::Func,
 ) -> Result<(), crate::rb::Error> {
     crate::raw::call_method(ruby, v, c"to_s", &[])?; //~ runs_callers_ruby
     crate::raw::thread_check_ints(ruby)?; //~ runs_callers_ruby
@@ -151,6 +152,12 @@ fn callers_ruby(
     crate::raw::to_encoding(ruby, v)?; //~ runs_callers_ruby
     crate::encoding::Encoding::find(ruby, b"UTF-8")?; //~ runs_callers_ruby
     crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
+    crate::raw::define_module(ruby, c"X")?; //~ runs_callers_ruby
+    crate::raw::define_class_under(ruby.class_object(), c"X", ruby.class_object())?; //~ runs_callers_ruby
+    crate::raw::define_module_under(ruby.class_object(), c"X")?; //~ runs_callers_ruby
+    crate::raw::define_method(ruby.class_object(), c"x", f, crate::rb::class::Visibility::Public)?; //~ runs_callers_ruby
+    crate::raw::define_singleton_method(v, c"x", f)?; //~ runs_callers_ruby
+    crate::raw::const_set(ruby, ruby.class_object(), c"X", v)?; //~ runs_callers_ruby
     Ok(())
 }
 
