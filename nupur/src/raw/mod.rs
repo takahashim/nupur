@@ -21,8 +21,11 @@
 //! One that
 //! takes no Ruby value takes `&Ruby`, the proof it runs on a Ruby thread with
 //! the GVL (`Ruby` is `!Send`, so a GVL-released body cannot carry one). What
-//! still checks a value's kind or a bound is done here, before the C call,
-//! where the C function would not check it. The wrappers over raw memory -
+//! a C function would do wrongly with a value's state - a frozen object, a
+//! Hash key that runs Ruby, a hidden object - the `nupur_sys` wrapper itself
+//! refuses (`Refused`), and its `Error` is made here ([`refusal`]); what is
+//! checked here, before the C call, is a bound or a length the C would not
+//! check. The wrappers over raw memory -
 //! typed data and Ruby's allocator, and a String of unwritten bytes - stay
 //! `unsafe`, with their contracts stated.
 //!

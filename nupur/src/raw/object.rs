@@ -15,7 +15,7 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 
 /// `rb_ivar_set` for a hidden ivar (a name without `@`, so Ruby code cannot
 /// see it): raises `NoMemoryError`; a frozen object (an immediate is one)
-/// is [`check_frozen`]'s `FrozenError`, before the call.
+/// is `FrozenError`, refused by the wrapper.
 ///
 /// # Safety
 /// When Ractors share `obj` - a class, a module, an object marked shareable -
@@ -26,13 +26,13 @@ pub(crate) fn obj_freeze(v: Value) -> Result<(), Error> {
 pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(), Error> {
     let gvl_of = obj.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(obj)?;
     let (o, v, id) = (obj.as_sys(), v.as_sys(), id.as_raw());
-    // SAFETY: `obj` is not frozen (checked above); the rest is the caller's.
+    // SAFETY: the caller's; the wrapper refuses a frozen or hidden `obj`.
     call_allocating(gvl, |inside| unsafe {
         nupur_sys::raising::rb_ivar_set(inside, o, id, v)
-    })
+    })?
     .map(|_| ())
+    .map_err(|why| refusal(obj, why))
 }
 
 /// `rb_obj_reveal`: show `obj`, hidden by `rb_obj_hide`, as an instance of

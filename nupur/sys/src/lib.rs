@@ -51,10 +51,12 @@ pub use rb_sys::{
 pub mod c_args;
 pub mod data_type;
 pub mod int;
+pub mod kind;
 pub mod no_unwind;
 pub mod non_raising;
 pub mod protect;
 pub mod raising;
+pub mod state;
 pub mod value;
 
 /* `rake dylint`'s self-test: what the lints must report here. */

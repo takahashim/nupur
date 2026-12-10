@@ -27,9 +27,18 @@ mod header;
 pub(crate) use header::Coderange;
 // An Integer as a Rust number or as decimal digits.
 mod integer;
+// The part of a collection a Range selects.
+mod range;
+// What a Hash may be keyed with.
+mod hash_key;
+pub(crate) use hash_key::not_plain_key;
+pub use hash_key::HashKey;
 // Interned names: a method's, a constant's, a hidden ivar's.
 mod id;
-pub use id::{HiddenId, HiddenIdConst, HiddenName, Id, OwnedId, OwnedIdConst};
+pub use id::{
+    HiddenId, HiddenIdConst, HiddenName, Id, IdConst, Interned, InternedConst, OwnedId,
+    OwnedIdConst,
+};
 
 /// Any Ruby value.
 #[derive(Clone, Copy)]
@@ -108,12 +117,24 @@ pub trait ReprValue: Copy {
         non_raising::header_klass_is(v, class.as_value().0)
     }
 
-    /// `Ok` unfrozen, and Ruby's own `FrozenError` frozen - the message
-    /// naming the receiver, `#receiver` set - returned, not raised. The
-    /// normal case, an unfrozen value, makes no call.
+    /// `Ok` unfrozen, and `FrozenError` frozen, returned rather than
+    /// raised: the check `rb_check_frozen` makes, and every mutator of
+    /// Ruby's C makes again.
+    ///
+    /// Not Ruby's own, which words its message with `inspect` - the
+    /// caller's Ruby, run on a path the layer holds to run none - so each
+    /// mutator of the layer checks with this first, and the C's own check
+    /// never finds a frozen value. The message names the value as
+    /// [`crate::describe::Describe`] does, without a call, and `#receiver`
+    /// is the value, as Ruby's (`Error::frozen`). An unfrozen value, the
+    /// normal case, makes no call.
     #[inline]
     fn check_frozen(self) -> Result<(), Error> {
-        crate::raw::check_frozen(self.as_value())
+        let v = self.as_value();
+        if !v.is_frozen() {
+            return Ok(());
+        }
+        Err(Error::frozen(v))
     }
 
     /// An instance of `class` or of a class deriving from it? Reads the
@@ -343,87 +364,11 @@ impl RHash {
     }
 }
 
-/// A Hash key Ruby hashes in C, and compares in C with a key of its own
-/// kind. A String is one only when its class is String itself
-/// (`plain_key`): Ruby takes the C path for two Strings only then, and
-/// calls `eql?` - the caller's Ruby - for a subclass's instance, so the
-/// lookup refuses one. A stored key of another kind whose hash collides is
-/// still compared by calling the lookup key's `eql?` ([`RHash::get`]), which
-/// is why the lookup returns `Result`.
-pub trait HashKey: ReprValue {}
-impl HashKey for Symbol {}
-impl HashKey for RString {}
-
-/// Whether `k` is a key Ruby hashes and compares in C: a Symbol, or a String
-/// whose class is String itself. Reads the header; runs no Ruby.
-#[inline]
-pub(crate) fn plain_key(k: Value) -> bool {
-    if Symbol::from_value(k).is_some() {
-        return true;
-    }
-    let string = RClass::from_proof(non_raising::rb_cString(k.0.ruby()));
-    RString::from_value(k).is_some_and(|s| s.has_class(string))
-}
-
 impl Range {
     /// The first end, the last end and whether the last is excluded.
     #[inline]
     pub fn values(self) -> Result<(Value, Value, bool), Error> {
         crate::raw::range_values(self)
-    }
-
-    /// The part of a collection of `count` elements this Range selects, as
-    /// `Array#[]` reads one (`rb_range_component_beg_len` with `err = 0`):
-    /// the start and the length, `None` for a start outside the collection,
-    /// `RangeError` for a bound past an `i64`, and a `TypeError` for an end
-    /// that is not an Integer or nil - whose `to_int` the C would run.
-    ///
-    /// Worked out here, in `i128`, from the Range's ends: the C's own
-    /// arithmetic overflows a `long` for an end of `LONG_MAX`.
-    pub fn beg_len(self, count: usize) -> Result<Option<(usize, usize)>, Error> {
-        let (beg, end, excl) = self.values()?;
-        /* An endless Range includes its last element. */
-        let excl = excl && !end.is_nil();
-        let bound = |v: Value, nil: i64| -> Result<i64, Error> {
-            if v.is_nil() {
-                return Ok(nil);
-            }
-            Integer::from_value(v)
-                .ok_or_else(|| {
-                    crate::rb::error::type_error(
-                        "a Range whose ends are Integers (or nil) was expected",
-                    )
-                })?
-                .to_i64()
-        };
-        let (beg, end) = (bound(beg, 0)?, bound(end, -1)?);
-        let count = i128::try_from(count)
-            .map_err(|_| crate::rb::error::arg_error("a collection too large for a long"))?;
-        let mut beg = i128::from(beg);
-        let mut end = i128::from(end);
-        if beg < 0 {
-            beg += count;
-            if beg < 0 {
-                return Ok(None);
-            }
-        }
-        if end < 0 {
-            end += count;
-        }
-        if !excl {
-            end += 1;
-        }
-        if beg > count {
-            return Ok(None);
-        }
-        end = end.min(count);
-        let len = (end - beg).max(0);
-        match (usize::try_from(beg), usize::try_from(len)) {
-            (Ok(beg), Ok(len)) => Ok(Some((beg, len))),
-            _ => Err(crate::rb::error::internal_error(
-                "a Range's part is not within its collection",
-            )),
-        }
     }
 }
 

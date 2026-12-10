@@ -1,10 +1,14 @@
 //! Interned names: an [`Id`] as `rb_intern` makes one, and the [`HiddenId`]
-//! of an instance variable no Ruby code can reach.
+//! of an instance variable no Ruby code can reach - and each interned once
+//! and kept in a static ([`InternedConst`], [`IdConst`]).
 
+use core::ffi::CStr;
 use std::sync::OnceLock;
 
 use crate::rb::error::Error;
 use crate::rb::ruby::Ruby;
+
+use super::Symbol;
 
 /// An interned name - a method's, an ivar's, a constant's - as `rb_intern`
 /// makes it (`raw::intern`). Only the layer turns one into the raw `ID` it
@@ -143,20 +147,55 @@ impl OwnedId {
     }
 }
 
-/// A [`HiddenId`] interned once and kept, as [`IdConst`](crate::rb::call::IdConst)
-/// keeps an [`Id`]: `HiddenIdConst::new(c"mesg")` in a static, read with
-/// [`get`](HiddenIdConst::get). Only the ID is kept - an interned name is
+/// A name type an [`InternedConst`] keeps: [`Id`], [`HiddenId`] or
+/// [`OwnedId`], each interned by its own `intern`.
+pub trait Interned: Copy + interned::Sealed {
+    /// The name `name`, interned as the type's own `intern` does.
+    fn intern(ruby: &Ruby, name: &'static CStr) -> Result<Self, Error>;
+}
+
+mod interned {
+    pub trait Sealed {}
+    impl Sealed for super::Id {}
+    impl Sealed for super::HiddenId {}
+    impl Sealed for super::OwnedId {}
+}
+
+impl Interned for Id {
+    #[inline]
+    fn intern(ruby: &Ruby, name: &'static CStr) -> Result<Id, Error> {
+        Id::intern(ruby, name)
+    }
+}
+
+impl Interned for HiddenId {
+    #[inline]
+    fn intern(ruby: &Ruby, name: &'static CStr) -> Result<HiddenId, Error> {
+        HiddenId::intern(ruby, name)
+    }
+}
+
+impl Interned for OwnedId {
+    #[inline]
+    fn intern(ruby: &Ruby, name: &'static CStr) -> Result<OwnedId, Error> {
+        OwnedId::intern(ruby, name)
+    }
+}
+
+/// A name interned once and kept: in a static, read with
+/// [`get`](InternedConst::get). Only the ID is kept - an interned name is
 /// never collected and is the same integer in every Ractor - so the static
-/// is shared freely. A name that [`HiddenId::intern`] refuses, or a failed
-/// intern, is `Err` at the read, and the next read tries again.
-pub struct HiddenIdConst {
-    name: &'static core::ffi::CStr,
-    id: OnceLock<HiddenId>,
+/// is shared freely. A name that the type's `intern` refuses, or a failed
+/// intern (`NoMemoryError`), is `Err` at the read, and the next read tries
+/// again.
+pub struct InternedConst<T> {
+    name: &'static CStr,
+    id: OnceLock<T>,
 }
 
-impl HiddenIdConst {
-    pub const fn new(name: &'static core::ffi::CStr) -> HiddenIdConst {
-        HiddenIdConst {
+impl<T: Interned> InternedConst<T> {
+    pub const fn new(name: &'static CStr) -> InternedConst<T> {
+        InternedConst {
             name,
             id: OnceLock::new(),
         }
@@ -164,38 +203,70 @@ impl HiddenIdConst {
 
     /// The interned name.
     #[inline]
-    pub fn get(&self, ruby: &Ruby) -> Result<HiddenId, Error> {
+    pub fn get(&self, ruby: &Ruby) -> Result<T, Error> {
         if let Some(id) = self.id.get() {
             return Ok(*id);
         }
-        let id = HiddenId::intern(ruby, self.name)?;
+        let id = T::intern(ruby, self.name)?;
         Ok(*self.id.get_or_init(|| id))
+    }
+
+    /// The name, as it was given.
+    #[inline]
+    pub fn name(&self) -> &'static CStr {
+        self.name
     }
 }
 
-/// An [`OwnedId`] interned once and kept, as [`HiddenIdConst`] keeps a
-/// [`HiddenId`]: `OwnedIdConst::new(c"kept")` in a static, read with
-/// [`get`](OwnedIdConst::get).
-pub struct OwnedIdConst {
-    name: &'static core::ffi::CStr,
-    id: OnceLock<OwnedId>,
+/// A [`HiddenId`] interned once and kept: `HiddenIdConst::new(c"mesg")`.
+pub type HiddenIdConst = InternedConst<HiddenId>;
+
+/// An [`OwnedId`] interned once and kept: `OwnedIdConst::new(c"kept")`.
+pub type OwnedIdConst = InternedConst<OwnedId>;
+
+/// A method name interned once and kept, as an [`InternedConst`] keeps one,
+/// and its Symbol with it: `IdConst::new(c"to_json")` in a static, read
+/// with [`get`](IdConst::get) or [`symbol`](IdConst::symbol).
+pub struct IdConst {
+    id: InternedConst<Id>,
+    /// The name's Symbol, once the first read made it and it was static -
+    /// an interned name's is - so a later read makes none.
+    sym: OnceLock<nupur_sys::non_raising::StaticSym>,
 }
 
-impl OwnedIdConst {
-    pub const fn new(name: &'static core::ffi::CStr) -> OwnedIdConst {
-        OwnedIdConst {
-            name,
-            id: OnceLock::new(),
+impl IdConst {
+    pub const fn new(name: &'static CStr) -> IdConst {
+        IdConst {
+            id: InternedConst::new(name),
+            sym: OnceLock::new(),
         }
     }
 
     /// The interned name.
     #[inline]
-    pub fn get(&self, ruby: &Ruby) -> Result<OwnedId, Error> {
-        if let Some(id) = self.id.get() {
-            return Ok(*id);
+    pub fn get(&self, ruby: &Ruby) -> Result<Id, Error> {
+        self.id.get(ruby)
+    }
+
+    /// The name's Symbol: made once, from the interned name, and kept. An
+    /// interned name's Symbol is a static one, an immediate the GC neither
+    /// moves nor frees and every Ractor sees alike; a dynamic one (which an
+    /// interned name does not make) is made on each read.
+    #[inline]
+    pub fn symbol(&self, ruby: &Ruby) -> Result<Symbol, Error> {
+        if let Some(kept) = self.sym.get() {
+            return Ok(Symbol::from_proof(kept.get(&ruby.0)));
         }
-        let id = OwnedId::intern(ruby, self.name)?;
-        Ok(*self.id.get_or_init(|| id))
+        let sym = crate::raw::id_sym(ruby, self.get(ruby)?)?;
+        if let Some(kept) = sym.proof().pin_static() {
+            let _ = self.sym.set(kept);
+        }
+        Ok(sym)
+    }
+
+    /// The name, as it was given.
+    #[inline]
+    pub fn name(&self) -> &'static CStr {
+        self.id.name()
     }
 }

@@ -31,9 +31,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::sync::OnceLock;
-
 use super::{Error, Id, ReprValue, Ruby, Value};
+
+/// A method name interned once and kept, with its Symbol.
+pub use crate::rb::value::IdConst;
 
 /// `recv.public_send(id, *args)`: a public method only - a private or
 /// protected one is `NoMethodError`, as `public_send` answers - which is
@@ -96,59 +97,4 @@ pub fn call_method_id(recv: impl ReprValue, id: Id, args: &[Value]) -> Result<Va
 )]
 pub fn responds_to(recv: impl ReprValue, id: Id) -> Result<bool, Error> {
     crate::raw::respond_to(recv.as_value(), id)
-}
-
-/// A method name interned once (`rb_intern`) and kept: `IdConst::new(c"to_json")`
-/// in a static, read with [`get`](IdConst::get). An interned name is never
-/// collected and is the same integer in every Ractor, so the static is
-/// shared freely. A failed intern (`NoMemoryError`) is `Err`, and the next
-/// read tries again.
-pub struct IdConst {
-    name: &'static core::ffi::CStr,
-    id: OnceLock<Id>,
-    /// The name's Symbol, once the first read made it and it was static -
-    /// an interned name's is - so a later read makes none.
-    sym: OnceLock<nupur_sys::non_raising::StaticSym>,
-}
-
-impl IdConst {
-    pub const fn new(name: &'static core::ffi::CStr) -> IdConst {
-        IdConst {
-            name,
-            id: OnceLock::new(),
-            sym: OnceLock::new(),
-        }
-    }
-
-    /// The interned name.
-    #[inline]
-    pub fn get(&self, ruby: &Ruby) -> Result<Id, Error> {
-        if let Some(id) = self.id.get() {
-            return Ok(*id);
-        }
-        let id = Id::intern(ruby, self.name)?;
-        Ok(*self.id.get_or_init(|| id))
-    }
-
-    /// The name's Symbol: made once, from the interned name, and kept. An
-    /// interned name's Symbol is a static one, an immediate the GC neither
-    /// moves nor frees and every Ractor sees alike; a dynamic one (which an
-    /// interned name does not make) is made on each read.
-    #[inline]
-    pub fn symbol(&self, ruby: &Ruby) -> Result<crate::rb::Symbol, Error> {
-        if let Some(kept) = self.sym.get() {
-            return Ok(crate::rb::Symbol::from_proof(kept.get(&ruby.0)));
-        }
-        let sym = crate::raw::id_sym(ruby, self.get(ruby)?)?;
-        if let Some(kept) = sym.proof().pin_static() {
-            let _ = self.sym.set(kept);
-        }
-        Ok(sym)
-    }
-
-    /// The name, as it was given.
-    #[inline]
-    pub fn name(&self) -> &'static core::ffi::CStr {
-        self.name
-    }
 }

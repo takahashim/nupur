@@ -10,6 +10,13 @@ use super::*;
 /// named among those that run the caller's Ruby (`runs_callers_ruby`), and
 /// its callers allow it: making the exception a method raises, as
 /// `rb_raise` makes every one.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "the exception's initialize is the caller's Ruby; each caller allows it"
+    )
+)]
 #[inline]
 pub(crate) fn exception_new(
     ruby: &Ruby,
@@ -29,6 +36,13 @@ pub(crate) fn exception_new(
 /// the exception `rb_frozen_error_raise` makes, `#receiver` set, without its
 /// format string. Allocates, and runs `FrozenError#initialize`, as
 /// [`exception_new`] runs its class's.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "FrozenError's initialize is the caller's Ruby; each caller allows it"
+    )
+)]
 #[inline]
 pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Result<Value, Error> {
     let gvl = ruby.sys();
@@ -41,8 +55,8 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_hash_aset(inside, kwh.proof(), key, r)
     })?
-    .ok_or_else(|| {
-        /* Not `refused`: this is the raise path, which must not unwind, and a
+    .map_err(|_| {
+        /* Not `refusal`: this is the raise path, which must not unwind, and a
          * Hash made just now is neither frozen nor hidden. */
         crate::rb::error::internal_error("a Hash made just now was refused")
     })?;

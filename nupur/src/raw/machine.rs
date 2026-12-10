@@ -10,7 +10,7 @@ use crate::slots::Slots;
 pub(crate) enum Halt {
     /// A unique Hash came out with fewer keys than pairs: a key repeated.
     Duplicate,
-    /// A Hash's key was not one Ruby hashes in C ([`plain_key_or_refuse`]).
+    /// A Hash's key was not one Ruby hashes in C ([`crate::rb::value::plain_key`]).
     NotPlainKey,
     /// `ArrayExtend` found no Array beneath its values.
     NotArray,
@@ -168,11 +168,6 @@ fn run_in(
         };
         let pairs_at = |top: usize, pairs: u32, floor: usize| -> Result<(usize, usize), Halt> {
             let (from, n) = take(top, pairs.checked_mul(2).ok_or(NOT_HELD)?, floor)?;
-            for k in (from..top).step_by(2) {
-                if !crate::rb::value::plain_key(Value::from_sys(at(top, k)?)) {
-                    return Err(Halt::NotPlainKey);
-                }
-            }
             Ok((from, n))
         };
         /* The text, refused unless its length is a `long`. */
@@ -245,7 +240,7 @@ fn run_in(
                         };
                         let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes an Array too large"))?;
-                        if c::rb_ary_cat(inside, arr.proof(), vals).is_none() {
+                        if c::rb_ary_cat(inside, arr.proof(), vals).is_err() {
                             return Err(Halt::Refused("extends a frozen Array"));
                         }
                         top = from;
@@ -262,7 +257,7 @@ fn run_in(
                         // `n` is twice the pairs: even.
                         let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes a Hash too large"))?;
-                        c::rb_hash_bulk_insert(inside, pairs, hs);
+                        c::rb_hash_bulk_insert(inside, pairs, hs).map_err(|_| Halt::NotPlainKey)?;
                         // SAFETY: `from < cap`: the slot of a value it held.
                         base.add(from).write(Value::from_sys(h));
                         top = from + 1;
@@ -294,7 +289,7 @@ fn run_in(
                         let before = nupur_sys::non_raising::hash_len(hs);
                         let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
                             .ok_or(Halt::Refused("makes a Hash too large"))?;
-                        c::rb_hash_bulk_insert(inside, pairs, hs);
+                        c::rb_hash_bulk_insert(inside, pairs, hs).map_err(|_| Halt::NotPlainKey)?;
                         top = from;
                         if unique && nupur_sys::non_raising::hash_len(hs) != before + n / 2 {
                             return Err(Halt::Duplicate);

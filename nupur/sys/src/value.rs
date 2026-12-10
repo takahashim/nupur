@@ -27,6 +27,9 @@ pub(crate) const QTRUE: VALUE = rb_sys::Qtrue as VALUE;
 pub(crate) const QFALSE: VALUE = rb_sys::Qfalse as VALUE;
 pub(crate) const QUNDEF: VALUE = rb_sys::Qundef as VALUE;
 
+/* `Id` is a kind (a fact that never changes), `crate::kind`'s; reached here as before. */
+pub use crate::kind::Id;
+
 /// A live Ruby value, of any kind: on a Ruby thread holding the GVL, and
 /// kept where the GC finds it (a Rust local, which the stack scan sees) for
 /// as long as it is used.
@@ -38,26 +41,6 @@ pub(crate) const QUNDEF: VALUE = rb_sys::Qundef as VALUE;
 /// ```compile_fail,E0603
 /// let made = nupur_sys::value::Value(0, core::marker::PhantomData);
 /// ```
-/// An interned name - a method's, an ivar's, a constant's - as `rb_intern3`
-/// makes it. Made only by that call's wrapper
-/// ([`crate::raising::rb_intern3`]), so an `ID` that is no name's cannot be
-/// handed to a call that reads one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(transparent)]
-pub struct Id(rb_sys::ID);
-
-impl Id {
-    #[inline(always)]
-    pub(crate) const fn from_raw(id: rb_sys::ID) -> Id {
-        Id(id)
-    }
-
-    #[inline(always)]
-    pub(crate) const fn as_raw(self) -> rb_sys::ID {
-        self.0
-    }
-}
-
 #[derive(Clone, Copy)]
 #[repr(transparent)]
 pub struct Value(VALUE, PhantomData<*mut ()>);
