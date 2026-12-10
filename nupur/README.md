@@ -59,6 +59,10 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   hidden object (no class): the `nupur_sys` wrapper checks it itself, inside
   the protection, and answers `Refused`, so neither a caller nor another
   path to the call (the machine's) can leave the check out.
+- **An object hidden from Ruby is shown once.** `nupur_sys::hidden::Hidden`
+  is made by hiding an object nothing else holds, is not `Copy`, and is
+  consumed by `reveal`; a hidden Hash is the one `rb_hash_bulk_insert` may
+  fill without checks.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.
@@ -248,6 +252,7 @@ release into its own tree and builds it as a path crate.
 | `non_raising` | The C calls that raise nothing, each taking a value or the token, by what each is about: the token's own calls, a heap object's header, a value's kind (`reads`, `inline`), encodings, the class globals, GC callbacks |
 | `kind` | The kinds of a value (`Str`, `Ary`, `Cls`, ...), proved once, and `Id`, `Enc` |
 | `state` | `Refused`: why a wrapper did not make its call |
+| `hidden` | `Hidden`, an object hidden from Ruby until it is shown once |
 | `value` | `Value`, the token `Ruby`, a slot's `Root` |
 | `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's function |
 | `data_type` | A TypedData type's `rb_data_type_t` and its flags (`DataFlags`) |
