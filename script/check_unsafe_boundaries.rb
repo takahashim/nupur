@@ -93,8 +93,8 @@ FORBID_FILES = %w[
   nupur/msg.rs nupur/raw/check.rs nupur/raw/define.rs
   nupur/rb/call.rs nupur/rb/class.rs nupur/rb/convert.rs
   nupur/rb/error.rs nupur/rb/kept.rs nupur/rb/value/ancestry.rs
-  nupur/rb/value/range.rs nupur/stack.rs nupur/sys/int.rs
-  nupur/table.rs
+  nupur/rb/value/hash_key.rs nupur/rb/value/range.rs nupur/stack.rs
+  nupur/sys/int.rs nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

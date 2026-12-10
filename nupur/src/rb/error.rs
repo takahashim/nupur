@@ -264,7 +264,7 @@ impl Error {
         msg.into_error(class.into())
     }
 
-    /// `FrozenError` for the frozen `receiver` (`raw::check_frozen`):
+    /// `FrozenError` for the frozen `receiver` ([`ReprValue::check_frozen`]):
     /// "can't modify frozen Class", and the value itself where
     /// [`crate::describe::Describe`] writes it without a call (a String, a
     /// Symbol, an immediate).

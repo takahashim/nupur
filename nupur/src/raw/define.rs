@@ -24,7 +24,7 @@ pub(crate) fn define_class_under(
 ) -> Result<RClass, Error> {
     let gvl_of = outer.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(outer.as_value())?;
+    outer.check_frozen()?;
     let (outer, name, sup) = (outer.namespace(), ascii_name(name)?, sup.proof());
     /* `Class.allocate` is a class that was never initialised, with no
      * superclass: Ruby's `Class.new` refuses it as a superclass, `rb_class_new`
@@ -47,7 +47,7 @@ pub(crate) fn define_module_under(
 ) -> Result<RModule, Error> {
     let gvl_of = outer.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(outer.as_value())?;
+    outer.check_frozen()?;
     let (outer, name) = (outer.namespace(), ascii_name(name)?);
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_module_under(inside, outer, name)
@@ -80,7 +80,7 @@ pub(crate) fn include_module(
 ) -> Result<(), Error> {
     let gvl_of = klass.as_sys();
     let gvl = gvl_of.ruby();
-    check_frozen(klass.as_value())?;
+    klass.check_frozen()?;
     let (klass, module) = (klass.namespace(), module.proof());
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_include_module(inside, klass, module)
@@ -111,7 +111,7 @@ pub(crate) fn define_method(
     let gvl_of = target.as_sys();
     let gvl = gvl_of.ruby();
     use crate::rb::class::Visibility;
-    check_frozen(target.as_value())?;
+    target.check_frozen()?;
     let (target, name, func) = (target.namespace(), ascii_name(name)?, func.0);
     match visibility {
         Visibility::Public => call_allocating(gvl, |inside| {
@@ -138,7 +138,7 @@ pub(crate) fn define_singleton_method(
     let gvl = gvl_of.ruby();
     /* An immediate is the C's `TypeError`, not a frozen object's. */
     if !obj.is_immediate() {
-        check_frozen(obj)?;
+        obj.check_frozen()?;
     }
     let (obj, name, func) = (obj.as_sys(), ascii_name(name)?, func.0);
     let defined = call_allocating(gvl, |inside| {
@@ -160,7 +160,7 @@ pub(crate) fn const_set(
     v: Value,
 ) -> Result<(), Error> {
     let gvl = ruby.sys();
-    check_frozen(outer.as_value())?;
+    outer.check_frozen()?;
     let id = intern_cstr(ruby, name)?.as_raw();
     let (outer, v) = (outer.namespace(), v.as_sys());
     call_allocating(gvl, |inside| {

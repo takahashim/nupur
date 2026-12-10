@@ -10,7 +10,7 @@ use crate::slots::Slots;
 pub(crate) enum Halt {
     /// A unique Hash came out with fewer keys than pairs: a key repeated.
     Duplicate,
-    /// A Hash's key was not one Ruby hashes in C ([`plain_key_or_refuse`]).
+    /// A Hash's key was not one Ruby hashes in C ([`crate::rb::value::plain_key`]).
     NotPlainKey,
     /// `ArrayExtend` found no Array beneath its values.
     NotArray,
