@@ -44,6 +44,14 @@ Breaking - what an extension must change:
   arithmetic overflows for an end of `LONG_MAX`). `rb_exc_raise`,
   `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
   is hidden.
+- New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
+  `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
+  call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a
+  temporary of the same statement, or one in the `match` / `if let`
+  scrutinee. Take what is needed out of the guard and drop it before the
+  call, or `allow` it with the reason it cannot be re-entered.
+- `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
+  Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
 - `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
   a `trap` handler, a finalizer, another thread.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`

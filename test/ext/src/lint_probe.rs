@@ -161,3 +161,12 @@ fn passes_ruby_errors_on() -> Result<u32, Error> {
     }
     Ok(n)
 }
+
+/// A guard held across a call that runs the caller's Ruby, in an extension.
+#[rustfmt::skip] // keeps each marker on the line reported
+fn guard_held(m: RModule, id: nupur::rb::Id, cell: &core::cell::RefCell<u32>) {
+    let held = cell.borrow_mut();
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby guard_across_ruby
+    drop(held);
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
+}

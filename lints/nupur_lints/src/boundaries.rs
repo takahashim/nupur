@@ -142,7 +142,7 @@ const RUNS_RUBY_WRAPPERS: &str = "nupur_sys::raising::runs_ruby::";
 /// calls (`to_s`, `to_str`, a method, a block) - rb-sys's own, by name, or
 /// `nupur_sys::raising`'s wrapper of it, by its module - and the layer's
 /// functions over it ([`CALLERS_RUBY_RUNNERS`]).
-fn runs_callers_ruby(path: &str) -> bool {
+pub(crate) fn runs_callers_ruby(path: &str) -> bool {
     /* A wrapper of `nupur_sys` that runs the caller's Ruby is classified by
      * where it is: its module. */
     if path.starts_with(RUNS_RUBY_WRAPPERS) {

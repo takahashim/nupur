@@ -153,3 +153,29 @@ fn callers_ruby(
     crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
     Ok(())
 }
+
+/// A guard held across a call that runs the caller's Ruby: bound by a `let`
+/// and not dropped, a temporary of the same statement, one in a `match`
+/// scrutinee; and what is not one (`drop`ped, a copy taken out, a closure).
+#[rustfmt::skip] // keeps each marker on the line reported
+fn guard_held(
+    v: crate::rb::Value,
+    id: crate::rb::Id,
+    cell: &core::cell::RefCell<u32>,
+) -> Result<(), crate::rb::Error> {
+    let held = cell.borrow();
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby guard_across_ruby
+    drop(held);
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
+    let n = *cell.borrow();
+    crate::raw::call_id(v, id, &[])?; //~ runs_callers_ruby
+    let _ = n;
+    let _ = (cell.borrow().clone(), crate::raw::call_id(v, id, &[])?); //~ runs_callers_ruby guard_across_ruby
+    match cell.borrow().clone() {
+        _ => { crate::raw::call_id(v, id, &[])?; } //~ runs_callers_ruby guard_across_ruby
+    }
+    let _ignored = cell.borrow_mut();
+    let later = || crate::raw::call_id(v, id, &[]); //~ runs_callers_ruby
+    let _ = later;
+    Ok(())
+}
