@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 use super::{Birth, External, Payload, Typed, TypedType};
+use crate::rb::value::AsSys;
 use crate::rb::{Error, ReprValue, Value};
 
 impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
@@ -74,6 +75,7 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
 /// stays hidden for the GC to free.
 struct Hidden<T: Payload + 'static, const N: usize, const M: usize> {
     made: Typed<T, N, M>,
+    hidden: nupur_sys::hidden::Hidden<nupur_sys::value::Value>,
     klass: crate::rb::DataClass,
 }
 
@@ -86,16 +88,19 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Hidden<T, N, M> {
     unsafe fn hide(made: Typed<T, N, M>, klass: crate::rb::DataClass) -> Hidden<T, N, M> {
         // SAFETY: the caller's contract; hiding writes only the object's
         // class field, which `show` restores.
-        unsafe { crate::rb::object::obj_hide(made.value()) };
-        Hidden { made, klass }
+        let hidden = unsafe { nupur_sys::hidden::Hidden::hide(made.value().as_sys()) };
+        Hidden {
+            made,
+            hidden,
+            klass,
+        }
     }
 
     /// Show the object with its class again, and hand it out. A failure (out
     /// of memory) leaves it hidden, for the GC.
     fn show(self) -> Result<Typed<T, N, M>, Error> {
-        // SAFETY: `made` was hidden by `hide` (its contract), and is shown
-        // once: `show` takes `self`.
-        unsafe { crate::raw::obj_reveal(self.made.value(), self.klass.as_class())? };
+        let on = self.made.value().as_sys();
+        crate::raw::reveal(self.hidden, on.ruby(), self.klass.as_class())?;
         Ok(self.made)
     }
 }

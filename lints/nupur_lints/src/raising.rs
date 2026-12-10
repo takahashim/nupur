@@ -110,6 +110,10 @@ const PROTECT: &[&str] = &[
 /// a call of one is a raising call, which a `call` exists to protect.
 const RAISING_WRAPPERS: &str = "nupur_sys::raising::";
 
+/// What else in `nupur_sys` takes the protection's token and makes the raising
+/// calls itself: a hidden object's operations (`Hidden`).
+const RAISING_HELPERS: &str = "nupur_sys::hidden::";
+
 /// The module of those wrappers, and the self-test's stand-in: each one there
 /// must wrap a call that can raise.
 const WRAPPER_HOMES: &[&str] = &["nupur_sys::raising", "nupur_sys::lint_probe::raising"];
@@ -238,7 +242,8 @@ fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>)
         match callee(cx, e).map(|did| path_of(cx, did)) {
             Some(path)
                 if rb_sys_function(&path).is_some_and(may_raise)
-                    || path.starts_with(RAISING_WRAPPERS) =>
+                    || path.starts_with(RAISING_WRAPPERS)
+                    || path.starts_with(RAISING_HELPERS) =>
             {
                 ControlFlow::Break(())
             }

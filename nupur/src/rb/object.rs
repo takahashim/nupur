@@ -68,17 +68,6 @@ pub(crate) fn not_shareable() -> Error {
     )
 }
 
-/// `rb_obj_hide`: take `v`'s class away, so `ObjectSpace` does not list it.
-///
-/// # Safety
-/// `v` is an object no Ruby code holds and none will be handed while it is
-/// hidden: a hidden object has no class, and Ruby code given one crashes.
-#[inline]
-pub(crate) unsafe fn obj_hide(v: Value) {
-    // SAFETY: a live object; hiding writes only its class field.
-    unsafe { nupur_sys::non_raising::rb_obj_hide(v.as_sys()) };
-}
-
 /// Freeze `v` (`rb_obj_freeze`); a failed allocation of its frozen shape is
 /// `Err` (`NoMemoryError`).
 pub fn freeze(v: impl ReprValue) -> Result<(), Error> {

@@ -237,3 +237,21 @@ pub fn rb_hash_lookup2(_: &Protected, hash: Hsh, key: Value) -> Result<Option<Va
     let v = unsafe { rb_sys::rb_hash_lookup2(hash.into_c(), key.into_c(), crate::value::QUNDEF) };
     Ok((v != crate::value::QUNDEF).then(|| unsafe { Value::from_raw(v) }))
 }
+
+/// A new Hash of `pairs` (key, value, key, value), made and filled in one
+/// call: `rb_hash_new_capa` and `rb_hash_bulk_insert` with nothing between,
+/// so no Ruby code can have the Hash - to freeze it or walk it, which the
+/// bulk insert does not check - before it is whole. A key that is not one
+/// Ruby hashes in C is refused, and nothing is made visible.
+#[inline(always)]
+pub fn rb_hash_new_of_pairs(
+    inside: &Protected,
+    capa: core::ffi::c_long,
+    pairs: CPairs<'_>,
+) -> Result<Hsh, Refused> {
+    let hash = rb_hash_new_capa(inside, capa);
+    // SAFETY: the Hash made just now, which nothing else holds, in the same
+    // protected call: no Ruby code has run since.
+    unsafe { rb_hash_bulk_insert(inside, pairs, hash) }?;
+    Ok(hash)
+}

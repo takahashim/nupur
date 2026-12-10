@@ -35,25 +35,17 @@ pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> R
     .map_err(|why| refusal(obj, why))
 }
 
-/// `rb_obj_reveal`: show `obj`, hidden by `rb_obj_hide`, as an instance of
-/// `klass`. Raises `NoMemoryError`: the class is written with a write
-/// barrier, which may grow the remembered set (found by the C API raise
-/// survey, takahashim.github.io/ruby-c-apis - Ruby's header says nothing of
-/// it). On `Err` the object stays hidden.
-///
-/// # Safety
-/// `obj` is an object hidden by `rb_obj_hide` (`rb::object::obj_hide`) and
-/// not revealed since: a visible object would have its class overwritten.
-/// `klass` is a Class by its type.
-pub(crate) unsafe fn obj_reveal(obj: Value, klass: RClass) -> Result<(), Error> {
-    let gvl_of = obj.as_sys();
-    let gvl = gvl_of.ruby();
-    let (o, k) = (obj.as_sys(), klass.proof());
-    // SAFETY: `obj` is hidden, the caller's contract.
-    call_allocating(gvl, |inside| unsafe {
-        nupur_sys::raising::rb_obj_reveal(inside, o, k)
-    })
-    .map(|_| ())
+/// Show a hidden object as an instance of `class` (`rb_obj_reveal`),
+/// answering it as its kind. Raises `NoMemoryError`: the class is written
+/// with a write barrier, which may grow the remembered set (found by the C
+/// API raise survey, takahashim.github.io/ruby-c-apis - Ruby's header says
+/// nothing of it). On `Err` the object stays hidden.
+pub(crate) fn reveal<K: nupur_sys::hidden::Hideable>(
+    hidden: nupur_sys::hidden::Hidden<K>,
+    gvl: &nupur_sys::value::Ruby,
+    class: RClass,
+) -> Result<K, Error> {
+    hidden.reveal(gvl, class.proof()).map_err(error_of)
 }
 
 /// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
