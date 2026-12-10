@@ -617,6 +617,53 @@ fn const_of(ruby: &Ruby, m: Value, name: Value) -> Result<Value, Error> {
     m.const_get(ruby, name.as_str())
 }
 
+/// A Range's ends and whether it excludes its end, and what it selects of
+/// `count` elements (`[beg, end, excl, [start, len] | nil]`).
+fn range_parts(ruby: &Ruby, r: Value, count: Value) -> Result<Value, Error> {
+    let r = nupur::rb::Range::from_value(r)
+        .ok_or_else(|| nupur::rb::error::type_error("a Range"))?;
+    let count = nupur::rb::Integer::from_value(count)
+        .ok_or_else(|| nupur::rb::error::type_error("a count"))?
+        .to_i64()?;
+    let count = usize::try_from(count).map_err(|_| nupur::rb::error::type_error("a count"))?;
+    let (beg, end, excl) = r.values()?;
+    let slice = match r.beg_len(count)? {
+        Some((start, len)) => {
+            let start = nupur::build::int(ruby, i64::try_from(start).unwrap_or(0))?;
+            let len = nupur::build::int(ruby, i64::try_from(len).unwrap_or(0))?;
+            nupur::build::ary_from(ruby, &[start.as_value(), len.as_value()])?.as_value()
+        }
+        None => ruby.qnil(),
+    };
+    Ok(nupur::build::ary_from(ruby, &[beg, end, ruby.boolean(excl), slice])?.as_value())
+}
+
+/// `recv.size` and `m::Name`, each by an ID interned once: `call_method_id`
+/// and `const_get_id`, read twice, and the second read's Symbol kept.
+fn by_id(ruby: &Ruby, recv: Value, m: Value) -> Result<Value, Error> {
+    static SIZE: nupur::rb::call::IdConst = nupur::rb::call::IdConst::new(c"size");
+    static NAME: nupur::rb::call::IdConst = nupur::rb::call::IdConst::new(c"Name");
+    let m = nupur::rb::RModule::from_value(m)
+        .ok_or_else(|| nupur::rb::error::type_error("a Module"))?;
+    let size = SIZE.get(ruby)?;
+    let name = NAME.get(ruby)?;
+    /* Read twice: the first makes the Symbol, the second reads it kept. */
+    let (first, second) = (SIZE.symbol(ruby)?, SIZE.symbol(ruby)?);
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(runs_callers_ruby, reason = "the spec's own receiver, and its module")
+    )]
+    let (n, c) = (
+        nupur::rb::call::call_method_id(recv, size, &[])?,
+        nupur::rb::class::Module::const_get_id(m, name)?,
+    );
+    nupur::build::ary_from(
+        ruby,
+        &[n, c, ruby.boolean(first.as_value().is(second.as_value()))],
+    )
+    .map(|a| a.as_value())
+}
+
 /// Define a module function `name` on `m`: a name past ASCII is refused.
 fn define_named(ruby: &Ruby, m: Value, name: Value) -> Result<(), Error> {
     let m = nupur::rb::RModule::from_value(m)
@@ -1314,6 +1361,8 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("set_kept_ivar", function!(set_kept_ivar, 2))?;
     m.define_module_function("bare_kept_ivar", function!(bare_kept_ivar, 1))?;
     m.define_module_function("const_of", function!(const_of, 2))?;
+    m.define_module_function("range_parts", function!(range_parts, 2))?;
+    m.define_module_function("by_id", function!(by_id, 2))?;
     m.define_module_function("define_named", function!(define_named, 2))?;
     m.define_module_function("booleans", function!(booleans, 0))?;
     m.define_module_function("usize_of", function!(usize_of, 1))?;

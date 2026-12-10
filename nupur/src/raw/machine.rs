@@ -59,7 +59,7 @@ pub(crate) struct Ran {
 /// holds, those made by the run included.
 pub(crate) fn run_ops<const N: usize>(
     ruby: &Ruby,
-    hash_class: Value,
+    hash_class: RClass,
     code: Code<'_, '_>,
     stack: &mut Slots<Value, N>,
     opens: &mut [usize; OPEN_MAX],
@@ -83,7 +83,7 @@ pub(crate) fn run_ops<const N: usize>(
 /// [`run_ops`] over the stack's slots, every one below `shape.top` written.
 fn run_in(
     _: &Ruby,
-    hash_class: Value,
+    hash_class: RClass,
     code: Code<'_, '_>,
     stack: &mut [core::mem::MaybeUninit<Value>],
     opens: &mut [usize; OPEN_MAX],
@@ -97,7 +97,7 @@ fn run_in(
     /* A `MaybeUninit<Value>` is laid out as a `Value`; only the slots below
      * the top, every one written, are read. */
     let (base, cap) = (stack.as_mut_ptr().cast::<Value>(), stack.len());
-    let hash_class = hash_class.as_sys();
+    let hash_class = hash_class.proof();
     /* A pointer, as the closure must be `Copy`. */
     let opens = core::ptr::from_mut(opens);
     call_allocating(|inside| {

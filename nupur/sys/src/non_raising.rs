@@ -703,6 +703,18 @@ kind!(
     exception_class_p
 );
 
+kind!(
+    /// A Range, or an instance of a subclass of it: what `rb_range_values`
+    /// reads the fields of, with no method called.
+    Rng,
+    range_p
+);
+
+/// Is `v` a Range (or an instance of a subclass)?
+fn range_p(v: Value) -> bool {
+    obj_is_kind_of_module(v, rb_cRange(v.ruby()).namespace())
+}
+
 /// Is `v` a Class that is `Exception` or derives from it?
 fn exception_class_p(v: Value) -> bool {
     let Some(class) = Cls::new(v) else {
@@ -717,6 +729,35 @@ impl Exc {
     #[inline(always)]
     pub const fn as_cls(self) -> Cls {
         Cls(self.0)
+    }
+}
+
+/// A static Symbol, kept as its bits: the immediate Ruby makes of an
+/// interned name (`rb_intern`'s ID). It is no heap object, so the GC neither
+/// moves nor frees it, and it is one value in every Ractor for the life of
+/// the process; so, unlike a [`Sym`], it may be kept in a `static`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaticSym(VALUE);
+
+impl Sym {
+    /// This Symbol as a [`StaticSym`], or `None` for a dynamic one (a heap
+    /// object, which the GC may move or free).
+    #[inline(always)]
+    pub fn pin_static(self) -> Option<StaticSym> {
+        let bits = self.0.as_raw();
+        get_default().static_sym_p(bits).then_some(StaticSym(bits))
+    }
+}
+
+impl StaticSym {
+    /// The Symbol it was made from.
+    #[inline(always)]
+    pub fn get(self, _: &Ruby) -> Sym {
+        // SAFETY: the bits are a static Symbol's (`pin_static` is the only
+        // way to a `StaticSym`): an immediate, which no collection moves or
+        // frees, and its ID is never collected. The GVL is held (`&Ruby`),
+        // as every `Value` is.
+        unsafe { Sym::new_unchecked(Value::from_raw(self.0)) }
     }
 }
 

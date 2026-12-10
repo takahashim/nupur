@@ -93,10 +93,9 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Hidden<T, N, M> {
     /// Show the object with its class again, and hand it out. A failure (out
     /// of memory) leaves it hidden, for the GC.
     fn show(self) -> Result<Typed<T, N, M>, Error> {
-        crate::raw::obj_reveal(
-            self.made.value(),
-            crate::rb::ReprValue::as_value(self.klass),
-        )?;
+        // SAFETY: `made` was hidden by `hide` (its contract), and is shown
+        // once: `show` takes `self`.
+        unsafe { crate::raw::obj_reveal(self.made.value(), self.klass.as_class())? };
         Ok(self.made)
     }
 }

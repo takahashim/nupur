@@ -34,8 +34,14 @@ pub(crate) unsafe fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> R
 /// barrier, which may grow the remembered set (found by the C API raise
 /// survey, takahashim.github.io/ruby-c-apis - Ruby's header says nothing of
 /// it). On `Err` the object stays hidden.
-pub(crate) fn obj_reveal(obj: Value, klass: Value) -> Result<(), Error> {
-    let (o, k) = (obj.as_sys(), klass.as_sys());
+///
+/// # Safety
+/// `obj` is an object hidden by `rb_obj_hide` (`rb::object::obj_hide`) and
+/// not revealed since: a visible object would have its class overwritten.
+/// `klass` is a Class by its type.
+pub(crate) unsafe fn obj_reveal(obj: Value, klass: RClass) -> Result<(), Error> {
+    let (o, k) = (obj.as_sys(), klass.proof());
+    // SAFETY: `obj` is hidden, the caller's contract.
     call_allocating(|inside| unsafe { nupur_sys::raising::rb_obj_reveal(inside, o, k) }).map(|_| ())
 }
 
@@ -51,6 +57,12 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
 /// calls no `#freeze` - which on anything not frozen would be the caller's
 /// Ruby. The one caller, a shareable wrapped type's birth
 /// (`typed::TypedType::share`), holds both. Raises `NoMemoryError`.
+///
+/// # Safety
+/// `v` is frozen, and every value it reaches is marked shareable already:
+/// otherwise `rb_ractor_make_shareable` freezes what it reaches, calling
+/// `#freeze` - the caller's Ruby - and may mark an object shareable that
+/// another Ractor can then mutate.
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     expect(
@@ -58,7 +70,7 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
         reason = "v is frozen and all it reaches is marked shareable: no #freeze is called"
     )
 )]
-pub(crate) fn mark_shareable(v: Value) -> Result<(), Error> {
+pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
     let v = v.as_sys();
     call_allocating(|inside| nupur_sys::raising::rb_ractor_make_shareable(inside, v)).map(|_| ())
 }

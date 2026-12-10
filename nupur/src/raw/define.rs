@@ -136,13 +136,28 @@ pub(crate) fn const_set(
 /// The constant `name` of `outer` (`rb_const_get`): raises `NameError` for
 /// none, and runs Ruby code - an autoload's `require`, a `const_missing` -
 /// so it is named among those that run the caller's Ruby.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_const_get: the wrapper `Module::const_get` is, and its callers allow it"
+    )
+)]
 pub(crate) fn const_get(
     ruby: &Ruby,
     outer: impl crate::rb::class::Module,
     name: &core::ffi::CStr,
 ) -> Result<Value, Error> {
-    let id = intern_cstr(ruby, name)?.as_raw();
-    let outer = outer.namespace();
+    let id = intern_cstr(ruby, name)?;
+    const_get_id(outer, id)
+}
+
+/// [`const_get`] with the name already interned.
+pub(crate) fn const_get_id(
+    outer: impl crate::rb::class::Module,
+    id: crate::rb::Id,
+) -> Result<Value, Error> {
+    let (outer, id) = (outer.namespace(), id.as_raw());
     let v = call(|inside| nupur_sys::raising::rb_const_get(inside, outer, id))?;
     Ok(Value::from_sys(v))
 }

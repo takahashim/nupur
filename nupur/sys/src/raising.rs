@@ -35,7 +35,7 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, Mdl, Nsp, Str, Sym};
+use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, Mdl, Nsp, Rng, Str, Sym};
 use crate::protect::Protected;
 use crate::size_t;
 use crate::value::{Id, Value};
@@ -93,6 +93,13 @@ impl IntoC<VALUE> for Sym {
 }
 
 impl IntoC<VALUE> for Exc {
+    #[inline(always)]
+    fn into_c(self) -> VALUE {
+        self.as_value().as_raw()
+    }
+}
+
+impl IntoC<VALUE> for Rng {
     #[inline(always)]
     fn into_c(self) -> VALUE {
         self.as_value().as_raw()
@@ -328,9 +335,7 @@ raising! {
     fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
-    fn rb_obj_reveal(obj: Value, klass: Value) -> Value;
-    fn rb_range_beg_len(range: Value, begp: *mut core::ffi::c_long, lenp: *mut core::ffi::c_long, len: core::ffi::c_long, err: core::ffi::c_int) -> Value;
-    fn rb_range_values(range: Value, begp: *mut Value, endp: *mut Value, exclp: *mut core::ffi::c_int) -> core::ffi::c_int;
+    fn rb_obj_reveal(obj: Value, klass: Cls) -> Value;
 }
 
 safe_raising! {
@@ -606,6 +611,41 @@ pub fn rb_check_typeddata(_: &Protected, obj: Value, data_type: &DataType) -> *m
     // makes), and a type's own table; the token is the protection and the
     // GVL.
     unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) }
+}
+
+/// `rb_range_values`, inside the protection: a Range's first end, last end
+/// and whether it excludes the last. The fields are read: for a Range, which
+/// `Rng` proves, no method is called.
+#[inline(always)]
+pub fn rb_range_values(_: &Protected, range: Rng) -> (Value, Value, bool) {
+    let nil = range.as_value().ruby().qnil();
+    let (mut beg, mut end) = (nil.as_raw(), nil.as_raw());
+    let mut excl: core::ffi::c_int = 0;
+    // SAFETY: a Range, by its kind; the three out-pointers are locals of
+    // this frame, live for the call; the token is the protection and the GVL.
+    let is_range =
+        unsafe { rb_sys::rb_range_values(range.into_c(), &mut beg, &mut end, &mut excl) };
+    debug_assert!(is_range != 0);
+    // SAFETY: the Range's own ends, or nil: values, never `Qundef`.
+    unsafe { (Value::from_raw(beg), Value::from_raw(end), excl != 0) }
+}
+
+/// `rb_range_beg_len` with `err = 0`, inside the protection: the start and
+/// length `range` selects of `len` elements, `None` for a start outside
+/// them. A bound too large for a `long` raises `RangeError`, and an end that
+/// is not an Integer or nil has its `to_int` called: the caller refuses
+/// those first.
+#[inline(always)]
+pub fn rb_range_beg_len(
+    _: &Protected,
+    range: Rng,
+    len: core::ffi::c_long,
+) -> Option<(core::ffi::c_long, core::ffi::c_long)> {
+    let (mut beg, mut count) = (0, 0);
+    // SAFETY: a Range, by its kind; the out-pointers are locals of this
+    // frame, live for the call; the token is the protection and the GVL.
+    let answer = unsafe { rb_sys::rb_range_beg_len(range.into_c(), &mut beg, &mut count, len, 0) };
+    (answer == crate::value::QTRUE).then_some((beg, count))
 }
 
 /// `rb_hash_lookup2`, inside the protection: the value `key` has in `hash`,

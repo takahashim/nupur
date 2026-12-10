@@ -13,6 +13,13 @@ Breaking - what an extension must change:
 - `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
   is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
   `Option<Value>`.
+- `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
+  `is` then `known` pays the type test once. Its caller states what it
+  established, as `from_known` does.
+- `nupur_sys`: `rb_obj_reveal` takes the class as a `Cls`; `rb_range_values`
+  and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
+  results, with no out-parameter. `Range` is proved by it, as the other
+  handles are.
 - `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
   answers the fill itself (no `?`), and `finish()` takes no argument.
 - `ReprValue::write_classname` is gone: a class name for a message is
@@ -65,6 +72,10 @@ Breaking - what an extension must change:
 
 Added:
 
+- `rb::call::call_method_id` and `Module::const_get_id`: the call and the
+  constant read by a name interned once (`IdConst`), with no intern on each
+  call. `IdConst::symbol` keeps the Symbol after its first read, so a
+  keyword read makes none.
 - `ReprValue::is` (Ruby's `equal?`) and `ReprValue::identity_hash`: a
   cache keyed by which object a value is, whose keys it keeps on the stack.
 - `string::utf8_strs_trusting`: UTF-8 Strings of several texts in one

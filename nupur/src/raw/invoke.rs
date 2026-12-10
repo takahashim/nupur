@@ -23,7 +23,20 @@ pub(crate) fn call_method(
     name: &core::ffi::CStr,
     args: &[Value],
 ) -> Result<Value, Error> {
-    let id = intern_cstr(ruby, name)?.as_raw();
+    let id = intern_cstr(ruby, name)?;
+    call_id(recv, id, args)
+}
+
+/// [`call_method`] with the name already interned.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_funcallv: the wrapper `rb::call::call_method_id` is, and its callers allow it"
+    )
+)]
+pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
+    let id = id.as_raw();
     let args = c_args(args, "too many arguments")?;
     let recv = recv.as_sys();
     let v = call_allocating(|inside| nupur_sys::raising::rb_funcallv(inside, recv, id, args))?;

@@ -120,6 +120,19 @@ pub trait Module: ReprValue + sealed::Sealed {
         crate::raw::const_get(ruby, self, &CName::of(name)?)
     }
 
+    /// [`const_get`](Self::const_get) with the name already interned (an
+    /// [`IdConst`](crate::rb::call::IdConst) read): no intern on each call.
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "rb_const_get: this method is, and its callers allow it"
+        )
+    )]
+    fn const_get_id(self, id: crate::rb::Id) -> Result<Value, Error> {
+        crate::raw::const_get_id(self, id)
+    }
+
     /// Whether this module itself holds a constant `name` - an autoload
     /// counts, and nothing is loaded. For a library the caller may or may
     /// not have required (`JSON::State`).
@@ -157,6 +170,14 @@ impl ReprValue for DataClass {
     #[inline]
     fn as_value(self) -> Value {
         self.0.as_value()
+    }
+}
+
+impl DataClass {
+    /// The Class it is.
+    #[inline]
+    pub(crate) fn as_class(self) -> RClass {
+        self.0
     }
 }
 

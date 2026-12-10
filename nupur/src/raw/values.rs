@@ -182,7 +182,7 @@ impl HiddenHash {
         pairs_or_refuse(pairs)?;
         let p = c_pairs(pairs, "too many keys and values for one Hash")?;
         let (hs, h) = (self.0.proof(), self.0.as_sys());
-        let class = ruby.class_hash().as_value().as_sys();
+        let class = ruby.class_hash().proof();
         call_allocating(|inside| {
             // SAFETY: a Hash hidden by `HiddenHash`: no Ruby code can have it
             // frozen or be walking it; every key is plain (`pairs_or_refuse`
@@ -250,17 +250,10 @@ pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
 /// `rb_range_values`: a Range's ends and whether it excludes its end. For a
 /// Range (or a subclass's instance) the fields are read, and no Ruby runs.
 pub(crate) fn range_values(r: Range) -> Result<(Value, Value, bool), Error> {
-    let r = r.as_sys();
-    let nil = r.ruby().qnil();
-    let (mut beg, mut end, mut excl): (_, _, c_int) = (nil, nil, 0);
-    let (pb, pe, px) = (
-        core::ptr::addr_of_mut!(beg),
-        core::ptr::addr_of_mut!(end),
-        core::ptr::addr_of_mut!(excl),
-    );
-    call(|inside| unsafe { nupur_sys::raising::rb_range_values(inside, r, pb, pe, px) })?;
+    let r = r.proof();
+    let (beg, end, excl) = call(|inside| nupur_sys::raising::rb_range_values(inside, r))?;
     /* The Range's own ends, live while it is. */
-    Ok((Value::from_sys(beg), Value::from_sys(end), excl != 0))
+    Ok((Value::from_sys(beg), Value::from_sys(end), excl))
 }
 
 /// `rb_range_beg_len` with `err = 0` over a collection of `count` elements:
@@ -284,14 +277,11 @@ pub(crate) fn range_beg_len(r: Range, count: usize) -> Result<Option<(usize, usi
     let count = count
         .try_into()
         .map_err(|_| crate::rb::error::arg_error("a collection too large for a long"))?;
-    let (mut beg, mut len) = (0, 0);
-    let (b, l) = (core::ptr::addr_of_mut!(beg), core::ptr::addr_of_mut!(len));
-    let r = r.as_sys();
-    let answer =
-        call(|inside| unsafe { nupur_sys::raising::rb_range_beg_len(inside, r, b, l, count, 0) })?;
-    if !answer.is_true() {
+    let r = r.proof();
+    let Some((beg, len)) = call(|inside| nupur_sys::raising::rb_range_beg_len(inside, r, count))?
+    else {
         return Ok(None);
-    }
+    };
     /* Within `0..=count` both, when the C answers true. */
     match (usize::try_from(beg), usize::try_from(len)) {
         (Ok(beg), Ok(len)) => Ok(Some((beg, len))),

@@ -138,8 +138,10 @@ pub fn no_unwind_guards() -> &'static [String] {
 /// the raw wrappers of Ruby's C, and the API over them.
 pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::raw::define::const_get",
+    "nupur::raw::define::const_get_id",
     "nupur::raw::exception::exception_new",
     "nupur::raw::exception::frozen_error_new",
+    "nupur::raw::invoke::call_id",
     "nupur::raw::invoke::call_method",
     "nupur::raw::invoke::call_public",
     "nupur::raw::invoke::respond_to",
@@ -148,7 +150,9 @@ pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::rb::call::public_method",
     "nupur::rb::call::responds_to",
     "nupur::rb::call::call_method",
+    "nupur::rb::call::call_method_id",
     "nupur::rb::class::Module::const_get",
+    "nupur::rb::class::Module::const_get_id",
     "nupur::rb::method::frame::yield_value",
     "nupur::rb::method::frame::yield_values",
 ];
