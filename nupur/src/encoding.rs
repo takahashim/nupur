@@ -131,6 +131,13 @@ impl Encoding {
     /// Any other `Err` is passed on: what reaches the autoload - a thread
     /// kill, a `throw`, `NoMemoryError` - is not an answer about the name,
     /// and read as one it would be lost (a kill's thread would run on).
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        expect(
+            runs_callers_ruby,
+            reason = "a name's encoding may be loaded (a require): the caller's Ruby; each caller allows it"
+        )
+    )]
     pub fn find(ruby: &crate::rb::Ruby, name: &[u8]) -> Result<Option<Encoding>, crate::rb::Error> {
         if name.is_empty() {
             return Ok(None);
@@ -219,6 +226,13 @@ impl Encoding {
 /// or the error Ruby's own lookup raises: `ArgumentError` for an unknown
 /// name. Anything else is a `TypeError` before the lookup, which would run
 /// its `to_str`.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "rb_to_encoding loads a name's encoding: the caller's Ruby; each caller allows it"
+    )
+)]
 pub fn to_encoding(ruby: &crate::rb::Ruby, v: crate::rb::Value) -> Result<Encoding, Error> {
     use crate::rb::ReprValue;
     let v = if v.is_kind_of(ruby.class_encoding()) {

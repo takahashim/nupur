@@ -147,5 +147,9 @@ fn callers_ruby(
     crate::raw::frozen_error_new(ruby, b"x", v)?; //~ runs_callers_ruby
     crate::raw::yield_value(ruby, v)?; //~ runs_callers_ruby
     crate::raw::yield_values(ruby, [v, v])?; //~ runs_callers_ruby
+    crate::raw::enc_find(ruby, c"UTF-8")?; //~ runs_callers_ruby
+    crate::raw::to_encoding(ruby, v)?; //~ runs_callers_ruby
+    crate::encoding::Encoding::find(ruby, b"UTF-8")?; //~ runs_callers_ruby
+    crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
     Ok(())
 }
