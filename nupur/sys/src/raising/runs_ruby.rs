@@ -14,7 +14,7 @@
 
 use super::*;
 
-safe_raising! {
+yielding_raising! {
     fn rb_exc_new_str(etype: Exc, str_: Str) -> Value;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
     fn rb_ractor_make_shareable(obj: Value) -> Value;
@@ -30,7 +30,7 @@ safe_raising! {
 ///
 /// `exc` is an exception object, not hidden (it is sent methods).
 #[inline(always)]
-pub unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
+pub unsafe fn rb_exc_raise(_: &Yielding, exc: Value) -> ! {
     // SAFETY: the contract; the token is the protection.
     unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
 }
@@ -39,7 +39,7 @@ pub unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
 /// (`respond_to?`, which a class may redefine: the caller's Ruby). A hidden
 /// object, which has no class to ask, answers `false`.
 #[inline(always)]
-pub fn rb_respond_to(_: &Protected, obj: Value, mid: Id) -> bool {
+pub fn rb_respond_to(_: &Yielding, obj: Value, mid: Id) -> bool {
     if crate::non_raising::hidden_p(obj) {
         return false;
     }
@@ -53,7 +53,7 @@ pub fn rb_respond_to(_: &Protected, obj: Value, mid: Id) -> bool {
 /// class's `initialize`.
 #[inline(always)]
 pub fn rb_class_new_instance_kw(
-    _: &Protected,
+    _: &Yielding,
     klass: Cls,
     positional: Value,
     keywords: Hsh,
@@ -74,7 +74,7 @@ pub fn rb_class_new_instance_kw(
 
 /// `rb_funcallv`, inside the protection.
 #[inline(always)]
-pub fn rb_funcallv(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
+pub fn rb_funcallv(_: &Yielding, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
     // SAFETY: a value, a name, and `args` valid for its count, by their
     // types; the token is the protection and the GVL.
     unsafe {
@@ -89,7 +89,7 @@ pub fn rb_funcallv(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Valu
 
 /// `rb_funcallv_public`, inside the protection.
 #[inline(always)]
-pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
+pub fn rb_funcallv_public(_: &Yielding, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
     // SAFETY: as `rb_funcallv`.
     unsafe {
         Value::from_raw(rb_sys::rb_funcallv_public(
@@ -103,7 +103,7 @@ pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) 
 
 /// `rb_yield_values2`, inside the protection.
 #[inline(always)]
-pub fn rb_yield_values2(_: &Protected, vals: CArgs<'_>) -> Value {
+pub fn rb_yield_values2(_: &Yielding, vals: CArgs<'_>) -> Value {
     // SAFETY: `vals` valid for its count, by its type; the token is the
     // protection and the GVL.
     unsafe { Value::from_raw(rb_sys::rb_yield_values2(vals.len(), vals.ptr().cast())) }

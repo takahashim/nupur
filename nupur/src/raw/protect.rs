@@ -15,7 +15,7 @@
 
 use crate::rb::value::AsSys;
 use crate::rb::{Error, Ruby, Value};
-use nupur_sys::protect::{Caught, Protected};
+use nupur_sys::protect::{Caught, Protected, Turn, Yielding};
 
 /// Forget a pending exit (`nupur_sys::protect::reset_pending_exit`).
 ///
@@ -96,6 +96,51 @@ pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected
         injected_raise(inside);
         f(inside)
     })
+}
+
+/// [`call`] for a C call that runs the caller's Ruby
+/// (`nupur_sys::protect::call_yielding`): `f` is lent the `&Yielding` that
+/// `nupur_sys::raising`'s `runs_ruby` wrappers take, for the `&mut Turn`.
+#[inline]
+pub(super) fn call_yielding<T: nupur_sys::protect::Plain, F: FnOnce(&Yielding) -> T + Copy>(
+    turn: &mut Turn,
+    f: F,
+) -> Result<T, Error> {
+    match nupur_sys::protect::call_yielding(turn, f) {
+        Ok(out) => Ok(out),
+        Err(caught) => Err(error_of(caught)),
+    }
+}
+
+/// [`call_yielding`] for a C call that allocates, as [`call_allocating`] is
+/// [`call`]'s.
+#[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        unraising_call_in_raw,
+        reason = "the C call is `f`'s, which the lint checks where `call_yielding_allocating` is called"
+    )
+)]
+pub(super) fn call_yielding_allocating<
+    T: nupur_sys::protect::Plain,
+    F: FnOnce(&Yielding) -> T + Copy,
+>(
+    turn: &mut Turn,
+    f: F,
+) -> Result<T, Error> {
+    call_yielding(turn, move |inside| {
+        injected_raise(inside);
+        f(inside)
+    })
+}
+
+/// The thread's [`Turn`], on the GVL's word: every call that runs the
+/// caller's Ruby takes one, and the places that call this are the ones with
+/// none to take yet (a method's trampoline is to lend one).
+#[inline]
+pub(super) fn turn(gvl: &nupur_sys::value::Ruby) -> Turn {
+    Turn::of_gvl(gvl)
 }
 
 /// The `Err` a protected call's [`Caught`] stands for.

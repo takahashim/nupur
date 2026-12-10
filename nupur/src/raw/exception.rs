@@ -26,7 +26,7 @@ pub(crate) fn exception_new(
     let gvl = ruby.sys();
     let s = utf8_str_new(ruby, msg)?.proof();
     let class = class.proof();
-    let exc = call_allocating(gvl, |inside| {
+    let exc = call_yielding_allocating(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_exc_new_str(inside, class, s)
     })?;
     Ok(Value::from_sys(exc))
@@ -62,7 +62,7 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     })?;
     let (positional, keywords) = (s.as_sys(), kwh.proof());
     let class = ruby.exception_frozen_error().as_class().proof();
-    let exc = call_allocating(gvl, |inside| {
+    let exc = call_yielding_allocating(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_class_new_instance_kw(inside, class, positional, keywords)
     })?;
     Ok(Value::from_sys(exc))
@@ -83,7 +83,7 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
 )]
 pub(crate) fn raise_is_recognised(ruby: &Ruby) -> Result<bool, Error> {
     let exc = exception_new(ruby, ruby.exception_runtime_error(), b"raise self-check")?.as_sys();
-    let outcome = call::<(), _>(ruby.sys(), |inside| unsafe {
+    let outcome = call_yielding::<(), _>(&mut turn(ruby.sys()), |inside| unsafe {
         nupur_sys::raising::rb_exc_raise(inside, exc)
     });
     let recognised = matches!(

@@ -39,6 +39,8 @@ const PROOF_TYPES: &[&str] = &[
     "Typed",
     "Unwritten",
     "Protected",
+    "Turn",
+    "Yielding",
     /* `nupur_sys`'s kinds of a value (`Str`, `Ary`, `Flo`): made only of a
      * `Value`, and holding it. */
     "Str",

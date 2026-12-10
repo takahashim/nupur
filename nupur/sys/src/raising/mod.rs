@@ -32,7 +32,7 @@ use crate::data_type::DataType;
 use crate::non_raising::{
     Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
 };
-use crate::protect::Protected;
+use crate::protect::{Protected, Yielding};
 use crate::size_t;
 use crate::state::{classed, plain_key, unfrozen, Refused};
 use crate::value::{Id, Value};
@@ -321,6 +321,21 @@ macro_rules! safe_raising {
             // SAFETY: every argument is a typed value (a kind, a name, a
             // number) the C function takes as it is, and the token is the
             // protection and the GVL.
+            unsafe { FromC::from_c(rb_sys::$name($(IntoC::into_c($arg)),*)) }
+        }
+    )*};
+}
+
+/// [`safe_raising!`] for a call that runs the caller's Ruby: it takes the
+/// [`Yielding`] only `call_yielding` lends.
+macro_rules! yielding_raising {
+    ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "`, inside the protection, with the thread's turn handed over.")]
+        #[inline(always)]
+        pub fn $name(_: &Yielding, $($arg: $ty),*) $(-> $ret)? {
+            // SAFETY: every argument is a typed value (a kind, a name, a
+            // number) the C function takes as it is, and the token is the
+            // protection, the turn and the GVL.
             unsafe { FromC::from_c(rb_sys::$name($(IntoC::into_c($arg)),*)) }
         }
     )*};

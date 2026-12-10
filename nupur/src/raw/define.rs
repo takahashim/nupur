@@ -194,7 +194,7 @@ pub(crate) fn const_get_id(
     let gvl_of = outer.as_sys();
     let gvl = gvl_of.ruby();
     let (outer, id) = (outer.namespace(), id.as_raw());
-    let v = call(gvl, |inside| {
+    let v = call_yielding(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_const_get(inside, outer, id)
     })?;
     Ok(Value::from_sys(v))

@@ -89,7 +89,7 @@ pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
     let gvl_of = v.as_sys();
     let gvl = gvl_of.ruby();
     let v = v.as_sys();
-    call_allocating(gvl, |inside| {
+    call_yielding_allocating(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_ractor_make_shareable(inside, v)
     })
     .map(|_| ())

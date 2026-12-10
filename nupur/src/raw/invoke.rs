@@ -41,7 +41,7 @@ pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<
     let id = id.as_raw();
     let args = c_args(args, "too many arguments")?;
     let recv = recv.as_sys();
-    let v = call_allocating(gvl, |inside| {
+    let v = call_yielding_allocating(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_funcallv(inside, recv, id, args)
     })?;
     Ok(Value::from_sys(v))
@@ -62,7 +62,7 @@ pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Res
     let gvl = gvl_of.ruby();
     let args = c_args(args, "too many arguments")?;
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    let v = call_allocating(gvl, |inside| {
+    let v = call_yielding_allocating(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_funcallv_public(inside, recv, id, args)
     })?;
     Ok(Value::from_sys(v))
@@ -81,7 +81,7 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
     let gvl_of = recv.as_sys();
     let gvl = gvl_of.ruby();
     let (recv, id) = (recv.as_sys(), id.as_raw());
-    call(gvl, |inside| {
+    call_yielding(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_respond_to(inside, recv, id)
     })
 }
@@ -100,7 +100,9 @@ pub(crate) fn respond_to(recv: Value, id: crate::rb::Id) -> Result<bool, Error> 
 pub(crate) fn yield_value(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     let gvl = ruby.sys();
     let v = v.as_sys();
-    let out = call(gvl, |inside| nupur_sys::raising::rb_yield(inside, v))?;
+    let out = call_yielding(&mut turn(gvl), |inside| {
+        nupur_sys::raising::rb_yield(inside, v)
+    })?;
     Ok(Value::from_sys(out))
 }
 
@@ -124,7 +126,7 @@ pub(crate) fn yield_values<const N: usize>(ruby: &Ruby, vals: [Value; N]) -> Res
      * wherever the caller kept them, the C call never reads them from a heap
      * buffer. */
     let argv = c_args(&vals, "too many values to yield")?;
-    let out = call(gvl, |inside| {
+    let out = call_yielding(&mut turn(gvl), |inside| {
         nupur_sys::raising::rb_yield_values2(inside, argv)
     })?;
     Ok(Value::from_sys(out))

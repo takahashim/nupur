@@ -68,6 +68,68 @@ impl Protected {
     }
 }
 
+/// The right to hand the thread to other code: the caller's Ruby, a hook, a
+/// Fiber, another thread. Held as `&mut Turn`, so while one call is running
+/// Ruby nothing else of this thread's can be - the exclusivity a borrow
+/// needs to say "no Ruby runs while this is held": whatever is borrowed from
+/// the same `&mut Turn` cannot be had across the call.
+///
+/// A call that can run the caller's Ruby takes the proof [`Yielding`], which
+/// only [`call_yielding`] lends, and which it lends for a `&mut Turn`
+/// alone (`crate::raising`'s `runs_ruby`). It is neither `Send` nor `Sync`.
+///
+/// Made only of the GVL's token ([`Turn::of_gvl`]) for now: the trampoline
+/// that lends the method's one is to come, and each use of `of_gvl` is a
+/// place that has none to take yet.
+pub struct Turn {
+    _not_send: PhantomData<*mut ()>,
+}
+
+impl Turn {
+    /// A turn, on the GVL's word: the one maker, until a method's trampoline
+    /// lends one to the code it calls.
+    #[inline(always)]
+    pub fn of_gvl(_: &Ruby) -> Turn {
+        Turn {
+            _not_send: PhantomData,
+        }
+    }
+}
+
+/// The proof that code runs inside [`call_yielding`]'s `rb_protect`, as
+/// [`Protected`] is [`call`]'s, and that the thread's [`Turn`] was handed
+/// over: the wrappers of [`crate::raising`] that run the caller's Ruby take
+/// it. It is a `&Protected` too (`Deref`), so a call that needs only the
+/// protection can be made with it.
+///
+/// Lent to the protected closure for the call alone, as `Protected` is, and
+/// not made outside this crate:
+///
+/// ```compile_fail,E0451
+/// let made = nupur_sys::protect::Yielding { protected: todo!() };
+/// ```
+///
+/// A wrapper that runs Ruby cannot be called with the protection alone:
+///
+/// ```compile_fail,E0308
+/// # let ruby = unsafe { nupur_sys::value::Ruby::assume_gvl() };
+/// let _ = nupur_sys::protect::call(&ruby, |p| {
+///     let v = ruby.qnil();
+///     let _ = nupur_sys::raising::rb_yield(p, v);
+/// });
+/// ```
+pub struct Yielding {
+    protected: Protected,
+}
+
+impl core::ops::Deref for Yielding {
+    type Target = Protected;
+    #[inline(always)]
+    fn deref(&self) -> &Protected {
+        &self.protected
+    }
+}
+
 /// The `rb_protect` state of a non-local exit that is not a raise caught as an
 /// exception (a `break`, a `throw`, a thread kill): never 0, which is
 /// `rb_protect`'s "no exit". Made only where a protected call reports one, so
@@ -251,6 +313,25 @@ pub fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Resu
         // SAFETY: a protected call just returned, under the caller's GVL.
         (Some(state), _) => Err(unsafe { caught(PendingExit(state)) }),
     }
+}
+
+/// [`call`] for a C call that can run the caller's Ruby: `f` is lent the
+/// [`Yielding`] such a wrapper takes, for a `&mut Turn` - the exclusive
+/// borrow of the thread's right to hand it over, held for the whole call.
+/// Everything else is [`call`]'s.
+#[inline]
+pub fn call_yielding<T: Plain, F: FnOnce(&Yielding) -> T + Copy>(
+    _: &mut Turn,
+    f: F,
+) -> Result<T, Caught> {
+    call(Ruby::lent(), move |_| {
+        let inside = Yielding {
+            protected: Protected {
+                _not_send: PhantomData,
+            },
+        };
+        f(&inside)
+    })
 }
 
 /// Run `f`, protected calls whose error the caller handles rather than
