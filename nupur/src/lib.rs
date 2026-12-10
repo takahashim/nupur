@@ -157,7 +157,8 @@
 //!   an `allow` stating why. An extension that asks calls through
 //!   [`rb::call`], and holds nothing across the call that the callee could
 //!   invalidate: no payload borrow beyond a `Cell`, no `RefCell` guard, no
-//!   guard of its own, no slice of a Ruby collection (that module says why
+//!   guard of its own (guards are checked by `guard_across_ruby`; a payload
+//!   borrow and a slice are not), no slice of a Ruby collection (that module says why
 //!   each).
 //! - **Declared Ractor-safe, the extension's own state is too.** What the
 //!   layer keeps is safe across Ractors; what the extension keeps - its

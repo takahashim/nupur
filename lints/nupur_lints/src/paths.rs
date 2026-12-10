@@ -58,6 +58,12 @@ pub struct Config {
     /// prove the bodies it guards, as `rake no_unwind` does the layer's.
     #[serde(default)]
     no_unwind_guards: Vec<String>,
+    /// Types of the extension's that are guards - a borrow or a lock held
+    /// until they drop - beside std's (`Ref`, `RefMut`, `MutexGuard`,
+    /// `RwLock*Guard`), which `guard_across_ruby` holds live across a call
+    /// that runs the caller's Ruby. Each is a path as [`path_of`] spells it.
+    #[serde(default)]
+    guard_types: Vec<String>,
 }
 
 /// The configuration, with the extension resolved.
@@ -65,6 +71,7 @@ struct Resolved {
     extension: Option<String>,
     ruby_free: Vec<String>,
     no_unwind_guards: Vec<String>,
+    guard_types: Vec<String>,
 }
 
 static CONFIG: OnceLock<Resolved> = OnceLock::new();
@@ -96,6 +103,7 @@ pub(crate) fn init(sess: &Session) {
         extension,
         ruby_free: config.ruby_free,
         no_unwind_guards: config.no_unwind_guards,
+        guard_types: config.guard_types,
     });
 }
 
@@ -104,6 +112,7 @@ fn config() -> &'static Resolved {
         extension: None,
         ruby_free: Vec::new(),
         no_unwind_guards: Vec::new(),
+        guard_types: Vec::new(),
     })
 }
 
@@ -121,6 +130,11 @@ pub fn ruby_free() -> &'static [String] {
 /// The extension's own no-unwind guards ([`Config`]'s `no_unwind_guards`).
 pub fn no_unwind_guards() -> &'static [String] {
     &config().no_unwind_guards
+}
+
+/// The extension's own guard types ([`Config`]'s `guard_types`).
+pub fn guard_types() -> &'static [String] {
+    &config().guard_types
 }
 
 /* ---- the layer's functions the lints know by name ---- */
