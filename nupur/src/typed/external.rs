@@ -75,7 +75,7 @@ impl External {
                 Err(now) => then = now,
             }
         };
-        // SAFETY: a plain counter adjustment, with the GVL held (`&Ruby`).
-        unsafe { nupur_sys::non_raising::rb_gc_adjust_memory_usage(ruby.sys(), delta) };
+        /* A plain counter adjustment, with the GVL held (`&Ruby`). */
+        nupur_sys::non_raising::rb_gc_adjust_memory_usage(ruby.sys(), delta);
     }
 }

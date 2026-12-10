@@ -12,7 +12,7 @@
 /// function with no proof (`ffi_without_gvl_proof`).
 #[allow(unsafe_code)]
 fn sys_contract() {
-    unsafe { nupur_sys::protect::forget_errinfo() } //~ ffi_without_gvl_proof
+    unsafe { nupur_sys::protect::reset_pending_exit() } //~ ffi_without_gvl_proof
 }
 
 /// `nupur_sys`'s value types on the heap (`ruby_value_on_heap`): they hold
@@ -101,11 +101,11 @@ mod raw {
     }
 
     fn a_read_in_raw(ruby: &crate::rb::Ruby) -> bool {
-        unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 } //~ unraising_call_in_raw
+        nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 //~ unraising_call_in_raw
     }
 
     fn protecting_nothing(ruby: &crate::rb::Ruby) -> bool {
-        call(ruby.sys(), || unsafe { nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0 }) //~ unraising_call_in_raw
+        call(ruby.sys(), || nupur_sys::non_raising::rb_block_given_p(ruby.sys()) != 0) //~ unraising_call_in_raw
     }
 
     /* A call of a raising wrapper is what a protected call is for: passes. */

@@ -44,6 +44,11 @@ Breaking - what an extension must change:
   arithmetic overflows for an end of `LONG_MAX`). `rb_exc_raise`,
   `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
   is hidden.
+- `nupur_sys`: `non_raising` is a directory of modules by what each call is
+  about (every item re-exported, so no path changes); `rb_block_given_p`,
+  `rb_keyword_given_p`, `rb_ext_ractor_safe` and `rb_gc_adjust_memory_usage`
+  are safe fns over the GVL's token, and `protect::forget_errinfo` is safe
+  and takes it (`forget_errinfo(&ruby)`).
 - New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
   `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
   call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a

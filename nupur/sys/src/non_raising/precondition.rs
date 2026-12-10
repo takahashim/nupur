@@ -1,0 +1,128 @@
+//! The C calls that can raise, but not under their precondition, which the
+//! wrapper's name and contract state: the reason is the precondition's, so a
+//! caller that upholds it (its `unsafe` block's SAFETY says how) inherits
+//! nothing it has not shown. The `allow` is at the one call of the C
+//! function, here.
+
+#![allow(unsafe_code)]
+#![allow(clippy::missing_safety_doc)]
+
+use super::*;
+
+/// A String locked by `rb_str_locktmp` (`raising::rb_str_locktmp` makes it),
+/// whose lock is still held. It is not `Copy`: [`str_unlocktmp`] takes it,
+/// so a lock is released once, and only a String that is locked is.
+pub struct LockedStr(pub(crate) Str);
+
+impl LockedStr {
+    /// The String it locks.
+    #[inline(always)]
+    pub fn as_str(&self) -> Str {
+        self.0
+    }
+}
+
+/// `rb_str_unlocktmp` of a String locked with `rb_str_locktmp`: clears the
+/// lock flag, and allocates nothing.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_str_unlocktmp raises only for a String that is not locked; a LockedStr is one"
+    )
+)]
+pub fn str_unlocktmp(locked: LockedStr) {
+    // SAFETY: the String is locked (`locked` is made only by a successful
+    // `rb_str_locktmp` and is consumed here), so the one raise, for an
+    // unlocked String, cannot happen.
+    unsafe {
+        rb_sys::rb_str_unlocktmp(locked.0.as_value().as_raw());
+    }
+}
+
+/// `rb_attr_get` of a hidden ivar: one whose name has no `@`. A hidden
+/// object is answered as `nil`, as an ivar never set is: Ruby keeps objects
+/// of its own under such names (a Struct class's `__members__`, an Array
+/// with no class), and one handed on would crash whoever reads its class.
+///
+/// # Safety
+///
+/// `id` is a name without `@` (`rb_is_instance_id` is false for it).
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_attr_get raises only RactorIsolationError, and only for an @ name (rb_is_instance_id) of a class, a module or a shareable object read from another Ractor; the contract is a name without @"
+    )
+)]
+pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
+    // SAFETY: the contract; the ivar's value, live while `obj` is, or `nil`.
+    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id.as_raw())) };
+    if hidden_p(v) {
+        return obj.ruby().qnil();
+    }
+    v
+}
+
+/// `rb_obj_is_kind_of` of a class or module: an instance of `module` or of
+/// one deriving from it? Runs no Ruby code. `false` for `Qundef` and for a
+/// hidden object, which have no class for the C to read: `CLASS_OF` assumes
+/// every special constant is one of its classes, and a hidden object's
+/// class word is zero. Special constants with a class (a Fixnum, `true`)
+/// are asked as they are.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "its one raise, a non-class, is ruled out by the kind `module` carries"
+    )
+)]
+pub fn obj_is_kind_of_module(v: Value, module: Nsp) -> bool {
+    if hidden_p(v) {
+        return false;
+    }
+    // SAFETY: `module` is a Class or a Module, by its kind, so the C's one
+    // raise (a non-class) cannot happen; and `v` has a class to read.
+    unsafe { rb_sys::rb_obj_is_kind_of(v.as_raw(), module.as_value().as_raw()) == QTRUE }
+}
+
+/// `rb_class_inherited_p` of two classes or modules: is `sub` `sup` or a
+/// descendant of it? Runs no Ruby code.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "its one raise, a non-class, is ruled out by the kinds `sub` and `sup` carry"
+    )
+)]
+pub fn class_inherited_p_of_modules(sub: Nsp, sup: Nsp) -> bool {
+    // SAFETY: both are Classes or Modules, by their kinds, so the C's one
+    // raise (a non-class) cannot happen.
+    unsafe {
+        rb_sys::rb_class_inherited_p(sub.as_value().as_raw(), sup.as_value().as_raw()) == QTRUE
+    }
+}
+
+/// `rb_str_set_len(str, 0)` of a String just made: empty it.
+///
+/// # Safety
+///
+/// `str` is an unfrozen String that nothing else holds - so it is not
+/// locked (`rb_str_locktmp`) and its buffer is not shared with another
+/// String, for which `rb_str_set_len` raises too.
+#[inline(always)]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        raising_call_outside_protect,
+        reason = "rb_str_set_len raises for a frozen, locked or buffer-sharing String or a length past its room; the contract is a String just made, unfrozen, unlocked and unshared, and 0 is within any room"
+    )
+)]
+pub unsafe fn str_empty_unfrozen(str: Str) {
+    // SAFETY: the contract.
+    unsafe { rb_sys::rb_str_set_len(str.as_value().as_raw(), 0) }
+}
