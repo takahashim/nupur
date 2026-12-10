@@ -15,7 +15,7 @@ fn raising() {
 /// An `unsafe fn` of the crate's, whose contract is the GVL, from a safe
 /// function with no proof (`ffi_without_gvl_proof`).
 fn sys_contract() {
-    unsafe { crate::protect::forget_errinfo() } //~ ffi_without_gvl_proof
+    unsafe { crate::protect::reset_pending_exit() } //~ ffi_without_gvl_proof
 }
 
 /// An `extern "C"` function whose body runs under no guard

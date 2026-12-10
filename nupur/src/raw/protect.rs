@@ -119,9 +119,8 @@ pub(crate) fn keeping_errinfo<T>(gvl: &nupur_sys::value::Ruby, f: impl FnOnce() 
 /// Clear the error info a protected call left behind
 /// (`nupur_sys::protect::forget_errinfo`).
 #[inline]
-pub(crate) fn forget_errinfo(_: &Ruby) {
-    // SAFETY: the token is the GVL.
-    unsafe { nupur_sys::protect::forget_errinfo() }
+pub(crate) fn forget_errinfo(ruby: &Ruby) {
+    nupur_sys::protect::forget_errinfo(ruby.sys())
 }
 
 /// `rb_exc_raise`: raise `exc`. Raises, by design.
