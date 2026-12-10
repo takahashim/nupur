@@ -44,6 +44,12 @@
 //!   few calls of Ruby's C that take no proof need no GVL (whether this is a
 //!   Ruby thread, an encoding's index) or run in a GC callback, whose
 //!   contract is the proof (`gc_mark_in_dmark`).
+//! - **A call the C would get wrong on a value's state is refused by its
+//!   wrapper.** A frozen object, a Hash key whose `#hash` would run the
+//!   caller's Ruby, a hidden object: the `nupur_sys` wrapper (`raising`'s
+//!   `guarded` and `runs_ruby`) checks it inside the protection and answers
+//!   `nupur_sys::state::Refused`, which `raw` makes the `Error` of; no caller,
+//!   and no other path to the call, leaves the check out.
 //! - **No Ruby value is held as an integer.** `nupur_sys` re-exports no
 //!   `VALUE`, nor any type whose definition holds one, and keeps the
 //!   conversions between a value and its word to itself. So nothing here

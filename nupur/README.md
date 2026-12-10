@@ -53,6 +53,12 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   Neither is `Send`, so neither can enter a body run with the GVL released.
   A value is made only inside `nupur_sys`; a token only by `rb::method`'s
   private `entry_token`, which only the entries Ruby calls use.
+- **A call the C would get wrong on a value's state is refused by its
+  wrapper.** A frozen object (whose `FrozenError` the C words with the
+  caller's `inspect`), a Hash key whose `#hash` would run the caller's Ruby, a
+  hidden object (no class): the `nupur_sys` wrapper checks it itself, inside
+  the protection, and answers `Refused`, so neither a caller nor another
+  path to the call (the machine's) can leave the check out.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.
@@ -96,6 +102,18 @@ itself:
   `Copy`, and no type can refuse one in a `Vec` or a `Box`, whose contents
   the scan does not see. `ruby_value_on_heap` reads the types of bindings,
   fields, statics and expressions to find one.
+- **That the caller's Ruby runs only where it is asked.** The wrappers that
+  run it - a method call, a yield, the hooks a definition runs
+  (`inherited`, `method_added`, `const_added`), an encoding loaded by name,
+  the interrupts due on the thread - are one module,
+  `nupur_sys::raising::runs_ruby`. `runs_callers_ruby` names every call of
+  one and of the layer's functions over them; each is an `allow` stating why
+  (an extension's `init` allows its definitions once).
+- **That no guard is held across such a call.** The caller's Ruby may call
+  back into the extension and take a borrow or a lock again, which panics
+  or deadlocks. `guard_across_ruby` reports a `RefCell` borrow, a `Mutex` or
+  `RwLock` guard, or a type the extension names (`guard_types` in
+  `dylint.toml`), live at one.
 - **That `nupur_sys`'s own code keeps the layer's rules.** It is the one
   crate that can name rb-sys, so inside it the raise, GVL and integer rules
   are lints (`raising_call_outside_protect`, `ffi_without_gvl_proof`,
@@ -226,9 +244,12 @@ release into its own tree and builds it as a path crate.
 | `nupur_sys` | What it holds |
 | --- | --- |
 | `protect` | `rb_protect`'s thunk, the `Protected` token, `$!`, a pending non-local exit |
-| `raising` | The C calls that can raise, each taking `&Protected` |
-| `non_raising` | The C calls that raise nothing, each taking a value or the token (some read, some write or release the GVL) |
+| `raising` | The C calls that can raise, each taking `&Protected`, by how a call's precondition is held: `total` (the types are all of it), `guarded` (the wrapper checks a state and answers `Refused`), `runs_ruby` (the caller's Ruby runs) and `contract` (`unsafe`, the caller's word) |
+| `non_raising` | The C calls that raise nothing, each taking a value or the token, by what each is about: the token's own calls, a heap object's header, a value's kind (`reads`, `inline`), encodings, the class globals, GC callbacks |
+| `kind` | The kinds of a value (`Str`, `Ary`, `Cls`, ...), proved once, and `Id`, `Enc` |
+| `state` | `Refused`: why a wrapper did not make its call |
 | `value` | `Value`, the token `Ruby`, a slot's `Root` |
+| `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's function |
 | `data_type` | A TypedData type's `rb_data_type_t` and its flags (`DataFlags`) |
 | `int` | The conversions between C's integers and Rust's widths |
 | `no_unwind` | The guard of each body that must not unwind (Nupur re-exports it) |
