@@ -35,7 +35,9 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::non_raising::{Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, Mdl, Nsp, Rng, Str, Sym};
+use crate::non_raising::{
+    Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
+};
 use crate::protect::Protected;
 use crate::size_t;
 use crate::value::{Id, Value};
@@ -330,9 +332,7 @@ macro_rules! safe_raising {
 }
 
 raising! {
-    fn rb_class_new_instance_kw(argc: core::ffi::c_int, argv: *const Value, klass: Value, kw_splat: core::ffi::c_int) -> Value;
     fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
-    fn rb_enumeratorize_with_size(recv: Value, meth: Value, argc: core::ffi::c_int, argv: *const Value, func: EnumeratorSize) -> Value;
     fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_reveal(obj: Value, klass: Cls) -> Value;
@@ -369,7 +369,6 @@ safe_raising! {
     fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_respond_to(obj: Value, mid: Id) -> core::ffi::c_int;
     fn rb_str_dup(str_: Str) -> Str;
-    fn rb_str_locktmp(str_: Str) -> Value;
     fn rb_sym2str(symbol: Sym) -> Str;
     fn rb_thread_check_ints();
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Int;
@@ -429,6 +428,61 @@ pub fn rb_ary_new_from_values(_: &Protected, vals: CValues<'_>) -> Ary {
         FromC::from_c(rb_sys::rb_ary_new_from_values(
             vals.len().get(),
             vals.ptr().cast(),
+        ))
+    }
+}
+
+/// `rb_str_locktmp`, inside the protection: Ruby refuses every change to
+/// `s` until the [`LockedStr`] is unlocked ([`str_unlocktmp`]). A String
+/// already locked raises `RuntimeError`.
+///
+/// [`str_unlocktmp`]: crate::non_raising::str_unlocktmp
+#[inline(always)]
+pub fn rb_str_locktmp(_: &Protected, s: Str) -> LockedStr {
+    // SAFETY: a String, by its kind; the token is the protection and the GVL.
+    unsafe { rb_sys::rb_str_locktmp(s.into_c()) };
+    LockedStr(s)
+}
+
+/// `rb_class_new_instance_kw` of two arguments, the second the keywords:
+/// `klass.new(positional, **keywords)`, inside the protection. Runs the
+/// class's `initialize`.
+#[inline(always)]
+pub fn rb_class_new_instance_kw(
+    _: &Protected,
+    klass: Cls,
+    positional: Value,
+    keywords: Hsh,
+) -> Value {
+    let argv = [positional.as_raw(), keywords.as_value().as_raw()];
+    // SAFETY: a Class and two values, by their types; the last of the two
+    // is a Hash, as `kw_splat` (`RB_PASS_KEYWORDS`) asks; `argv` is valid for
+    // the call; the token is the protection and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_class_new_instance_kw(
+            2,
+            argv.as_ptr(),
+            klass.into_c(),
+            1,
+        ))
+    }
+}
+
+/// `rb_enumeratorize_with_size` of `recv.meth` with no arguments and no size
+/// function, inside the protection: the Enumerator that calls `meth` on
+/// `recv` when it is iterated.
+#[inline(always)]
+pub fn rb_enumeratorize_with_size(_: &Protected, recv: Value, meth: Sym) -> Value {
+    // SAFETY: a value and a Symbol, by their types; no arguments (a null
+    // `argv` of count 0) and no size function; the token is the protection
+    // and the GVL.
+    unsafe {
+        Value::from_raw(rb_sys::rb_enumeratorize_with_size(
+            recv.into_c(),
+            meth.into_c(),
+            0,
+            core::ptr::null(),
+            None,
         ))
     }
 }

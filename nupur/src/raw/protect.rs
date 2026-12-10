@@ -13,8 +13,6 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::c_int;
-
 use crate::rb::value::AsSys;
 use crate::rb::{Error, Ruby, Value};
 use nupur_sys::protect::{Caught, Protected};
@@ -56,7 +54,7 @@ pub(crate) fn pending_exit() -> Option<Error> {
         reason = "crate-private: only a trampoline's raise resumes an exit, with the GVL"
     )
 )]
-pub(crate) unsafe fn resume(state: c_int) -> ! {
+pub(crate) unsafe fn resume(state: nupur_sys::protect::PendingExit) -> ! {
     // SAFETY: the contract; a trampoline holds the GVL.
     unsafe { nupur_sys::protect::resume(state) }
 }
@@ -64,11 +62,11 @@ pub(crate) unsafe fn resume(state: c_int) -> ! {
 /// Run `f` - one C call, and the `Copy` values it reads - under
 /// `nupur_sys::protect::call`; a raise comes back as `Err`, and `$!` is
 /// cleared (an error the caller handles rather than raises is run under
-/// [`keeping_errinfo`]). `F: Copy` and `T: Copy` are that call's: the
+/// [`keeping_errinfo`]). `F: Copy` and `T: Plain` are that call's: the
 /// thunk's frame owns nothing a skipped destructor would leak. `f` is lent
 /// the `&Protected` that `nupur_sys::raising`'s wrappers take.
 #[inline]
-pub(super) fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(
+pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
     gvl: &nupur_sys::value::Ruby,
     f: F,
 ) -> Result<T, Error> {
@@ -90,7 +88,7 @@ pub(super) fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(
         reason = "the C call is `f`'s, which the lint checks where `call_allocating` is called"
     )
 )]
-pub(super) fn call_allocating<T: Copy, F: FnOnce(&Protected) -> T + Copy>(
+pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
     gvl: &nupur_sys::value::Ruby,
     f: F,
 ) -> Result<T, Error> {

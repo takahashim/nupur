@@ -128,11 +128,11 @@ pub(crate) fn enc_str_coderange(s: RString) -> Result<(), Error> {
 /// `rb_str_locktmp`: Ruby refuses every change to `s` until it is
 /// unlocked, raising a `RuntimeError` for one already locked.
 #[inline]
-pub(crate) fn str_locktmp(s: RString) -> Result<(), Error> {
+pub(crate) fn str_locktmp(s: RString) -> Result<nupur_sys::non_raising::LockedStr, Error> {
     let gvl_of = s.as_sys();
     let gvl = gvl_of.ruby();
     let s = s.proof();
-    call(gvl, |inside| nupur_sys::raising::rb_str_locktmp(inside, s)).map(|_| ())
+    call(gvl, |inside| nupur_sys::raising::rb_str_locktmp(inside, s))
 }
 
 /// `rb_enc_associate`: `s` itself, tagged `enc`. A frozen String is

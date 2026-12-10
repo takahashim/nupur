@@ -66,6 +66,31 @@ impl Protected {
     }
 }
 
+/// The `rb_protect` state of a non-local exit that is not a raise caught as an
+/// exception (a `break`, a `throw`, a thread kill): never 0, which is
+/// `rb_protect`'s "no exit". Made only where a protected call reports one, so
+/// [`resume`] cannot be handed 0 - `rb_jump_tag(0)` is no jump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingExit(core::num::NonZero<c_int>);
+
+impl PendingExit {
+    /// The state, as the C API has it.
+    #[inline]
+    pub fn state(self) -> c_int {
+        self.0.get()
+    }
+}
+
+/// A value a protected call may answer with: one that owns nothing a
+/// `longjmp` over its frame would skip the destructor of. Every `Copy` type
+/// is, and so is [`LockedStr`](crate::non_raising::LockedStr), which is a
+/// handle with no `Drop`.
+pub trait Plain {}
+
+impl<T: Copy> Plain for T {}
+
+impl Plain for crate::non_raising::LockedStr {}
+
 /// What a protected call came back with instead of its value.
 #[derive(Clone, Copy)]
 pub enum Caught {
@@ -74,7 +99,7 @@ pub enum Caught {
     Exception(Value),
     /// Any other non-local exit (a `break` or `throw` out of a block, a thread
     /// kill), by its `rb_protect` state - now pending ([`pending_exit`]).
-    Jump(c_int),
+    Jump(PendingExit),
     /// The closure did not run, though `rb_protect` reported no exit: an
     /// internal error, never an answer.
     NotRun,
@@ -150,11 +175,8 @@ pub unsafe fn reset_pending_exit() {
 
 /// The `rb_protect` state of the exit pending, or `None`.
 #[inline]
-pub fn pending_exit() -> Option<c_int> {
-    match PENDING_JUMP.get() {
-        0 => None,
-        state => Some(state),
-    }
+pub fn pending_exit() -> Option<PendingExit> {
+    core::num::NonZero::new(PENDING_JUMP.get()).map(PendingExit)
 }
 
 /// Resume the non-local exit `state` stands for, which a protected call
@@ -165,12 +187,13 @@ pub fn pending_exit() -> Option<c_int> {
 /// Under the GVL, as a trampoline's last act, with nothing owned on the
 /// frames it leaves: `rb_jump_tag` `longjmp`s.
 #[inline]
-pub unsafe fn resume(state: c_int) -> ! {
+pub unsafe fn resume(exit: PendingExit) -> ! {
     // SAFETY: the exit is resumed right here, so nothing is lost.
     unsafe { reset_pending_exit() };
-    // SAFETY: `state` is one `rb_protect` reported; resuming it is the point,
-    // and the caller owns nothing it skips.
-    unsafe { rb_sys::rb_jump_tag(state) }
+    // SAFETY: the state is one `rb_protect` reported (`PendingExit` is made
+    // nowhere else), and not 0; resuming it is the point, and the caller owns
+    // nothing it skips.
+    unsafe { rb_sys::rb_jump_tag(exit.state()) }
 }
 
 /// Run `f` - one C call, and the `Copy` values it reads - under a bare
@@ -179,7 +202,7 @@ pub unsafe fn resume(state: c_int) -> ! {
 /// [`keeping_errinfo`]). Once an exit is pending, `f` does not run: the call
 /// answers that exit.
 ///
-/// `F: Copy` and `T: Copy` are what keep the thunk's frame free of anything a
+/// `F: Copy` and `T: Plain` are what keep the thunk's frame free of anything a
 /// skipped destructor would leak: a closure is `Copy` only when everything it
 /// captures is, so it owns nothing, and neither does its result. There is no
 /// `catch_unwind` here (a raise crossing one is undefined behaviour); a panic
@@ -190,12 +213,12 @@ pub unsafe fn resume(state: c_int) -> ! {
 ///
 /// The GVL is the token's (`&Ruby`): a thread that has none cannot call.
 #[inline]
-pub fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Result<T, Caught> {
+pub fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Result<T, Caught> {
     struct Slot<F, T> {
         f: F,
         out: Option<T>,
     }
-    unsafe extern "C" fn thunk<T: Copy, F: FnOnce(&Protected) -> T + Copy>(arg: VALUE) -> VALUE {
+    unsafe extern "C" fn thunk<T: Plain, F: FnOnce(&Protected) -> T + Copy>(arg: VALUE) -> VALUE {
         crate::no_unwind::must_not_unwind::<crate::no_unwind::ProtectThunk, _>(|| {
             // SAFETY: `arg` is the `Slot` `call` passed, live for the call.
             let slot = unsafe { &mut *(arg as *mut Slot<F, T>) };
@@ -220,11 +243,11 @@ pub fn call<T: Copy, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Resul
             &mut state,
         );
     }
-    match (state, slot.out) {
-        (0, Some(out)) => Ok(out),
-        (0, None) => Err(Caught::NotRun),
+    match (core::num::NonZero::new(state), slot.out) {
+        (None, Some(out)) => Ok(out),
+        (None, None) => Err(Caught::NotRun),
         // SAFETY: a protected call just returned, under the caller's GVL.
-        (state, _) => Err(unsafe { caught(state) }),
+        (Some(state), _) => Err(unsafe { caught(PendingExit(state)) }),
     }
 }
 
@@ -330,8 +353,8 @@ pub unsafe fn exc_raise(exc: Value) -> ! {
 ///
 /// Under the GVL, right after the protected call returned.
 #[inline]
-unsafe fn caught(state: c_int) -> Caught {
-    if state == TAG_RAISE {
+unsafe fn caught(state: PendingExit) -> Caught {
+    if state.state() == TAG_RAISE {
         // SAFETY: the contract.
         let exc = unsafe { take_errinfo() };
         if exc != QNIL {
@@ -340,6 +363,6 @@ unsafe fn caught(state: c_int) -> Caught {
             return Caught::Exception(unsafe { Value::from_raw(exc) });
         }
     }
-    PENDING_JUMP.set(state);
+    PENDING_JUMP.set(state.state());
     Caught::Jump(state)
 }

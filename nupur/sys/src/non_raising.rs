@@ -354,25 +354,35 @@ exception_globals! {
  * one call of the C function, here.
  */
 
+/// A String locked by `rb_str_locktmp` (`raising::rb_str_locktmp` makes it),
+/// whose lock is still held. It is not `Copy`: [`str_unlocktmp`] takes it,
+/// so a lock is released once, and only a String that is locked is.
+pub struct LockedStr(pub(crate) Str);
+
+impl LockedStr {
+    /// The String it locks.
+    #[inline(always)]
+    pub fn as_str(&self) -> Str {
+        self.0
+    }
+}
+
 /// `rb_str_unlocktmp` of a String locked with `rb_str_locktmp`: clears the
 /// lock flag, and allocates nothing.
-///
-/// # Safety
-///
-/// `str` is a String that is locked (`rb_str_locktmp` succeeded on it and
-/// it has not been unlocked since).
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "rb_str_unlocktmp raises only for a String that is not locked; the contract is one that is"
+        reason = "rb_str_unlocktmp raises only for a String that is not locked; a LockedStr is one"
     )
 )]
-pub unsafe fn str_unlocktmp_of_locked(str: Value) {
-    // SAFETY: the contract.
+pub fn str_unlocktmp(locked: LockedStr) {
+    // SAFETY: the String is locked (`locked` is made only by a successful
+    // `rb_str_locktmp` and is consumed here), so the one raise, for an
+    // unlocked String, cannot happen.
     unsafe {
-        rb_sys::rb_str_unlocktmp(str.as_raw());
+        rb_sys::rb_str_unlocktmp(locked.0.as_value().as_raw());
     }
 }
 

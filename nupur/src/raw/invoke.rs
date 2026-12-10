@@ -158,9 +158,9 @@ pub(crate) fn yield_dropping_error_for_test(ruby: &Ruby) {
 pub(crate) fn enumeratorize(obj: Value, meth: Symbol) -> Result<Value, Error> {
     let gvl_of = obj.as_sys();
     let gvl = gvl_of.ruby();
-    let (o, m) = (obj.as_sys(), meth.as_sys());
-    let v = call_allocating(gvl, |inside| unsafe {
-        nupur_sys::raising::rb_enumeratorize_with_size(inside, o, m, 0, core::ptr::null(), None)
+    let (o, m) = (obj.as_sys(), meth.proof());
+    let v = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_enumeratorize_with_size(inside, o, m)
     })?;
     Ok(Value::from_sys(v))
 }

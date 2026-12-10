@@ -34,7 +34,6 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     let gvl = ruby.sys();
     let s = utf8_str_new(ruby, msg)?.as_value();
     let kwh = hash_new(ruby)?;
-    let kw = kwh.as_sys();
     let key = sym(ruby, "receiver")?.as_sys();
     /* The Hash made just now, unfrozen, and a Symbol key: nothing for
      * `hash_aset`'s checks to refuse. */
@@ -42,11 +41,10 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_hash_aset(inside, kwh.proof(), key, r)
     })?;
-    let argv = [s, Value::from_sys(kw)];
-    let argv = c_sys_values(&argv).as_ptr();
-    let class = ruby.exception_frozen_error().as_sys();
-    let exc = call_allocating(gvl, |inside| unsafe {
-        nupur_sys::raising::rb_class_new_instance_kw(inside, 2, argv, class, 1)
+    let (positional, keywords) = (s.as_sys(), kwh.proof());
+    let class = ruby.exception_frozen_error().as_class().proof();
+    let exc = call_allocating(gvl, |inside| {
+        nupur_sys::raising::rb_class_new_instance_kw(inside, class, positional, keywords)
     })?;
     Ok(Value::from_sys(exc))
 }

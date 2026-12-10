@@ -23,7 +23,6 @@
 
 #![forbid(unsafe_code)]
 
-use core::ffi::c_int;
 use core::fmt;
 
 use super::ruby::Ruby;
@@ -146,7 +145,7 @@ enum Kind {
     /// A non-local exit a protected call caught that is not an exception -
     /// a `throw`, a `break` or `return` out of a block, a thread kill - by
     /// its `rb_protect` state, resumed as it was.
-    Jump(c_int),
+    Jump(nupur_sys::protect::PendingExit),
 }
 
 /// The message of an exception not yet made: fixed, or formatted and its
@@ -311,7 +310,7 @@ impl Error {
 
     /// The non-local exit `state` stands for.
     #[inline]
-    pub(crate) fn jump(state: c_int) -> Error {
+    pub(crate) fn jump(state: nupur_sys::protect::PendingExit) -> Error {
         Error(Kind::Jump(state))
     }
 
@@ -410,7 +409,7 @@ pub(crate) enum Exit {
     /// Raise this exception (`rb_exc_raise`).
     Exception(Value),
     /// Resume this non-local exit (`rb_jump_tag`).
-    Jump(c_int),
+    Jump(nupur_sys::protect::PendingExit),
 }
 
 /// An exception [`Error::rescue`] handled: proof that what was dropped was
@@ -436,7 +435,7 @@ impl core::fmt::Debug for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.0 {
             Kind::Exception(_) => f.write_str("Error(<exception>)"),
-            Kind::Jump(state) => write!(f, "Error(<jump {state}>)"),
+            Kind::Jump(state) => write!(f, "Error(<jump {}>)", state.state()),
             Kind::New(..) | Kind::Frozen(..) => {
                 write!(f, "Error({:?})", self.message_to_make().unwrap_or("error"))
             }
