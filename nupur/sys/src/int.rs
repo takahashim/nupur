@@ -198,6 +198,15 @@ pub(crate) fn word(v: rb_sys::VALUE) -> usize {
     v as usize
 }
 
+const _: () = assert!(size_of::<rb_sys::VALUE>() == size_of::<usize>());
+
+/// A `usize` (a pointer's address) as a `VALUE`, the word C's callback data
+/// is: the two are the same width on every target, so it never changes.
+#[inline]
+pub(crate) fn address(n: usize) -> rb_sys::VALUE {
+    n as rb_sys::VALUE
+}
+
 /// A `usize` as a `u64`, which holds every one on every target Rust has.
 #[inline]
 pub fn wide(n: usize) -> u64 {
@@ -214,6 +223,14 @@ mod tests {
     /// [`posfixable`] to it.
     fn as_ulong(n: u64) -> Option<core::ffi::c_ulong> {
         core::ffi::c_ulong::try_from(n).ok()
+    }
+
+    /// An address is its own `VALUE`, whole.
+    #[test]
+    fn an_address_keeps_every_bit() {
+        for n in [0, 1, usize::MAX, usize::MAX / 2 + 1] {
+            assert_eq!(word(address(n)), n);
+        }
     }
 
     /// A Windows `long`: 2^30 - 1 is the largest Fixnum, and a 64-bit key

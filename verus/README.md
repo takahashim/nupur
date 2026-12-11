@@ -5,7 +5,7 @@
 of a C `long` (32 bits on Windows, 64 elsewhere): `fixable_in` and
 `posfixable_in` answer exactly a Fixnum's range, with the value; a Fixnum's
 bits carry the flag and shift back to the `long`; `len` and `capacity` never
-truncate; a flonum carries the flonum tag, so it is never read as a pointer,
+truncate, and `address` (a pointer's address as a `VALUE`) keeps its value; a flonum carries the flonum tag, so it is never read as a pointer,
 and Ruby's decoding gives the double back bit for bit.
 
 The proof works on a copy of the functions. A line only Verus needs ends in

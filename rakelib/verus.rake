@@ -11,7 +11,7 @@ require "open3"
 # PATH); CI: .github/workflows/verify.yml, at VERUS_VERSION.
 VERUS_VERSION = "0.2026.10.04.426d8b0"
 VERUS_COPIES = [
-  *%w[fixable_in posfixable_in fixnum_bits len capacity flonum_bits].map do |name|
+  *%w[fixable_in posfixable_in fixnum_bits len capacity address flonum_bits].map do |name|
     ["nupur/sys/src/int.rs", "verus/int.rs", name]
   end
 ].freeze
