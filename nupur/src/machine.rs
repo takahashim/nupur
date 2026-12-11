@@ -161,10 +161,16 @@ pub const STACK_MAX: usize = nupur_sys::value_stack::MAX;
 /// A stack machine that builds Ruby values from a program of [`Op`]s,
 /// running a whole program in one protected call rather than one a value:
 /// for a parser, which writes its document as steps and runs them a buffer
-/// at a time. Its stack is a hidden Ruby Array of its own, made by the
-/// first run, which the GC marks and which grows as a run needs, to
+/// at a time. Its stack is a small buffer inside it, then a hidden Ruby
+/// Array of its own, which the GC marks and which grows as a run needs, to
 /// [`STACK_MAX`]: a container's values are all on it before the step that
 /// makes it, so every Array and Hash is made at once.
+///
+/// A `Machine` is a local of the caller's, on the stack: the GC's scan of
+/// the stack is what finds the values in its buffer and the Array that
+/// holds the rest, and pins that Array, whose buffer a run writes through.
+/// Kept anywhere else - a `Box`, a `Vec` - it is `ruby_value_on_heap`'s to
+/// report, as any value is.
 ///
 /// Each step is checked against the stack as it runs: one that would take
 /// values the stack does not hold, or push past `STACK_MAX`, is refused
