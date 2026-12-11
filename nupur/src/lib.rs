@@ -59,7 +59,7 @@
 //!   holds a Ruby value as a `u64`, which a lint, or a reader, could not tell
 //!   from a number.
 //! - **A wrapped object's values are its slots** ([`typed`]): each a
-//!   `nupur_sys::value::Root`, marked by `nupur_sys`'s mark callback and
+//!   `Root` of `nupur_sys`'s own, never handed out, marked by `nupur_sys`'s mark callback and
 //!   read back through a handle on the object; a payload holds none. Memory
 //!   the object reported to the GC is given back by its free callback. A
 //!   wrapped object is made only of a [`rb::DataClass`] (`nupur_sys`'s
@@ -150,7 +150,7 @@
 //!   `ruby_value_on_heap`, which reads the types of bindings, parameters,
 //!   results, fields, statics and every expression - so a temporary handed
 //!   straight to a call (`f(vec![v])`) too - and counts `nupur_sys`'s
-//!   `Value` and `Root` as Ruby values. Beyond it: a value behind
+//!   `Value` (and, inside it, `Root`) as Ruby values. Beyond it: a value behind
 //!   `dyn Trait` once coerced, and a generic body for the type it is called
 //!   with.
 //! - **A payload's handle is not `mem::forget`ed.** A payload is borrowed

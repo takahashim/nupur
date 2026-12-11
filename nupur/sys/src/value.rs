@@ -11,7 +11,7 @@
 //! [`crate::protect::Protected::ruby`]) for as long as it is borrowed.
 //!
 //! With them, what keeps a value where the GC finds it: the form one takes
-//! in an object's slot ([`Root`]), and the hold on one a local no longer
+//! in an object's slot (`Root`), and the hold on one a local no longer
 //! names ([`keep_alive`]).
 
 #![allow(unsafe_code)]
@@ -190,7 +190,7 @@ impl Ruby {
 /// is safe - it is a value's bits, kept - and read back as one only under a
 /// contract, since a slot read where its object is gone is a stale word.
 #[repr(transparent)]
-pub struct Root<K: Kept = Value>(VALUE, PhantomData<(*mut (), K)>);
+pub(crate) struct Root<K: Kept = Value>(VALUE, PhantomData<(*mut (), K)>);
 
 impl<K: Kept> Clone for Root<K> {
     #[inline(always)]
@@ -203,7 +203,7 @@ impl<K: Kept> Copy for Root<K> {}
 impl<K: Kept> Root<K> {
     /// `v`, to be kept in a slot.
     #[inline(always)]
-    pub fn of(v: K) -> Root<K> {
+    pub(crate) fn of(v: K) -> Root<K> {
         Root(v.word(), PhantomData)
     }
 
@@ -214,7 +214,7 @@ impl<K: Kept> Root<K> {
     /// The slot is one of a live object's, which its mark callback marks, read
     /// on a Ruby thread holding the GVL.
     #[inline(always)]
-    pub unsafe fn value(self) -> K {
+    pub(crate) unsafe fn value(self) -> K {
         // SAFETY: the word was a `K` when kept (`of`), and a type never
         // changes; that it is live is the caller's.
         unsafe { K::of_word(self.0) }
@@ -222,7 +222,7 @@ impl<K: Kept> Root<K> {
 
     /// The slot as a plain value's, for the mark.
     #[inline(always)]
-    pub fn erase(self) -> Root {
+    pub(crate) fn erase(self) -> Root {
         Root(self.0, PhantomData)
     }
 
@@ -235,7 +235,7 @@ impl<K: Kept> Root<K> {
 
 /// What a [`Root`] keeps: a value, or a kind of one, which it is read back
 /// as. Sealed: only `nupur_sys`'s kinds are.
-pub trait Kept: Copy + kept::Sealed {
+pub(crate) trait Kept: Copy + kept::Sealed {
     #[doc(hidden)]
     fn word(self) -> VALUE;
     #[doc(hidden)]

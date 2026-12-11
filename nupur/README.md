@@ -72,9 +72,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.
-  Nupur keeps such values in slots (`nupur_sys::value::Root`), never in the
-  Rust data, and marks them itself: an extension writes no mark function,
-  so it cannot forget one.
+  Nupur keeps such values in slots (`nupur_sys`'s `Root`, which it never
+  hands out), never in the Rust data, and marks them itself: an extension
+  writes no mark function, so it cannot forget one.
 - **A wrapped object outlives the borrow of its data.** The data is reached
   only through a `typed::Typed` handle, which keeps the object alive until
   the last borrow ends.

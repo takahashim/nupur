@@ -8,18 +8,10 @@
 //! after it.
 #![allow(dead_code, clippy::all)]
 
-/// An `unsafe fn` of `nupur_sys`, whose contract is the GVL, from a safe
-/// function with no proof (`ffi_without_gvl_proof`).
-#[allow(unsafe_code)]
-fn sys_contract(r: nupur_sys::value::Root) -> nupur_sys::value::Value {
-    unsafe { r.value() } //~ ffi_without_gvl_proof
-}
-
-/// `nupur_sys`'s value types on the heap (`ruby_value_on_heap`): they hold
-/// a `VALUE` and implement no trait of the layer's, so the lint names them.
+/// `nupur_sys`'s value type on the heap (`ruby_value_on_heap`): it holds a
+/// `VALUE` and implements no trait of the layer's, so the lint names it.
 struct SysKept {
     values: Vec<nupur_sys::value::Value>, //~ ruby_value_on_heap
-    roots: Vec<nupur_sys::value::Root>,   //~ ruby_value_on_heap
 }
 
 /// The GVL's token made outside the entries Ruby calls

@@ -101,6 +101,9 @@ Breaking - what an extension must change:
   is made: to a `Send` closure, of a frozen String, or of a locked one
   (`LockedStr::lend`, which unlocks it after, a panic included).
   `non_raising::str_unlocktmp` and `string_parts` are no longer public.
+- `nupur_sys::value::Root` and `Kept` are crate-private: a slot is read
+  only through `typed::Obj`, and `Root::value`, a public `unsafe fn`, is
+  gone.
 - `nupur_sys::value_stack::Stack<N>` is a machine's whole stack - its
   small buffer, then its Array - and `Frame` a run over it, which lends the
   values on top only as a slice. `ValueStack` and `CValues` /
