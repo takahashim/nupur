@@ -93,7 +93,18 @@ fn gvl_released(ruby: &Ruby) -> Result<(), Error> {
     nupur::gvl::without_gvl(ruby, || [1u8].len())?;
     let _ = nupur::gvl::without_gvl_cancellable(ruby, |_| nupur::rb::error::type_error("x")); //~ discarded_ruby_error ruby_in_gvl_released_body
     nupur::gvl::without_gvl_cancellable(ruby, |_| [1u8].len())?;
+    /* A body bound by a `let` first is read as one written at the call; a
+     * function named as itself is judged as a call of it. */
+    let body = || nupur::rb::error::type_error("x"); //~ ruby_in_gvl_released_body
+    let _ = nupur::gvl::without_gvl(ruby, body); //~ discarded_ruby_error
+    let _ = nupur::gvl::without_gvl(ruby, an_error); //~ discarded_ruby_error ruby_in_gvl_released_body
+    let len = || [1u8].len();
+    nupur::gvl::without_gvl(ruby, len)?;
     Ok(())
+}
+
+fn an_error() -> Error {
+    nupur::rb::error::type_error("x")
 }
 
 /// A String's bytes lent to a closure are held as a GVL-released body is.

@@ -30,7 +30,7 @@ use rustc_hir::{Expr, ExprKind, HirId, Node};
 use rustc_lint::LateContext;
 use std::ops::ControlFlow;
 
-use crate::paths::{callee, is_extension, module_of, path_of, within};
+use crate::paths::{ClosureArg, callee, closure_arg, is_extension, module_of, path_of, within};
 use crate::{RAISING_CALL_OUTSIDE_PROTECT, UNRAISING_CALL_IN_RAW};
 
 /// Ruby's C functions that raise nothing, whatever a caller of the layer
@@ -240,17 +240,12 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 
 /// A `call` whose closure calls nothing of Ruby's C that can raise.
 fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`. */
-    let ExprKind::Call(f, [.., arg]) = expr.kind else {
+    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`.
+     * A function named as itself is a wrapper of `nupur_sys`'s, which raises
+     * by where it is; anything else `drop_in_protected_call` refuses. */
+    let Some((_, ClosureArg::Body(body))) = closure_arg(cx, expr, CALL) else {
         return;
     };
-    if !is_call(cx, f) {
-        return;
-    }
-    let ExprKind::Closure(closure) = arg.kind else {
-        return;
-    };
-    let body = cx.tcx.hir_body(closure.body);
     let raises = clippy_utils::visitors::for_each_expr(cx.tcx, body.value, |e| {
         match callee(cx, e).map(|did| path_of(cx, did)) {
             Some(path)

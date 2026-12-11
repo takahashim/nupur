@@ -24,15 +24,14 @@
 
 use clippy_utils::diagnostics::span_lint_and_help;
 use core::ops::ControlFlow;
-use rustc_hir::def::{DefKind, Res};
 use rustc_hir::intravisit::FnKind;
-use rustc_hir::{Body, Expr, ExprKind, QPath};
+use rustc_hir::{Body, Expr, ExprKind};
 use rustc_lint::LateContext;
 use rustc_middle::ty::{self, TypeVisitableExt};
 use rustc_span::def_id::LocalDefId;
 
 use crate::DROP_IN_PROTECTED_CALL;
-use crate::paths::{callee, is_extension, path_of};
+use crate::paths::{ClosureArg, closure_arg, is_extension, path_of};
 use crate::raising::CALL;
 
 /// `nupur_sys`'s own protected calls, beside nupur's ([`CALL`]).
@@ -45,36 +44,19 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     if !is_extension(cx) {
         return;
     }
-    let ExprKind::Call(_, args) = expr.kind else {
+    let Some((path, arg)) = closure_arg(cx, expr, CALL).or_else(|| closure_arg(cx, expr, SYS_CALL))
+    else {
         return;
     };
-    let Some(did) = callee(cx, expr) else {
-        return;
-    };
-    let path = path_of(cx, did);
-    if !CALL.contains(&path.as_str()) && !SYS_CALL.contains(&path.as_str()) {
-        return;
-    }
-    let Some(last) = args.last() else {
-        return;
-    };
-    /* A closure bound by a `let` first (`let fill = |..| ..; call(gvl, fill)`)
-     * is the same closure: follow the binding to it. */
-    match clippy_utils::expr_or_init(cx, last).kind {
-        ExprKind::Closure(closure) => {
-            check_body(
-                cx,
-                cx.tcx.hir_body(closure.body),
-                &format!("`{path}`'s closure"),
-            );
-        }
+    match arg {
+        ClosureArg::Body(body) => check_body(cx, body, &format!("`{path}`'s closure")),
         /* A function, whose body takes the token and so is checked as one
          * (`check_fn`). */
-        ExprKind::Path(ref qpath) if is_function(cx, qpath, last) => {}
-        _ => span_lint_and_help(
+        ClosureArg::Function(..) => {}
+        ClosureArg::Opaque(e) => span_lint_and_help(
             cx,
             DROP_IN_PROTECTED_CALL,
-            last.span.source_callsite(),
+            e.span.source_callsite(),
             format!("`{path}` is passed what is not a closure written here"),
             None,
             "pass a closure (written at the call or bound by a `let`) or a function taking \
@@ -104,13 +86,6 @@ pub fn check_fn<'tcx>(
 
 fn is_protected<'tcx>(cx: &LateContext<'tcx>, ty: ty::Ty<'tcx>) -> bool {
     matches!(ty.peel_refs().kind(), ty::Adt(def, _) if path_of(cx, def.did()) == PROTECTED)
-}
-
-fn is_function(cx: &LateContext<'_>, qpath: &QPath<'_>, e: &Expr<'_>) -> bool {
-    matches!(
-        cx.qpath_res(qpath, e.hir_id),
-        Res::Def(DefKind::Fn | DefKind::AssocFn, _)
-    )
 }
 
 /// Reports each value with a destructor `body` makes; `what` names whose

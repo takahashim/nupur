@@ -14,7 +14,7 @@
 
 use rustc_hir::def::{DefKind, Res};
 use rustc_hir::def_id::DefId;
-use rustc_hir::{Expr, ExprKind, HirId};
+use rustc_hir::{Body, Expr, ExprKind, HirId};
 use rustc_lint::LateContext;
 use rustc_session::Session;
 use serde::Deserialize;
@@ -308,4 +308,43 @@ pub(crate) fn callee(cx: &LateContext<'_>, expr: &Expr<'_>) -> Option<DefId> {
 /// Whether `path` is the binding layer's: `nupur`'s or `nupur_sys`'s.
 pub(crate) fn in_layer(path: &str) -> bool {
     in_crate(path, NUPUR) || in_crate(path, NUPUR_SYS)
+}
+
+/// What a call hands its last argument as - the closure a protected call
+/// or a GVL-released call runs.
+pub(crate) enum ClosureArg<'tcx> {
+    /// A closure written at the call, or bound by a `let` first
+    /// (`let fill = |..| ..; call(gvl, fill)`): its body.
+    Body(&'tcx Body<'tcx>),
+    /// A function named as itself (`call(gvl, rb_hash_new)`), and where.
+    Function(DefId, &'tcx Expr<'tcx>),
+    /// Anything else - a parameter, a field, a call's answer - whose body
+    /// cannot be read here.
+    Opaque(&'tcx Expr<'tcx>),
+}
+
+/// When `call` calls a function `table` names, by a path or as a method:
+/// its path, and what it hands its last argument as.
+pub(crate) fn closure_arg<'tcx>(
+    cx: &LateContext<'tcx>,
+    call: &'tcx Expr<'tcx>,
+    table: &[&str],
+) -> Option<(String, ClosureArg<'tcx>)> {
+    let path = path_of(cx, callee(cx, call)?);
+    if !table.contains(&path.as_str()) {
+        return None;
+    }
+    let last = match call.kind {
+        ExprKind::Call(_, args) | ExprKind::MethodCall(_, _, args, _) => args.last()?,
+        _ => return None,
+    };
+    let arg = match clippy_utils::expr_or_init(cx, last).kind {
+        ExprKind::Closure(closure) => ClosureArg::Body(cx.tcx.hir_body(closure.body)),
+        ExprKind::Path(ref qpath) => match cx.qpath_res(qpath, last.hir_id) {
+            Res::Def(DefKind::Fn | DefKind::AssocFn, did) => ClosureArg::Function(did, last),
+            _ => ClosureArg::Opaque(last),
+        },
+        _ => ClosureArg::Opaque(last),
+    };
+    Some((path, arg))
 }
