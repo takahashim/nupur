@@ -47,10 +47,6 @@ pub use id::{
 /// of the GVL its calls take: a value exists only where Ruby runs.
 pub struct Value(pub(crate) nupur_sys::value::Value);
 
-// SAFETY: `repr(transparent)` over `nupur_sys`' `Value`: a trampoline's
-// `Value` is one `VALUE` to C.
-unsafe impl nupur_sys::c_args::ValueWord for Value {}
-
 impl Value {
     /// The value a `nupur_sys` call returned, which is one already.
     #[inline(always)]

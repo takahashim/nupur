@@ -11,8 +11,8 @@
 /// An `unsafe fn` of `nupur_sys`, whose contract is the GVL, from a safe
 /// function with no proof (`ffi_without_gvl_proof`).
 #[allow(unsafe_code)]
-fn sys_contract() {
-    unsafe { nupur_sys::protect::reset_pending_exit() } //~ ffi_without_gvl_proof
+fn sys_contract(r: nupur_sys::value::Root) -> nupur_sys::value::Value {
+    unsafe { r.value() } //~ ffi_without_gvl_proof
 }
 
 /// `nupur_sys`'s value types on the heap (`ruby_value_on_heap`): they hold
@@ -23,23 +23,17 @@ struct SysKept {
 }
 
 /// The GVL's token made outside the entries Ruby calls
-/// (`gvl_token_outside_entry`): the maker outside `rb::method`, a
-/// trampoline's helper outside a `method!` expansion, `run_init` outside an
-/// `Init_` function.
+/// (`gvl_token_outside_entry`): `run_init` outside an `Init_` function, and
+/// `nupur_sys`'s outside nupur's.
 #[allow(unsafe_code)]
 #[rustfmt::skip] // keeps each marker on the line reported
 mod entry {
-
-    fn trampoline() -> crate::rb::Value {
-        unsafe { crate::rb::method::finish(|ruby| Ok(ruby.qnil())) } //~ gvl_token_outside_entry
-    }
-
     fn init(check: fn(&crate::rb::Ruby) -> Result<(), crate::rb::Error>) {
         unsafe { crate::rb::method::run_init(check, check) } //~ gvl_token_outside_entry
     }
 
-    fn sys_token() -> nupur_sys::value::Ruby {
-        unsafe { nupur_sys::value::Ruby::assume_gvl() } //~ ffi_without_gvl_proof gvl_token_outside_entry
+    fn sys_init() {
+        unsafe { nupur_sys::entry::run_init(|_| Ok(())) } //~ ffi_without_gvl_proof gvl_token_outside_entry
     }
 }
 

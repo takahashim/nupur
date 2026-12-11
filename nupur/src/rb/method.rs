@@ -1,17 +1,15 @@
-//! A Rust function as a Ruby method: the `extern "C"` trampoline Ruby calls,
-//! and the one place a method's error is raised.
+//! A Rust function as a Ruby method: the body a trampoline runs, and the
+//! one place a method's error is turned into how it leaves.
 //!
-//! `method!(f, n)` / `function!(f, n)` expand to a trampoline of arity `n`
-//! (-1: Ruby passes `argc`/`argv`) that calls `f` through [`finish`]. `finish`
-//! catches a panic - which becomes the internal error (`rb::error::INTERNAL_ERROR`) - and, once `f`
-//! and everything it owned have returned and dropped, raises the `Err` it
-//! answered: the raise is a `longjmp` with nothing left to skip. The
-//! expansion's one `unsafe` block is its call of [`finish`] (or
-//! [`finish_cary`]), the token's entry, which an external macro's expansion
-//! may hold where the extension forbids `unsafe_code`; the caller's `f` is
-//! bound outside that block, so an unsafe operation written in it needs an
-//! `unsafe` of the caller's own. The C argument array is a [`CArgv`], which
-//! only Ruby makes.
+//! `method!(f, n)` / `function!(f, n)` expand to a type whose [`Method`] (or
+//! [`MethodArgv`], for -1: Ruby passes `argc`/`argv`) calls `f`, handed to
+//! Ruby through `nupur_sys`'s trampoline of that arity
+//! (`nupur_sys::entry`), which makes the GVL's token and, once the body has
+//! returned, raises its error. Its `finish` catches a panic - which becomes
+//! the internal error (`rb::error::INTERNAL_ERROR`) - and makes the `Err`
+//! the method answered the exception to raise, or the exit to resume, once
+//! `f` and everything it owned have returned and dropped: the raise is a
+//! `longjmp` with nothing left to skip.
 //!
 //! `f` takes `&Ruby` first, then for a method its receiver, then its
 //! arguments - each read by [`TryConvert`], which is a `Value`
@@ -20,15 +18,15 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicBool, Ordering};
+use nupur_sys::entry::Leave;
 
 use super::convert::{ReturnValue, TryConvert};
 use super::error::Error;
 use super::ruby::Ruby;
-use super::value::Value;
+use super::value::{AsSys, Value};
 
 // What a method asks of the call it is running: its block, its keywords.
 mod frame;
@@ -36,98 +34,135 @@ pub use frame::{
     block_given, keyword_given, yield_dropping_error_for_test, yield_value, yield_values,
 };
 
-/// The token, made where Ruby has called in with the GVL held: private to
-/// this module, so only its two entries, [`finish`] and [`run_init`], can make
-/// one - the compiler's rule, not a lint's.
-///
-/// # Safety
-/// On a Ruby thread holding the GVL.
-#[inline(always)]
-unsafe fn entry_token() -> Ruby {
-    // SAFETY: the caller's.
-    Ruby(unsafe { nupur_sys::value::Ruby::assume_gvl() })
-}
-
 /// A trampoline and its arity, for `define_method` and its kin.
 #[derive(Clone, Copy)]
 pub struct Func(pub(crate) nupur_sys::c_args::MethodFn);
 
-/// Ruby's argument array for an arity -1 method: made only by Ruby, as the
-/// second parameter of a trampoline, and good for that call.
-#[repr(transparent)]
-pub struct CArgv(*const Value);
-
-// SAFETY: `repr(transparent)` over `*const Value`, and `Value` is a
-// `ValueWord`.
-unsafe impl nupur_sys::c_args::ArgvWord for CArgv {}
-
-/// Run a method's body: its `Ok` value is the method's result, its `Err` is
-/// raised, a panic is the internal error (`rb::error::INTERNAL_ERROR`). The raise happens here, after
-/// `f` has returned - every destructor of the method's frames has run - and
-/// the error's own message has been released ([`raise`]).
-///
-/// # Safety
-/// Called only from a trampoline Ruby itself calls - the expansion of
-/// `method!` / `function!` - so on a Ruby thread holding the GVL: this makes
-/// the method's `Ruby` token, and a call from anywhere else (a thread
-/// without the GVL) would make one that proves nothing. `unsafe` so that
-/// nothing but the macros, whose expansion carries the `unsafe` block, can
-/// call it: the extension's own code is `forbid(unsafe_code)`.
+/// A method of fixed arity `K`: what `method!` / `function!` expand to,
+/// handed the receiver and the `K` arguments.
 #[doc(hidden)]
-#[inline]
-pub unsafe fn finish(f: impl FnOnce(&Ruby) -> Result<Value, Error>) -> Value {
-    crate::no_unwind::must_not_unwind::<crate::no_unwind::Method, _>(|| {
-        // SAFETY: only a trampoline Ruby calls runs this: its thread, the GVL
-        // held. The one token a method's body sees is this one.
-        let ruby = unsafe { entry_token() };
-        /* A method starts with no exit pending: every trampoline resumes its
-         * own before it returns (below, and `raise`), so this only
-         * makes sure. */
-        // SAFETY: a method starts here, so no exit of its is pending.
-        unsafe { crate::raw::reset_pending_exit() };
-        if unfinished() {
-            // SAFETY: the trampoline's last act; nothing is owned on the way.
-            unsafe { raise(crate::rb::error::internal_error(UNFINISHED_MSG), &ruby) }
-        }
-        /* The body's result is taken apart where it lands: the value it
-         * answers leaves in a register, its error in `err`, and the memory
-         * it landed in is cleared. Ruby's GC scans the machine stack word
-         * by word, and the next call made from where this one was has this
-         * frame's memory for its own: a result left in it - one the caller
-         * has dropped since - would stay marked, all it holds with it,
-         * through every GC of that next call, until its own result is
-         * written over it. */
-        let mut err = MaybeUninit::<Error>::uninit();
-        let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            let mut landed = MaybeUninit::new(f(&ruby));
-            // SAFETY: written on the line above, and read this once: what
-            // it held is `v`'s or `err`'s from here.
-            let v = match unsafe { landed.assume_init_read() } {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    err.write(e);
-                    None
-                }
-            };
-            // SAFETY: read out above.
-            unsafe { clear_landed(&mut landed) };
-            v
-        }));
-        let e = match ran {
-            /* An exit the method caught and dropped is resumed, not lost:
-             * a `throw`'s catcher is waiting, a killed thread must end. */
-            Ok(Some(v)) => match crate::raw::pending_exit() {
-                None => return v,
-                Some(exit) => exit,
-            },
-            // SAFETY: the body answered an error, which the closure wrote
-            // to `err`; read once.
-            Ok(None) => unsafe { err.assume_init_read() },
-            Err(payload) => panicked(payload),
+pub trait Method<const K: usize> {
+    fn call(ruby: &Ruby, recv: Value, args: [Value; K]) -> Result<Value, Error>;
+}
+
+/// A method of arity -1, handed the arguments as a slice of Ruby's array.
+#[doc(hidden)]
+pub trait MethodArgv {
+    fn call(ruby: &Ruby, recv: Value, args: &[Value]) -> Result<Value, Error>;
+}
+
+/// The body `nupur_sys`'s trampoline runs for a method `M`: [`finish`]
+/// around it.
+struct Entry<M>(core::marker::PhantomData<M>);
+
+impl<const K: usize, M: Method<K>> nupur_sys::entry::Fixed<K> for Entry<M> {
+    #[inline(always)]
+    fn call(
+        gvl: &nupur_sys::value::Ruby,
+        recv: nupur_sys::value::Value,
+        args: [nupur_sys::value::Value; K],
+    ) -> Result<nupur_sys::value::Value, Leave> {
+        let ruby = Ruby::lent(gvl);
+        finish(ruby, || {
+            M::call(ruby, Value::from_sys(recv), args.map(Value::from_sys))
+        })
+    }
+}
+
+impl<M: MethodArgv> nupur_sys::entry::Argv for Entry<M> {
+    #[inline(always)]
+    fn call(
+        gvl: &nupur_sys::value::Ruby,
+        recv: nupur_sys::value::Value,
+        args: &[nupur_sys::value::Value],
+    ) -> Result<nupur_sys::value::Value, Leave> {
+        let ruby = Ruby::lent(gvl);
+        finish(ruby, || {
+            M::call(ruby, Value::from_sys(recv), crate::raw::values_of_sys(args))
+        })
+    }
+}
+
+impl Func {
+    #[doc(hidden)]
+    pub fn fixed0<M: Method<0>>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::fixed0::<Entry<M>>())
+    }
+    #[doc(hidden)]
+    pub fn fixed1<M: Method<1>>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::fixed1::<Entry<M>>())
+    }
+    #[doc(hidden)]
+    pub fn fixed2<M: Method<2>>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::fixed2::<Entry<M>>())
+    }
+    #[doc(hidden)]
+    pub fn fixed3<M: Method<3>>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::fixed3::<Entry<M>>())
+    }
+    #[doc(hidden)]
+    pub fn fixed4<M: Method<4>>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::fixed4::<Entry<M>>())
+    }
+    #[doc(hidden)]
+    pub fn argv<M: MethodArgv>() -> Func {
+        Func(nupur_sys::c_args::MethodFn::argv::<Entry<M>>())
+    }
+}
+
+/// Run a method's body: its `Ok` value is the method's result, its `Err`
+/// how it leaves, a panic the internal error (`rb::error::INTERNAL_ERROR`).
+/// The trampoline raises after this has returned - every destructor of the
+/// method's frames has run - and the error's own message has been released
+/// ([`leave`]).
+#[inline(always)]
+fn finish(
+    ruby: &Ruby,
+    f: impl FnOnce() -> Result<Value, Error>,
+) -> Result<nupur_sys::value::Value, Leave> {
+    if unfinished() {
+        return Err(leave(
+            crate::rb::error::internal_error(UNFINISHED_MSG),
+            ruby,
+        ));
+    }
+    /* The body's result is taken apart where it lands: the value it
+     * answers leaves in a register, its error in `err`, and the memory
+     * it landed in is cleared. Ruby's GC scans the machine stack word
+     * by word, and the next call made from where this one was has this
+     * frame's memory for its own: a result left in it - one the caller
+     * has dropped since - would stay marked, all it holds with it,
+     * through every GC of that next call, until its own result is
+     * written over it. */
+    let mut err = MaybeUninit::<Error>::uninit();
+    let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let mut landed = MaybeUninit::new(f());
+        // SAFETY: written on the line above, and read this once: what
+        // it held is `v`'s or `err`'s from here.
+        let v = match unsafe { landed.assume_init_read() } {
+            Ok(v) => Some(v),
+            Err(e) => {
+                err.write(e);
+                None
+            }
         };
-        // SAFETY: the trampoline's last act; nothing is owned on the way.
-        unsafe { raise(e, &ruby) }
-    })
+        // SAFETY: read out above.
+        unsafe { clear_landed(&mut landed) };
+        v
+    }));
+    let e = match ran {
+        /* An exit the method caught and dropped is resumed, not lost:
+         * a `throw`'s catcher is waiting, a killed thread must end. */
+        Ok(Some(v)) => match crate::raw::pending_exit() {
+            None => return Ok(v.as_sys()),
+            Some(exit) => exit,
+        },
+        // SAFETY: the body answered an error, which the closure wrote
+        // to `err`; read once.
+        Ok(None) => unsafe { err.assume_init_read() },
+        Err(payload) => panicked(payload),
+    };
+    Err(leave(e, ruby))
 }
 
 /// The internal error a panic becomes, its payload worded and dropped:
@@ -139,64 +174,19 @@ fn panicked(payload: Box<dyn core::any::Any + Send>) -> Error {
     crate::rb::error::internal_error(crate::caught::panic_message(payload))
 }
 
-/// Raise `e`: its exception made and raised, or its exit resumed
-/// ([`Error::into_exit`]) - a `longjmp` to Ruby's frame.
-///
-/// # Safety
-///
-/// The last act of a trampoline or `Init_`, which Ruby called: the `longjmp`
-/// runs no destructor of the frames it leaves, so nothing may be owned on
-/// the way.
+/// How `e` leaves: its exception made, or its exit resumed
+/// ([`Error::into_exit`]).
 #[inline]
-unsafe fn raise(e: Error, ruby: &Ruby) -> ! {
+fn leave(e: Error, ruby: &Ruby) -> Leave {
     match e.into_exit(ruby) {
-        // SAFETY: the contract.
-        crate::rb::error::Exit::Exception(v) => unsafe { crate::raw::exc_raise(v) },
-        // SAFETY: the contract; the state is one a protected call caught.
-        crate::rb::error::Exit::Jump(state) => unsafe { crate::raw::resume(state) },
-    }
-}
-
-/// [`finish`] for an arity -1 method: `f` is handed the arguments as a slice
-/// of Ruby's array.
-///
-/// # Safety
-/// As [`finish`]; and `argc` / `argv` are the arguments Ruby passed.
-#[doc(hidden)]
-#[inline]
-pub unsafe fn finish_cary(
-    argc: c_int,
-    argv: CArgv,
-    f: impl FnOnce(&Ruby, &[Value]) -> Result<Value, Error>,
-) -> Value {
-    let args: &[Value] = if argc <= 0 || argv.0.is_null() {
-        &[]
-    } else {
-        // SAFETY: Ruby passes `argc` live values at `argv` for the duration of
-        // the call, and the slice does not outlive it (`f` borrows it). A
-        // `CArgv` exists only as the parameter Ruby filled.
-        unsafe { core::slice::from_raw_parts(argv.0, usize::try_from(argc).unwrap_or(0)) }
-    };
-    // SAFETY: the caller's contract, which is `finish`'s.
-    unsafe { finish(|ruby| f(ruby, args)) }
-}
-
-impl Func {
-    #[doc(hidden)]
-    pub fn cary(f: extern "C" fn(c_int, CArgv, Value) -> Value) -> Func {
-        Func(nupur_sys::c_args::MethodFn::argv(f))
+        crate::rb::error::Exit::Exception(v) => Leave::Raise(v.as_sys()),
+        crate::rb::error::Exit::Jump(state) => Leave::Resume(state),
     }
 }
 
 macro_rules! arity {
-    ($n:literal, $new:ident, $fixed:ident, $method:ident, $function:ident;
+    ($n:literal, $method:ident, $function:ident;
      $($a:ident : $t:ident),*) => {
-        impl Func {
-            #[doc(hidden)]
-            pub fn $new(f: extern "C" fn(Value $(, arity!(@v $a))*) -> Value) -> Func {
-                Func(nupur_sys::c_args::MethodFn::$fixed(f))
-            }
-        }
 
         #[doc(hidden)]
         pub trait $method<S, $($t,)* R> {
@@ -233,14 +223,13 @@ macro_rules! arity {
             }
         }
     };
-    (@v $a:ident) => { Value };
 }
 
-arity!(0, new0, fixed0, Method0, Function0;);
-arity!(1, new1, fixed1, Method1, Function1; a0: A0);
-arity!(2, new2, fixed2, Method2, Function2; a0: A0, a1: A1);
-arity!(3, new3, fixed3, Method3, Function3; a0: A0, a1: A1, a2: A2);
-arity!(4, new4, fixed4, Method4, Function4; a0: A0, a1: A1, a2: A2, a3: A3);
+arity!(0, Method0, Function0;);
+arity!(1, Method1, Function1; a0: A0);
+arity!(2, Method2, Function2; a0: A0, a1: A1);
+arity!(3, Method3, Function3; a0: A0, a1: A1, a2: A2);
+arity!(4, Method4, Function4; a0: A0, a1: A1, a2: A2, a3: A3);
 
 /// Arity -1, with a receiver: `f(&Ruby, S, &[Value])`.
 #[doc(hidden)]
@@ -281,63 +270,62 @@ where
 /// for `define_method`.
 #[macro_export]
 macro_rules! method {
-    ($f:expr, -1) => { $crate::__trampoline!(cary $f, MethodCAry) };
-    ($f:expr, 0) => { $crate::__trampoline!(method $f, new0, Method0;) };
-    ($f:expr, 1) => { $crate::__trampoline!(method $f, new1, Method1; a0) };
-    ($f:expr, 2) => { $crate::__trampoline!(method $f, new2, Method2; a0, a1) };
-    ($f:expr, 3) => { $crate::__trampoline!(method $f, new3, Method3; a0, a1, a2) };
-    ($f:expr, 4) => { $crate::__trampoline!(method $f, new4, Method4; a0, a1, a2, a3) };
+    ($f:expr, -1) => { $crate::__trampoline!(argv $f, MethodCAry) };
+    ($f:expr, 0) => { $crate::__trampoline!($f, 0, fixed0, Method0;) };
+    ($f:expr, 1) => { $crate::__trampoline!($f, 1, fixed1, Method1; a0) };
+    ($f:expr, 2) => { $crate::__trampoline!($f, 2, fixed2, Method2; a0, a1) };
+    ($f:expr, 3) => { $crate::__trampoline!($f, 3, fixed3, Method3; a0, a1, a2) };
+    ($f:expr, 4) => { $crate::__trampoline!($f, 4, fixed4, Method4; a0, a1, a2, a3) };
 }
 
 /// `function!(f, n)`: `f`, which takes no receiver, as a Ruby method of
 /// arity `n` - a singleton method, say.
 #[macro_export]
 macro_rules! function {
-    ($f:expr, -1) => { $crate::__trampoline!(cary $f, FunctionCAry) };
-    ($f:expr, 0) => { $crate::__trampoline!(function $f, new0, Function0;) };
-    ($f:expr, 1) => { $crate::__trampoline!(function $f, new1, Function1; a0) };
-    ($f:expr, 2) => { $crate::__trampoline!(function $f, new2, Function2; a0, a1) };
-    ($f:expr, 3) => { $crate::__trampoline!(function $f, new3, Function3; a0, a1, a2) };
-    ($f:expr, 4) => { $crate::__trampoline!(function $f, new4, Function4; a0, a1, a2, a3) };
+    ($f:expr, -1) => { $crate::__trampoline!(argv $f, FunctionCAry) };
+    ($f:expr, 0) => { $crate::__trampoline!($f, 0, fixed0, Function0;) };
+    ($f:expr, 1) => { $crate::__trampoline!($f, 1, fixed1, Function1; a0) };
+    ($f:expr, 2) => { $crate::__trampoline!($f, 2, fixed2, Function2; a0, a1) };
+    ($f:expr, 3) => { $crate::__trampoline!($f, 3, fixed3, Function3; a0, a1, a2) };
+    ($f:expr, 4) => { $crate::__trampoline!($f, 4, fixed4, Function4; a0, a1, a2, a3) };
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __trampoline {
-    (cary $f:expr, $trait:ident) => {{
-        extern "C" fn anon(
-            argc: ::core::ffi::c_int,
-            argv: $crate::rb::method::CArgv,
-            rb_self: $crate::rb::Value,
-        ) -> $crate::rb::Value {
-            #[allow(unused_imports)]
-            use $crate::rb::method::$trait as _;
-            /* Bound OUTSIDE the `unsafe` block: inside it, an unsafe
-             * operation written in `$f` would need no `unsafe` of its own,
-             * and the caller's `forbid(unsafe_code)` sees none in an
-             * external macro's expansion. */
-            let f = $f;
-            // SAFETY: Ruby is calling this trampoline, with the arguments it
-            // passed.
-            unsafe {
-                $crate::rb::method::finish_cary(argc, argv, |ruby, args| f.invoke(ruby, rb_self, args))
+    (argv $f:expr, $trait:ident) => {{
+        struct Anon;
+        impl $crate::rb::method::MethodArgv for Anon {
+            #[inline(always)]
+            fn call(
+                ruby: &$crate::rb::Ruby,
+                rb_self: $crate::rb::Value,
+                args: &[$crate::rb::Value],
+            ) -> ::core::result::Result<$crate::rb::Value, $crate::rb::Error> {
+                #[allow(unused_imports)]
+                use $crate::rb::method::$trait as _;
+                let f = $f;
+                f.invoke(ruby, rb_self, args)
             }
         }
-        $crate::rb::method::Func::cary(anon)
+        $crate::rb::method::Func::argv::<Anon>()
     }};
-    ($kind:ident $f:expr, $new:ident, $trait:ident; $($a:ident),*) => {{
-        extern "C" fn anon(
-            rb_self: $crate::rb::Value
-            $(, $a: $crate::rb::Value)*
-        ) -> $crate::rb::Value {
-            #[allow(unused_imports)]
-            use $crate::rb::method::$trait as _;
-            /* Bound outside the `unsafe` block, as the `cary` arm's. */
-            let f = $f;
-            // SAFETY: Ruby is calling this trampoline.
-            unsafe { $crate::rb::method::finish(|ruby| f.invoke(ruby, rb_self $(, $a)*)) }
+    ($f:expr, $n:literal, $maker:ident, $trait:ident; $($a:ident),*) => {{
+        struct Anon;
+        impl $crate::rb::method::Method<$n> for Anon {
+            #[inline(always)]
+            fn call(
+                ruby: &$crate::rb::Ruby,
+                rb_self: $crate::rb::Value,
+                [$($a),*]: [$crate::rb::Value; $n],
+            ) -> ::core::result::Result<$crate::rb::Value, $crate::rb::Error> {
+                #[allow(unused_imports)]
+                use $crate::rb::method::$trait as _;
+                let f = $f;
+                f.invoke(ruby, rb_self $(, $a)*)
+            }
         }
-        $crate::rb::method::Func::$new(anon)
+        $crate::rb::method::Func::$maker::<Anon>()
     }};
 }
 
@@ -532,21 +520,19 @@ pub unsafe fn run_init(
     check: fn(&Ruby) -> Result<(), Error>,
     init: fn(&Ruby) -> Result<(), Error>,
 ) {
-    crate::no_unwind::must_not_unwind::<crate::no_unwind::Init, _>(|| {
-        // SAFETY: Ruby calls an extension's `Init_` on its thread, with the GVL.
-        let ruby = unsafe { entry_token() };
-        if let Err(e) = phase(|| check(&ruby), || ()) {
+    let body = |gvl: &nupur_sys::value::Ruby| {
+        let ruby = Ruby::lent(gvl);
+        if let Err(e) = phase(|| check(ruby), || ()) {
             /* Nothing is defined yet: raised as it is, as a method's. */
-            // SAFETY: `Init_`'s last act; nothing is owned on the way.
-            unsafe { raise(e, &ruby) }
+            return Err(leave(e, ruby));
         }
         let defined = phase(
             || {
                 /* What the layer asks Ruby once, before any of the extension
                  * runs - and after `check`, which is the first thing to touch
                  * the interpreter. */
-                crate::encoding::init(&ruby);
-                init(&ruby)
+                crate::encoding::init(ruby);
+                init(ruby)
             },
             /* A panic is marked before its payload is dropped. */
             mark_unfinished,
@@ -556,19 +542,19 @@ pub unsafe fn run_init(
              * `finish` resumes a method's: a `throw`'s catcher waits, a
              * killed thread must end. */
             Ok(()) => match crate::raw::pending_exit() {
-                None => (),
-                // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                Some(exit) => unsafe { raise(exit, &ruby) },
+                None => Ok(()),
+                Some(exit) => Err(leave(exit, ruby)),
             },
             /* Stopped half-way: marked, then raised (an exit pending goes
-             * first, `raise`). */
+             * first, `leave`). */
             Err(e) => {
                 mark_unfinished();
-                // SAFETY: `Init_`'s last act; nothing is owned on the way.
-                unsafe { raise(e, &ruby) }
+                Err(leave(e, ruby))
             }
         }
-    })
+    };
+    // SAFETY: the caller's: Ruby is calling the extension's `Init_`.
+    unsafe { nupur_sys::entry::run_init(body) }
 }
 
 /// Run one phase of `Init_`: its answer, or the internal error for a panic

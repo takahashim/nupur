@@ -103,8 +103,9 @@ impl Value {
 
 /// The GVL, held: a Ruby thread, between Ruby's call in and its return.
 ///
-/// A zero-sized token, neither `Send` nor `Sync`, made only by
-/// [`Ruby::assume_gvl`] outside this crate:
+/// A zero-sized token, neither `Send` nor `Sync`, made from nothing only
+/// where Ruby calls in (`crate::entry`), and lent by a value or the
+/// protection; never outside this crate:
 ///
 /// ```compile_fail,E0603
 /// let made = nupur_sys::value::Ruby(core::marker::PhantomData);
@@ -122,7 +123,7 @@ impl Ruby {
     ///
     /// On a Ruby thread holding the GVL, for as long as the token is used.
     #[inline(always)]
-    pub unsafe fn assume_gvl() -> Ruby {
+    pub(crate) unsafe fn assume_gvl() -> Ruby {
         Ruby(PhantomData)
     }
 

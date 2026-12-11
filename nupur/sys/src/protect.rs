@@ -2,15 +2,12 @@
 //! protection Nupur runs every C call that can raise under ([`call`]), what
 //! a protected call that came back with a raise or a non-local exit leaves
 //! behind - the thread's error info (`$!`), and an exit pending until the
-//! trampoline resumes it - and the calls that leave on purpose
-//! ([`exc_raise`], [`resume`]).
+//! trampoline resumes it - and the calls that leave on purpose, which only
+//! `crate::entry`'s trampolines make, as their last act.
 //!
 //! Nothing here knows Nupur's types: a raise comes back as the raw
-//! exception ([`Caught`]), which Nupur makes its `Error`. The calls that take
-//! the GVL's token ([`call`], [`keeping_errinfo`]) are safe; the ones that
-//! leave on purpose or forget what is pending ([`exc_raise`], [`resume`],
-//! [`reset_pending_exit`], [`forget_errinfo`]) are `unsafe fn`s, whose
-//! contract is the GVL and what they skip.
+//! exception ([`Caught`]), which Nupur makes its `Error`. Every public call
+//! takes the GVL's token and is safe.
 
 #![allow(unsafe_code)]
 
@@ -42,18 +39,20 @@ use crate::value::{Ruby, Value, QNIL};
 /// kept out of a place that outlives the call:
 ///
 /// ```compile_fail,E0521
-/// let kept = core::cell::Cell::new(None);
-/// let at = &kept;
-/// # let ruby = unsafe { nupur_sys::value::Ruby::assume_gvl() };
-/// let _ = nupur_sys::protect::call(&ruby, move |p| at.set(Some(p)));
+/// fn f(ruby: &nupur_sys::value::Ruby) {
+///     let kept = core::cell::Cell::new(None);
+///     let at = &kept;
+///     let _ = nupur_sys::protect::call(ruby, move |p| at.set(Some(p)));
+/// }
 /// ```
 ///
 /// and from another thread:
 ///
 /// ```compile_fail,E0277
 /// fn sent<T: Send>(_: T) {}
-/// # let ruby = unsafe { nupur_sys::value::Ruby::assume_gvl() };
-/// let _ = nupur_sys::protect::call(&ruby, |p| sent(p));
+/// fn f(ruby: &nupur_sys::value::Ruby) {
+///     let _ = nupur_sys::protect::call(ruby, |p| sent(p));
+/// }
 /// ```
 pub struct Protected {
     _not_send: PhantomData<*mut ()>,
@@ -71,7 +70,7 @@ impl Protected {
 /// The `rb_protect` state of a non-local exit that is not a raise caught as an
 /// exception (a `break`, a `throw`, a thread kill): never 0, which is
 /// `rb_protect`'s "no exit". Made only where a protected call reports one, so
-/// [`resume`] cannot be handed 0 - `rb_jump_tag(0)` is no jump.
+/// `resume` cannot be handed 0 - `rb_jump_tag(0)` is no jump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingExit(core::num::NonZero<c_int>);
 
@@ -171,7 +170,7 @@ thread_local! {
 /// forgotten anywhere else never reaches its `catch`, its block or its
 /// thread.
 #[inline]
-pub unsafe fn reset_pending_exit() {
+pub(crate) unsafe fn reset_pending_exit() {
     PENDING_JUMP.set(0);
 }
 
@@ -189,7 +188,7 @@ pub fn pending_exit() -> Option<PendingExit> {
 /// Under the GVL, as a trampoline's last act, with nothing owned on the
 /// frames it leaves: `rb_jump_tag` `longjmp`s.
 #[inline]
-pub unsafe fn resume(exit: PendingExit) -> ! {
+pub(crate) unsafe fn resume(exit: PendingExit) -> ! {
     // SAFETY: the exit is resumed right here, so nothing is lost.
     unsafe { reset_pending_exit() };
     // SAFETY: the state is one `rb_protect` reported (`PendingExit` is made
@@ -351,6 +350,44 @@ pub fn forget_errinfo(_: &Ruby) {
     let _ = unsafe { take_errinfo() };
 }
 
+/// Does [`call`] still tell a raise from a `throw` or a `break`? It does by
+/// `rb_protect`'s state, `TAG_RAISE`, a number Ruby does not document, so
+/// the extension asks once as it loads: `exc`, an exception object, raised
+/// under `call`, must come back as itself. `false` is a Ruby whose
+/// numbering this was not written for: the exit it left pending, and `$!`,
+/// are forgotten, as nobody resumes this check's own raise.
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "the raise of an exception object Nupur made, once as the extension loads: its `exception` and `backtrace` are Ruby's own"
+    )
+)]
+pub fn raise_round_trips(gvl: &Ruby, exc: Value) -> bool {
+    let exception = crate::non_raising::rb_eException(gvl).as_cls().namespace();
+    if !crate::non_raising::obj_is_kind_of_module(exc, exception) {
+        return false;
+    }
+    // SAFETY: an exception object, checked above, with a class.
+    let outcome = call(gvl, move |inside| unsafe {
+        crate::raising::rb_exc_raise(inside, exc)
+    });
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        allow(
+            discarded_ruby_error,
+            reason = "the check's own raise: what it caught is the answer, and forgotten below when it is not the exception raised"
+        )
+    )]
+    let ok = matches!(outcome, Err(Caught::Exception(v)) if v.as_raw() == exc.as_raw());
+    if !ok {
+        // SAFETY: the exit is this check's own raise, which nobody resumes.
+        unsafe { reset_pending_exit() };
+        forget_errinfo(gvl);
+    }
+    ok
+}
+
 /// `rb_exc_raise`: raise `exc`. Raises, by design.
 ///
 /// # Safety
@@ -358,9 +395,28 @@ pub fn forget_errinfo(_: &Ruby) {
 /// Under the GVL, with nothing owned on the frames it leaves; `exc` an
 /// exception object.
 #[inline]
-pub unsafe fn exc_raise(exc: Value) -> ! {
+pub(crate) unsafe fn exc_raise(exc: Value) -> ! {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
+}
+
+/// Raise a `TypeError` in place of a value an entry was to raise that is
+/// not an exception object.
+///
+/// # Safety
+///
+/// As [`exc_raise`]: under the GVL, with nothing owned on the frames it
+/// leaves.
+#[inline]
+pub(crate) unsafe fn raise_not_exception() -> ! {
+    // SAFETY: the contract; `TypeError` is an exception class, and the
+    // message a C string with no conversion in it.
+    unsafe {
+        rb_sys::rb_raise(
+            crate::non_raising::rb_eTypeError(Ruby::lent()).as_value().as_raw(),
+            c"an entry raised a value that is not an exception".as_ptr(),
+        )
+    }
 }
 
 /// What a non-zero `rb_protect` state stands for: the exception Ruby left in

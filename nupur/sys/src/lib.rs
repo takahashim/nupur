@@ -57,6 +57,7 @@ pub use rb_sys::{
 
 pub mod c_args;
 pub mod data_type;
+pub mod entry;
 pub mod hidden;
 pub mod int;
 pub mod ivar;

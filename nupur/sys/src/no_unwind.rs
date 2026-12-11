@@ -99,6 +99,10 @@ no_unwind_sites! {
     /// [`crate::typed::Obj`]'s `Drop`, which hands its value to
     /// `keep_alive`.
     DropObj => "nupur_unwinds_drop_obj",
+    /// A method's trampoline ([`crate::entry`]).
+    Method => "nupur_unwinds_method",
+    /// The extension's `Init_` ([`crate::entry::run_init`]).
+    Init => "nupur_unwinds_init",
     /// The check's own control (`self_test`): a body that CAN unwind, so a
     /// check build that still works leaves exactly this symbol undefined.
     SelfTest => "nupur_unwinds_self_test",

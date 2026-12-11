@@ -21,8 +21,9 @@
 //!   its raise comes back as `Err`. Nupur has no other way to call one: it
 //!   does not depend on rb-sys, and `nupur_sys` re-exports no C function.
 //!   The raises outside it cross frames that own nothing: a trampoline's
-//!   ([`rb::method::finish`], `run_init`), and `Marking::mark`'s
-//!   `NoMemoryError`, as in any C extension's mark function.
+//!   and `Init_`'s (`nupur_sys::entry`), after the body has returned, and
+//!   the mark callback's `NoMemoryError`, as in any C extension's mark
+//!   function.
 //! - **No panic reaches C.** A trampoline catches a panic and raises the
 //!   internal error in its place; a callback C runs latches one
 //!   ([`caught::PanicLatch`]) for its caller to resume. What must not unwind
@@ -181,11 +182,11 @@
 //!   methods in several Ractors at once.
 //! - **The GVL's token is made only where Ruby calls in.** That Ruby called
 //!   the code in, holding the GVL, is a fact about the caller, which no type
-//!   states. [`rb::method::run_init`] is called from the extension's
-//!   `Init_*` that [`init!`] makes alone, [`rb::method::finish`] from the
-//!   `method!` / `function!` expansions alone, and `nupur_sys`'s maker
-//!   (`Ruby::assume_gvl`) from `rb::method::entry_token` alone. Checked by
-//!   `gvl_token_outside_entry`, not the compiler: `assume_gvl` is `pub`.
+//!   states. A method's trampoline is `nupur_sys::entry`'s own, which no
+//!   Rust code can call (the compiler holds that); the `Init_` body,
+//!   [`rb::method::run_init`], is called from the extension's `Init_*` that
+//!   [`init!`] makes alone, and `nupur_sys::entry::run_init` from it alone.
+//!   Checked by `gvl_token_outside_entry`.
 
 #![deny(unsafe_code)]
 /* The casts that lose a value. Where the code is built a C `long` is `i64`

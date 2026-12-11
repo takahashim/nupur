@@ -25,7 +25,7 @@ Nupur のルールの大半は型とクレートの依存関係に組み込ま�
   - メソッドのトランポリンが `Err` を raise するとき（または `break` や `throw` を再開するとき）、および `Init_` が `fatal` を raise するとき（いずれもメソッド内のすべての Rust フレームが返った後）。
   - ラップされたオブジェクトのマークコールバック（`nupur_sys::data_type::Marking::mark`）内で `rb_gc_mark` を呼ぶとき。Ruby のマークスタックを拡張できない場合に `NoMemoryError` を raise することがあります。このコールバックはクリーンアップが必要なものを保持しておらず、どの C 拡張のマーク関数も同じリスクを負っています。
 - **panic が C 側に到達しないこと** トランポリンは panic を内部エラーに変換し、C から呼ばれるコールバックは panic を捕捉（`caught::PanicLatch`）して呼び出し元で再開できるようにします。unwindしてはならないコードは `no_unwind` サイトとして扱われ、`--cfg nupur_no_unwind` を付けたリリースビルドによって unwind しないことが証明されます（`rake no_unwind`）。
-- **GVL（Global VM Lock）が型として表現されていること** GVL の保持が必要な Ruby の C 関数呼び出しには、保持していることの証明を渡す必要があります。具体的には、対象となる Ruby の値（`nupur_sys::value::Value`、Nupur の `Value` が保持）か、該当する値がない場合は `Ruby` トークンです。どちらも `Send` ではないため、GVL を解放して実行される本体処理には渡せません。`Value` は `nupur_sys` 内部でのみ生成され、`Ruby` トークンは Ruby から呼ばれるエントリポイントだけが使う `rb::method` の非公開 `entry_token` によってのみ生成されます。
+- **GVL（Global VM Lock）が型として表現されていること** GVL の保持が必要な Ruby の C 関数呼び出しには、保持していることの証明を渡す必要があります。具体的には、対象となる Ruby の値（`nupur_sys::value::Value`、Nupur の `Value` が保持）か、該当する値がない場合は `Ruby` トークンです。どちらも `Send` ではないため、GVL を解放して実行される本体処理には渡せません。`Value` は `nupur_sys` 内部でのみ生成され、`Ruby` トークンは Ruby から呼ばれるエントリポイントで `nupur_sys::entry` だけが生成します。メソッドのトランポリンは `nupur_sys` の非公開関数で、Rust のコードからは呼び出せません。
 - **値の状態に対して C が誤った動作をする呼び出しは、ラッパーが断ること** frozen なオブジェクト（C は `FrozenError` のメッセージを呼び出し側の `inspect` で作ります）、`#hash` が呼び出し側の Ruby を走らせてしまう Hash のキー、クラスを持たない hidden なオブジェクト。`nupur_sys` のラッパーが保護の内側で自分で検査し、`Refused` を返します。呼び出し側も、別の経路（machine）も、この検査を省けません。
 - **Ruby から隠したオブジェクトは、元のクラスで一度だけ見せること** `nupur_sys::hidden::Hidden` は、誰も持っていないオブジェクトを隠して作り、隠したときのクラスを保持します。`Copy` ではなく、`reveal` で消費され、そのクラスを戻します。`rb_obj_reveal` は `nupur_sys` の外からは呼べないので、ほかにオブジェクトを見せる経路はありません。隠した Hash は、`rb_hash_bulk_insert` が検査なしで埋めてよい Hash です。バイトを書かずに作る String は `nupur_sys::unfilled::UnfilledStr` です。作った時点で隠され、`push` で前から順に書かれ、全バイトを書いたときだけ見せられます。
 - **ラップされたオブジェクトが保持するすべての Ruby 値を GC が認識すること** GC はラップされたオブジェクトの Rust データ内部を参照できないため、オブジェクトが生存させ続ける値（たとえばノードが保持するドキュメントなど）はマークコールバックで報告する必要があります。Nupur はそのような値を Rust データ内ではなくスロット（`nupur_sys::value::Root`）に保持し、Nupur 自身がマークを行います。拡張側でマーク関数を書く必要がないため、マークし忘れが起きません。
@@ -43,7 +43,7 @@ Nupur のルールの大半は型とクレートの依存関係に組み込ま�
 
 ルールの中には型として表現できないものもあります。これらについては型の代わりに `lints/nupur_lints` にある lint が担保しており、レイヤ全体（`rake dylint`）と拡張機能自身に対して実行されます。
 
-- **トークンが Ruby から呼び出される箇所でのみ生成されること** Ruby が GVL を保持した状態でそのコードを呼び出したという事実は呼び出し元に関するものであり、型では表現できません。`gvl_token_outside_entry` はトランポリンや `run_init` の呼び出しを、Ruby が呼び出す `method!`、`function!`、`init!` の展開の中にとどめ、`nupur_sys` の生成関数（`Ruby::assume_gvl`）を `entry_token` に制限します。
+- **トークンが Ruby から呼び出される箇所でのみ生成されること** Ruby が GVL を保持した状態でそのコードを呼び出したという事実は呼び出し元に関するものであり、型では表現できません。メソッドのトランポリンは `nupur_sys` の非公開関数なので Ruby だけが呼び出します。`gvl_token_outside_entry` は `run_init` の呼び出しを Ruby が呼び出す `init!` の展開（`Init_*`）の中にとどめ、`nupur_sys::entry::run_init` を Nupur の `run_init` に制限します。
 - **Ruby の値が GC のスタックスキャンから見える場所にとどまること** 値は `Copy` であり、スタックスキャンから中身が見えない `Vec` や `Box` の中に入るのを型で拒否することはできません。`ruby_value_on_heap` はバインディング、フィールド、static 変数、式の型を検査して該当するものを検出します。
 - **呼び出し側の Ruby が、求められた場所でだけ走ること** それを走らせるラッパー（メソッド呼び出し、yield、定義が起こすフック（`inherited`、`method_added`、`const_added`）、名前で読み込むエンコーディング、スレッドで期限の来た割り込み）は、`nupur_sys::raising::runs_ruby` という 1 つのモジュールにあります。`runs_callers_ruby` が、その呼び出しと、その上にあるレイヤの関数の呼び出しをすべて名指しし、各呼び出しは理由を書いた `allow` を持ちます（拡張の `init` は、定義について 1 回だけ allow します）。
 - **そのような呼び出しをまたいでガードを持たないこと** 呼び出し側の Ruby が拡張に呼び戻し、借用やロックを再び取ると、panic かデッドロックになります。`guard_across_ruby` は、そこで生きている `RefCell` の借用、`Mutex` や `RwLock` のガード、拡張が名指しした型（`dylint.toml` の `guard_types`）を報告します。
@@ -148,6 +148,7 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 | `value` | `Value`、トークン `Ruby`、スロット用の `Root` |
 | `c_args` | C の呼び出しがポインタと長さで取るもの: 値、バイト列、名前、メソッドの関数 |
 | `data_type` | TypedData 型の `rb_data_type_t`、そのフラグとコールバック表（`typed` が使う） |
+| `entry` | Ruby が呼び出す入口: メソッドのトランポリン（`Fixed`、`Argv`）と `Init_` の本体（`run_init`）。GVL のトークンを作り、失敗を raise する唯一の場所 |
 | `int` | C の整数型と Rust の各ビット幅との変換 |
 | `no_unwind` | アンワインドしてはならない各処理本体のガード（Nupur が再エクスポート） |
 

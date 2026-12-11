@@ -97,6 +97,19 @@ Breaking - what an extension must change:
 - `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
   `Typed::external` answers an `External<'_>` by value, and
   `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
+- `nupur_sys::entry` owns the functions Ruby calls in: a method's
+  trampoline is its own, generic over the body (`Fixed<K>`, `Argv`), made
+  by `MethodFn::fixed0`..`fixed4` / `argv::<M>()`, and `run_init` runs the
+  `Init_` body; each makes the token and raises the `Leave` the body
+  answers. `MethodFn`'s makers no longer take a function pointer;
+  `ValueWord`, `ArgvWord`, `Ruby::assume_gvl`, `protect::resume`,
+  `exc_raise`, `reset_pending_exit` and `raising::rb_exc_raise` are no
+  longer public (`protect::raise_round_trips` is the load-time raise
+  check).
+- `nupur::rb::method`: `method!` / `function!` expand to a type
+  implementing `Method<K>` / `MethodArgv`; `finish`, `finish_cary`,
+  `CArgv` and `Func::new0`..`new4` / `cary` are gone (`Func::fixed0`..
+  `fixed4` / `argv::<M>()`).
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
