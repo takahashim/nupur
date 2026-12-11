@@ -98,6 +98,7 @@ pub fn register_lints(sess: &Session, lint_store: &mut LintStore) {
         GVL_TOKEN_OUTSIDE_ENTRY,
         FORGOTTEN_HANDLE,
         GUARD_ACROSS_RUBY,
+        DROP_IN_PROTECTED_CALL,
     ]);
     lint_store.register_late_lint_pass(Box::new(|_| Box::new(NupurLints)));
 }
@@ -336,6 +337,7 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
     ) {
         value_on_heap::check_fn(cx, kind, decl, body, span, did);
         no_unwind_site::check_fn(cx, kind, body, span, did);
+        protected::check_fn(cx, kind, body, did);
     }
 
     fn check_path(&mut self, cx: &LateContext<'tcx>, path: &Path<'tcx>, hir_id: HirId) {

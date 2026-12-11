@@ -138,7 +138,8 @@ Breaking - what an extension must change:
   (`&Ruby`): `call(&ruby, |p| ...)`, and `keeping_errinfo` is safe. `call`
   stays `unsafe` for the one contract no type holds: its closure owns
   nothing a raise would `longjmp` over undropped. The new lint
-  `drop_in_protected_call` holds the closures Nupur passes it.
+  `drop_in_protected_call` holds the closures Nupur passes it and the
+  functions that take `&Protected`.
 - `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
   `Caught::Jump`, `pending_exit` and `resume`, in place of a `c_int`. A
   protected call may answer with any `Plain` type: a `Copy` one, or a

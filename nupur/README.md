@@ -129,7 +129,8 @@ itself:
   is never dropped: undefined behaviour, not a leak alone. No type can
   refuse one, so `nupur_sys::protect::call` is `unsafe`, and
   `drop_in_protected_call` reports such a value made in a closure the
-  layer passes to it.
+  layer passes to it or in a function taking its token (`&Protected`), and
+  a call passed what it cannot read.
 - **That `nupur_sys`'s own code keeps the layer's rules.** It is the one
   crate that can name rb-sys, so inside it the raise, GVL and integer rules
   are lints (`raising_call_outside_protect`, `ffi_without_gvl_proof`,
