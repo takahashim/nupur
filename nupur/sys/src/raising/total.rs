@@ -68,8 +68,8 @@ pub fn rb_str_locktmp(_: &Protected, s: Str) -> LockedStr {
 /// `rb_str_new`, inside the protection.
 #[inline(always)]
 pub fn rb_str_new(_: &Protected, bytes: CBytes<'_>) -> Str {
-    // SAFETY: `bytes` valid for its length (or none, for a String left
-    // unwritten), by its type; the token is the protection and the GVL.
+    // SAFETY: `bytes` valid for its length, by its type; the token is the
+    // protection and the GVL.
     unsafe { FromC::from_c(rb_sys::rb_str_new(bytes.ptr(), bytes.len().get())) }
 }
 
@@ -151,8 +151,8 @@ pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Int {
 }
 
 /// `rb_str_encode` to the encoding `to`, inside the protection, with
-/// `ecflags` and no options (`ecopts` is nil: any other value is not an
-/// options Hash the C would crash on). Runs Ruby's converters.
+/// `ecflags` and no options (`ecopts` is nil, which the C accepts; any other
+/// value that is not an options Hash would crash it). Runs Ruby's converters.
 #[inline(always)]
 pub fn rb_str_encode(_: &Protected, s: Str, to: Enc, ecflags: core::ffi::c_int) -> Str {
     // SAFETY: a String, an Encoding object made of `to`, and nil for the

@@ -38,14 +38,13 @@ pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool 
 /// # Safety
 /// `hash` is one no Ruby code can have frozen or be walking - a Hash made
 /// just now, or hidden from Ruby until it is whole: the C inserts without
-/// checking either, and does not stop a write to a frozen Hash. And no key
-/// runs Ruby code as it is hashed or compared (`hash`, `eql?`): a Symbol, or
-/// a String of the String class itself - which Ruby hashes in C - because
-/// code run midway could freeze or walk the Hash, or write into it.
+/// checking either, and does not stop a write to a frozen Hash.
 ///
-/// A key that is not one Ruby hashes in C is refused before anything is
-/// inserted ([`Refused::NotPlainKey`]), which the caller's contract no
-/// longer has to hold.
+/// A key that runs Ruby code as it is hashed or compared (`hash`, `eql?`) is
+/// refused before anything is inserted ([`Refused::NotPlainKey`]): only a
+/// Symbol, a Fixnum, or a String of the String class itself - which Ruby
+/// hashes in C - goes in, so no code run midway can freeze or walk the Hash,
+/// or write into it. The caller's contract has no part in that.
 #[inline(always)]
 pub unsafe fn rb_hash_bulk_insert(
     _: &Protected,
