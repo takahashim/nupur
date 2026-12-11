@@ -71,24 +71,31 @@ pub(crate) fn binary_str_new(ruby: &Ruby, bytes: &[u8]) -> Result<RString, Error
     Ok(RString::from_proof(v))
 }
 
-/// A UTF-8 String of `len` bytes whose content is NOT written:
-/// `rb_utf8_str_new(NULL, len)`, which raises `NoMemoryError`. What
-/// `string::utf8_str_filled` writes in place.
-///
-/// # Safety
-/// Before Ruby code can see the String, every one of its `len` bytes is
-/// written or its length set to 0: its buffer holds whatever the allocation
-/// held.
+/// A hidden UTF-8 String of `len` bytes, none written yet
+/// (`nupur_sys::unfilled`): `rb_utf8_str_new(NULL, len)`, which raises
+/// `NoMemoryError`. What `string::utf8_str_filled` writes in place.
 #[inline]
-pub(crate) unsafe fn utf8_str_unwritten(ruby: &Ruby, len: usize) -> Result<RString, Error> {
-    let gvl = ruby.sys();
-    // SAFETY: the caller's contract: the String is written, or emptied,
-    // before Ruby code can see it.
-    let v = call_allocating(gvl, |inside| unsafe {
-        nupur_sys::raising::rb_utf8_str_new_unwritten(inside, len)
+pub(crate) fn unfilled_str(
+    ruby: &Ruby,
+    len: usize,
+) -> Result<nupur_sys::unfilled::UnfilledStr, Error> {
+    call_allocating(ruby.sys(), |inside| {
+        nupur_sys::unfilled::UnfilledStr::make(inside, len)
     })?
-    .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
-    Ok(RString::from_proof(v))
+    .into_option()
+    .ok_or_else(|| crate::rb::error::arg_error("string too large"))
+}
+
+/// `str` shown as a String, once every byte is written: `Err` with it
+/// still hidden when one is not. Showing raises `NoMemoryError`, as
+/// [`reveal`] does, which leaves it hidden.
+#[inline]
+pub(crate) fn finish_unfilled(
+    str: nupur_sys::unfilled::UnfilledStr,
+    ruby: &Ruby,
+) -> Result<Result<RString, Error>, nupur_sys::unfilled::UnfilledStr> {
+    str.finish(ruby.sys())
+        .map(|shown| shown.map(RString::from_proof).map_err(error_of))
 }
 
 /// `rb_enc_interned_str` of `bytes` in `enc`: raises `NoMemoryError`.

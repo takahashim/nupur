@@ -93,40 +93,27 @@ pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
 pub(crate) fn shareable_walk(v: Value) -> Result<bool, Error> {
     let gvl_of = v.as_sys();
     let gvl = gvl_of.ruby();
+    let handle = v;
     let v = v.as_sys();
-    call_allocating(gvl, |inside| unsafe {
+    call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_ractor_shareable_p_continue(inside, v)
-    })
+    })?
+    .map_err(|why| refusal(handle, why))
 }
 
-/// The longest class name [`with_classname`] hands on; a longer one is cut.
-const CLASSNAME_MAX: usize = 128;
-
-/// `rb_obj_classname`: the name of `v`'s class, handed to `f` as bytes. Raises
-/// `NoMemoryError`: an anonymous class's name (`#<Class:0x...>`) is a String
-/// made on each call, referenced by nothing once the call returns - so `f`
-/// is handed a copy, up to [`CLASSNAME_MAX`] bytes, and may do anything.
+/// `rb_obj_classname`: the name of `v`'s class, handed to `f` as bytes - a
+/// copy, cut at `nupur_sys`' `ClassName::MAX` bytes, so `f` may do
+/// anything. Raises `NoMemoryError`: an anonymous class's name
+/// (`#<Class:0x...>`) is a String made on each call.
 pub(crate) fn with_classname<R>(v: Value, f: impl FnOnce(&[u8]) -> R) -> Result<R, Error> {
     let gvl_of = v.as_sys();
     let gvl = gvl_of.ruby();
+    let handle = v;
     let v = v.as_sys();
-    let p = call_allocating(gvl, |inside| unsafe {
+    let name = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_obj_classname(inside, v)
-    })?;
-    if p.is_null() {
-        return Ok(f(b"Object"));
-    }
-    /* Copied out at once, before `f` runs: the name may be a temporary
-     * String nothing references, which a collection `f` set off could free.
-     * A name past the buffer is cut - it is written into a message. */
-    let mut buf = [0u8; CLASSNAME_MAX];
-    // SAFETY: a NUL-terminated C string owned by the class or by that
-    // temporary String, read and copied here with nothing run between.
-    let name = unsafe { core::ffi::CStr::from_ptr(p) }.to_bytes();
-    /* At a character boundary, so a cut name ends in a whole character. */
-    let n = crate::msg::floor_char_boundary(name, CLASSNAME_MAX);
-    if let (Some(d), Some(s)) = (buf.get_mut(..n), name.get(..n)) {
-        d.copy_from_slice(s);
-    }
-    Ok(f(buf.get(..n).unwrap_or_default()))
+    })?
+    .map_err(|why| refusal(handle, why))?;
+    let name = name.as_bytes();
+    Ok(f(if name.is_empty() { b"Object" } else { name }))
 }

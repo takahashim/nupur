@@ -264,12 +264,15 @@ pub(crate) fn run_ops(
                                 .and_then(|p| p.checked_mul(2))
                                 .ok_or(NOT_HELD)?;
                             let from = on.take(n)?;
-                            let hs = c::rb_hash_new_capa(inside, nupur_sys::int::capacity(n / 2));
                             let pairs =
                                 nupur_sys::c_args::CPairs::from_raw_parts(ptr(&on, from), n)
                                     .ok_or(Halt::Refused("makes a Hash too large"))?;
-                            c::rb_hash_bulk_insert(inside, pairs, hs)
-                                .map_err(|_| Halt::NotPlainKey)?;
+                            let hs = c::rb_hash_new_of_pairs(
+                                inside,
+                                nupur_sys::int::capacity(n / 2),
+                                pairs,
+                            )
+                            .map_err(|_| Halt::NotPlainKey)?;
                             on.top = from;
                             if unique && nupur_sys::non_raising::hash_len(hs) != n / 2 {
                                 /* Pushed, as the run stops. */

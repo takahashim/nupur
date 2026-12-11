@@ -1,38 +1,21 @@
-//! The calls whose precondition only the caller can state - raw memory, a
-//! callback, an object nothing else holds, a name's kind - so each is an
-//! `unsafe fn` with its contract. The list to shrink: a contract that a type
-//! or a check can take over moves out of here.
+//! The calls whose precondition only the caller can state - a callback and
+//! the data it is handed, a class and size fit for a data type - so each is
+//! an `unsafe fn` with its contract. The list to shrink: a contract that a
+//! type or a check can take over moves out of here. The crate-private ones
+//! are each called by the one type that holds their contract (`Hidden`,
+//! `UnfilledStr`, `ValueStack`).
 
 use super::*;
 
 raising! {
     fn rb_data_typed_object_zalloc(klass: Cls, size: size_t, type_: &'static DataType) -> Value;
     fn rb_hash_foreach(hash: Hsh, each: HashEach, arg: *mut c_void);
-    fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
 }
 
-unsafe extern "C" {
-    /* Ruby's `rb_ractor_shareable_p` is inline in its header, and this, the
-     * walk it falls back on, is declared only inside it: rb-sys binds
-     * neither. C's `bool` is Rust's. */
-    #[link_name = "rb_ractor_shareable_p_continue"]
-    fn ractor_shareable_p_continue(obj: VALUE) -> bool;
-}
-
-/// `rb_ractor_shareable_p_continue`, inside the protection: the walk of an
-/// object not marked shareable, which marks what it finds shareable.
-///
-/// # Safety
-/// `obj` and everything it reaches is not hidden; the walk reads their
-/// classes. It runs no Ruby: an unfrozen object ends it.
-#[inline(always)]
-pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool {
-    // SAFETY: the caller's (the module's contract); the token is the
-    // protection and the GVL.
-    unsafe { ractor_shareable_p_continue(obj.into_c()) }
-}
-
-/// `rb_hash_bulk_insert`, inside the protection.
+/// `rb_hash_bulk_insert`, inside the protection. Crate-private: a Hash
+/// filled whole before Ruby code can see it is
+/// [`rb_hash_new_of_pairs`](super::rb_hash_new_of_pairs)'s, or a
+/// [`Hidden`](crate::hidden::Hidden) Hash's.
 ///
 /// # Safety
 /// `hash` is one no Ruby code can have frozen or be walking - a Hash made
@@ -45,7 +28,7 @@ pub unsafe fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> bool 
 /// hashes in C - goes in, so no code run midway can freeze or walk the Hash,
 /// or write into it. The caller's contract has no part in that.
 #[inline(always)]
-pub unsafe fn rb_hash_bulk_insert(
+pub(crate) unsafe fn rb_hash_bulk_insert(
     _: &Protected,
     pairs: CPairs<'_>,
     hash: Hsh,
@@ -62,7 +45,8 @@ pub unsafe fn rb_hash_bulk_insert(
 
 /// `rb_utf8_str_new(NULL, len)`, inside the protection: a UTF-8 String of
 /// `len` bytes left unwritten - `None` for a length a `long` cannot hold, with
-/// nothing made.
+/// nothing made. Crate-private: an
+/// [`UnfilledStr`](crate::unfilled::UnfilledStr)'s, which hides it at once.
 ///
 /// # Safety
 /// Before Ruby code can see the String, every one of its `len` bytes is
@@ -72,7 +56,7 @@ pub unsafe fn rb_hash_bulk_insert(
 /// and everything that reads it): Ruby would cache the answer for the
 /// garbage, and keep it after the bytes are written.
 #[inline(always)]
-pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str> {
+pub(crate) unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str> {
     let len = crate::int::Length::new(len)?;
     // SAFETY: a null pointer is what the C takes for an unwritten String; the
     // caller's contract for what follows; the token is the protection and the

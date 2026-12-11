@@ -174,3 +174,81 @@ pub fn rb_check_typeddata(
     // protection and the GVL.
     Ok(unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) })
 }
+
+unsafe extern "C" {
+    /* Ruby's `rb_ractor_shareable_p` is inline in its header, and this, the
+     * walk it falls back on, is declared only inside it: rb-sys binds
+     * neither. C's `bool` is Rust's. */
+    #[link_name = "rb_ractor_shareable_p_continue"]
+    fn ractor_shareable_p_continue(obj: VALUE) -> bool;
+}
+
+/// `rb_ractor_shareable_p_continue`, inside the protection: the walk of an
+/// object not marked shareable, which marks what it finds shareable. It runs
+/// no Ruby: an unfrozen object ends it, where `rb_ractor_make_shareable`
+/// would call its `#freeze`. [`Refused::NoClass`], and nothing walked, for a
+/// hidden `obj`.
+///
+/// What the walk reaches from a visible object is what `Ractor.shareable?`
+/// reaches from it, which Ruby code calls on any object: a hidden object
+/// nothing else refers to ([`Hidden`](crate::hidden::Hidden)'s) is not
+/// among it.
+#[inline(always)]
+pub fn rb_ractor_shareable_p_continue(_: &Protected, obj: Value) -> Result<bool, Refused> {
+    classed(obj)?;
+    // SAFETY: a value with a class (above), walked as `Ractor.shareable?`
+    // walks one; the token is the protection and the GVL.
+    Ok(unsafe { ractor_shareable_p_continue(obj.into_c()) })
+}
+
+/// A class's name as [`rb_obj_classname`] copies it out: at most
+/// [`ClassName::MAX`] bytes, a longer one cut at a character boundary.
+#[derive(Clone, Copy)]
+pub struct ClassName {
+    bytes: [u8; ClassName::MAX],
+    len: usize,
+}
+
+impl ClassName {
+    /// The longest name kept: it is written into a message.
+    pub const MAX: usize = 128;
+
+    /// The name's bytes; empty when the C made none.
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        self.bytes.get(..self.len).unwrap_or_default()
+    }
+}
+
+/// `rb_obj_classname`, inside the protection: the name of `obj`'s class,
+/// copied out before anything else runs - an anonymous class's
+/// (`#<Class:0x...>`) is a String made by the call, which nothing refers to
+/// once it returns. [`Refused::NoClass`] for a hidden `obj`: the C would
+/// read the class it has none of.
+#[inline(always)]
+pub fn rb_obj_classname(_: &Protected, obj: Value) -> Result<ClassName, Refused> {
+    classed(obj)?;
+    // SAFETY: a value with a class (above); the token is the protection and
+    // the GVL.
+    let p = unsafe { rb_sys::rb_obj_classname(obj.into_c()) };
+    let mut out = ClassName {
+        bytes: [0; ClassName::MAX],
+        len: 0,
+    };
+    if p.is_null() {
+        return Ok(out);
+    }
+    // SAFETY: a NUL-terminated C string, owned by the class or by the String
+    // the call made, read and copied here with nothing run between.
+    let name = unsafe { core::ffi::CStr::from_ptr(p) }.to_bytes();
+    let mut n = name.len().min(ClassName::MAX);
+    /* At a character boundary, so a cut name ends in a whole character. */
+    while n > 0 && name.get(n).is_some_and(|&b| (b & 0xC0) == 0x80) {
+        n -= 1;
+    }
+    if let (Some(d), Some(s)) = (out.bytes.get_mut(..n), name.get(..n)) {
+        d.copy_from_slice(s);
+        out.len = n;
+    }
+    Ok(out)
+}

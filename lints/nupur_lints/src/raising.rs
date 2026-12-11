@@ -111,8 +111,13 @@ const PROTECT: &[&str] = &[
 const RAISING_WRAPPERS: &str = "nupur_sys::raising::";
 
 /// What else in `nupur_sys` takes the protection's token and makes the raising
-/// calls itself: a hidden object's operations (`Hidden`).
-const RAISING_HELPERS: &str = "nupur_sys::hidden::";
+/// calls itself: a hidden object's operations (`Hidden`), a String made
+/// unwritten (`UnfilledStr`), the machine's stack (`ValueStack`).
+const RAISING_HELPERS: &[&str] = &[
+    "nupur_sys::hidden::",
+    "nupur_sys::unfilled::",
+    "nupur_sys::value_stack::",
+];
 
 /// The module of those wrappers, and the self-test's stand-in: each one there
 /// must wrap a call that can raise.
@@ -243,7 +248,7 @@ fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>)
             Some(path)
                 if rb_sys_function(&path).is_some_and(may_raise)
                     || path.starts_with(RAISING_WRAPPERS)
-                    || path.starts_with(RAISING_HELPERS) =>
+                    || RAISING_HELPERS.iter().any(|h| path.starts_with(h)) =>
             {
                 ControlFlow::Break(())
             }

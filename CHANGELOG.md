@@ -33,6 +33,14 @@ Breaking - what an extension must change:
   `reveal(gvl)` and `bulk_insert_then_reveal(gvl, pairs)` take no class, so
   a hidden object is shown only as what it was. `raising::rb_obj_reveal` is
   no longer public: `Hidden` is the one way to show an object.
+- `nupur_sys::raising`: four contracts are closed.
+  `rb_obj_classname` and `rb_ractor_shareable_p_continue` are `guarded`:
+  safe, `Refused::NoClass` for a hidden object. `rb_obj_classname` answers
+  a `ClassName`, the name copied out at once and cut at 128 bytes.
+  `rb_hash_bulk_insert` is no longer public: use `rb_hash_new_of_pairs` or
+  a `Hidden` Hash. `rb_utf8_str_new_unwritten` is no longer public either:
+  `nupur_sys::unfilled::UnfilledStr` makes the String hidden, is written by
+  `push` and is shown by `finish` only once every byte is written.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
