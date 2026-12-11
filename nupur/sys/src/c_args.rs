@@ -145,6 +145,37 @@ impl<'a> CArgs<'a> {
     }
 }
 
+/// Text and its length as a `long`: the bytes of a `&str`, so UTF-8 by
+/// their type, and whether they are all ASCII - what a String made of them
+/// is marked ([`rb_utf8_str_new_text`](crate::raising::rb_utf8_str_new_text)).
+#[derive(Clone, Copy)]
+pub struct CText<'a> {
+    bytes: CBytes<'a>,
+    ascii: bool,
+}
+
+impl<'a> CText<'a> {
+    /// `text` as a call takes it, or `None` for a length a `long` cannot
+    /// hold.
+    #[inline(always)]
+    pub fn new(text: &'a str) -> Option<CText<'a>> {
+        Some(CText {
+            bytes: CBytes::new(text.as_bytes())?,
+            ascii: text.is_ascii(),
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn bytes(self) -> CBytes<'a> {
+        self.bytes
+    }
+
+    #[inline(always)]
+    pub(crate) fn ascii(self) -> bool {
+        self.ascii
+    }
+}
+
 /// Bytes and their length as a `long`, for a call that takes
 /// `(const char *ptr, long len)`.
 #[derive(Clone, Copy)]
@@ -196,6 +227,47 @@ impl<'a> AsciiName<'a> {
     }
 }
 
+/// A type C sees as one `VALUE`: a method's receiver, arguments and result
+/// in a trampoline's signature ([`MethodFn`]).
+///
+/// # Safety
+///
+/// The type is `repr(transparent)` over [`Value`] (or is it), so a function
+/// of it is called as one of `VALUE`.
+pub unsafe trait ValueWord: Copy {}
+
+// SAFETY: itself.
+unsafe impl ValueWord for Value {}
+
+/// A type C sees as one `VALUE *`: an arity -1 method's argument array.
+///
+/// # Safety
+///
+/// The type is `repr(transparent)` over `*const` a [`ValueWord`].
+pub unsafe trait ArgvWord {}
+
+/// A constructor of [`MethodFn`] for each fixed arity: `f` takes the
+/// receiver and that many arguments, each a [`ValueWord`].
+macro_rules! fixed {
+    ($($name:ident $n:literal ($($a:ident),*);)*) => {$(
+        #[doc = concat!("`f`, a method of arity ", stringify!($n), ": the receiver and ", stringify!($n), " arguments.")]
+        #[inline(always)]
+        pub fn $name<V: ValueWord>(f: extern "C" fn(V $(, fixed!(@v $a V))*) -> V) -> MethodFn {
+            // SAFETY: `V` is one `VALUE` to C (`ValueWord`'s contract), so
+            // `f` has this arity's C signature; a function pointer of one
+            // width, cast to the generic type Ruby takes.
+            let ptr = unsafe {
+                core::mem::transmute::<
+                    extern "C" fn(V $(, fixed!(@v $a V))*) -> V,
+                    unsafe extern "C" fn() -> rb_sys::VALUE,
+                >(f)
+            };
+            MethodFn { ptr, arity: $n }
+        }
+    )*};
+    (@v $a:ident $v:ident) => { $v };
+}
+
 /// A method's function and its arity, as `rb_define_method` takes them: a
 /// function Ruby calls with `arity` arguments, in the C signature that
 /// arity has (`-1`: `(int argc, VALUE *argv, VALUE self)`).
@@ -206,23 +278,27 @@ pub struct MethodFn {
 }
 
 impl MethodFn {
-    /// `ptr`, a function of `arity`'s signature.
-    ///
-    /// # Safety
-    /// `ptr` is a function Ruby may call with `arity` arguments in the C
-    /// signature that arity has: for `n >= 0`, a receiver and `n` `VALUE`s;
-    /// for `-1`, `(int argc, VALUE *argv, VALUE self)`.
+    fixed! {
+        fixed0 0 ();
+        fixed1 1 (a0);
+        fixed2 2 (a0, a1);
+        fixed3 3 (a0, a1, a2);
+        fixed4 4 (a0, a1, a2, a3);
+    }
+
+    /// `f`, a method of arity -1: `(int argc, VALUE *argv, VALUE self)`.
     #[inline(always)]
-    pub unsafe fn new(ptr: unsafe extern "C" fn() -> Value, arity: c_int) -> MethodFn {
-        // SAFETY: the same function pointer; `Value` is `repr(transparent)`
-        // over `VALUE`, which is what C sees it return.
+    pub fn argv<V: ValueWord, A: ArgvWord>(f: extern "C" fn(c_int, A, V) -> V) -> MethodFn {
+        // SAFETY: `V` is one `VALUE` to C and `A` one `VALUE *` (their
+        // traits' contracts), so `f` has arity -1's C signature; a function
+        // pointer of one width, cast to the generic type Ruby takes.
         let ptr = unsafe {
             core::mem::transmute::<
-                unsafe extern "C" fn() -> Value,
+                extern "C" fn(c_int, A, V) -> V,
                 unsafe extern "C" fn() -> rb_sys::VALUE,
-            >(ptr)
+            >(f)
         };
-        MethodFn { ptr, arity }
+        MethodFn { ptr, arity: -1 }
     }
 
     #[inline(always)]

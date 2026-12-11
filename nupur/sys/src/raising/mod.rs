@@ -27,7 +27,7 @@
 #![allow(clippy::missing_safety_doc)]
 use core::ffi::{c_int, c_void};
 
-use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
+use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CText, CValues, MethodFn};
 use crate::data_type::DataType;
 use crate::kind::OwnedIvar;
 use crate::non_raising::{

@@ -4,7 +4,7 @@
 //! ([`utf8_str_from_slices`]) - and a frozen, interned name
 //! ([`interned_utf8_trusting`]).
 
-#![allow(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use crate::rb::{Error, RString, Ruby, Value};
 
@@ -17,12 +17,7 @@ use crate::rb::{Error, RString, Ruby, Value};
 /// `as_str`, `core::str::from_utf8`); bytes it has not are
 /// [`utf8_str_trusting`]'s.
 pub fn utf8_str(ruby: &Ruby, text: &str) -> Result<RString, Error> {
-    let s = crate::raw::utf8_str_new(ruby, text.as_bytes())?;
-    // SAFETY: `s` was made just now from `text`'s bytes and is referenced
-    // only from this frame; a `&str` is valid UTF-8, all ASCII when
-    // `is_ascii` says so.
-    unsafe { nupur_sys::non_raising::str_mark_coderange(s.proof(), text.is_ascii()) };
-    Ok(s)
+    crate::raw::utf8_text_new(ruby, text)
 }
 
 /// A UTF-8 String holding a copy of `bytes`, which the caller holds to be

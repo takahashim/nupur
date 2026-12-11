@@ -13,6 +13,19 @@ pub(crate) fn utf8_str_new(ruby: &Ruby, bytes: &[u8]) -> Result<RString, Error> 
     Ok(RString::from_proof(v))
 }
 
+/// `rb_utf8_str_new` of `text`, marked valid UTF-8 (`7BIT` when all
+/// ASCII) as it is made: a `&str` is UTF-8 by its type, so Ruby never scans
+/// it. Raises `NoMemoryError`.
+#[inline]
+pub(crate) fn utf8_text_new(ruby: &Ruby, text: &str) -> Result<RString, Error> {
+    let t = nupur_sys::c_args::CText::new(text)
+        .ok_or_else(|| crate::rb::error::arg_error("string too large"))?;
+    let v = call_allocating(ruby.sys(), |inside| {
+        nupur_sys::raising::rb_utf8_str_new_text(inside, t)
+    })?;
+    Ok(RString::from_proof(v))
+}
+
 /// [`utf8_str_new`] of each of `texts` into `out`, in one protected call:
 /// the String of `texts[i]` in `out[i]`. Every length is checked before the
 /// call, so the call makes Strings and nothing else; a `NoMemoryError`

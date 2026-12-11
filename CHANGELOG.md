@@ -47,6 +47,14 @@ Breaking - what an extension must change:
   of the visit and puts it there. `HashEach`, `CallbackData` and
   `callback_data` are gone. `protect::call_with` lends the closure a
   `&mut` of the caller's state.
+- `nupur_sys::c_args::MethodFn::new` is gone: `MethodFn::fixed0` to
+  `fixed4` and `MethodFn::argv` take the trampoline by its type, over any
+  `ValueWord` (a type `repr(transparent)` over `Value`, an `unsafe trait`
+  implemented once) and, for `argv`, an `ArgvWord`.
+- `nupur_sys::raising::rb_utf8_str_new_text` makes a String of a `CText`
+  (a `&str`'s bytes) and marks its coderange as it is made;
+  `non_raising::str_mark_coderange`, `rb_obj_hide` and
+  `str_empty_unfrozen` are no longer public.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

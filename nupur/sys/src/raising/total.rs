@@ -179,6 +179,19 @@ pub fn rb_str_encode(_: &Protected, s: Str, to: Enc, ecflags: core::ffi::c_int) 
     }
 }
 
+/// `rb_utf8_str_new` of `text`, inside the protection, its coderange marked
+/// `VALID` (`7BIT` when all ASCII): text a `&str` lent is UTF-8 by its type,
+/// so Ruby never scans it to find out. Marked as it is made, while only
+/// this call holds the String.
+#[inline(always)]
+pub fn rb_utf8_str_new_text(inside: &Protected, text: CText<'_>) -> Str {
+    let s = rb_utf8_str_new(inside, text.bytes());
+    // SAFETY: the String made just now, which nothing else holds; its bytes
+    // are `text`'s, UTF-8 by `CText`'s making (all ASCII when it says so).
+    unsafe { crate::non_raising::str_mark_coderange(s, text.ascii()) };
+    s
+}
+
 /// A panic caught in [`rb_hash_foreach`]'s visit, for the caller to resume
 /// once the C frames are gone.
 pub type Panic = Box<dyn core::any::Any + Send + 'static>;
