@@ -31,20 +31,16 @@ use rustc_middle::ty::{self, TypeVisitableExt};
 use rustc_span::def_id::LocalDefId;
 
 use crate::DROP_IN_PROTECTED_CALL;
-use crate::paths::{ClosureArg, closure_arg, is_extension, path_of};
-use crate::raising::CALL;
-
-/// `nupur_sys`'s own protected calls, beside nupur's ([`CALL`]).
-const SYS_CALL: &[&str] = &["nupur_sys::protect::call", "nupur_sys::protect::call_with"];
-
-/// The protection's token, which only a protected call lends.
-const PROTECTED: &str = "nupur_sys::protect::Protected";
+use crate::paths::{
+    ClosureArg, PROTECTED, PROTECTED_CALLS, SYS_PROTECTED_CALLS, closure_arg, is_extension, path_of,
+};
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     if !is_extension(cx) {
         return;
     }
-    let Some((path, arg)) = closure_arg(cx, expr, CALL).or_else(|| closure_arg(cx, expr, SYS_CALL))
+    let Some((path, arg)) = closure_arg(cx, expr, PROTECTED_CALLS)
+        .or_else(|| closure_arg(cx, expr, SYS_PROTECTED_CALLS))
     else {
         return;
     };

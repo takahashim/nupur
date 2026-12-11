@@ -20,23 +20,11 @@ use rustc_lint::LateContext;
 use rustc_span::Span;
 
 use crate::paths::{
-    BYTES_LENDING_METHODS, CALLERS_RUBY_RUNNERS, ClosureArg, GVL_RELEASED_CALLS, callee,
-    closure_arg, in_ruby_free_crate, is_extension, module_of, ours, path_of, within,
+    BYTES_LENDING_METHODS, CALLERS_RUBY_RUNNERS, ClosureArg, GVL_RELEASED_CALLS, RUBY_FREE_MODULES,
+    RUNS_RUBY_HELPERS, RUNS_RUBY_WRAPPERS, callee, closure_arg, in_ruby_free_crate, is_extension,
+    module_of, ours, path_of, within,
 };
 use crate::{RUBY_IN_GVL_RELEASED_BODY, RUBY_IN_RUBY_FREE_MODULE, RUNS_CALLERS_RUBY};
-
-/// The layer's Ruby-free modules: the checked copy, which Miri runs without
-/// a Ruby and which sits beside the Ruby layer in its crate, and the
-/// fallible allocation that copy is made by.
-/// `lint_probe::ruby_free` stands in for one in the layer's self-test.
-/// `Cancel::requested` is one atomic load, the one thing a cancellable
-/// GVL-released body is lent to call.
-const RUBY_FREE_MODULES: &[&str] = &[
-    "nupur::utf8_copy",
-    "nupur::heap",
-    "nupur::gvl::requested",
-    "nupur::lint_probe::ruby_free",
-];
 
 fn in_ruby_free_module(path: &str) -> bool {
     RUBY_FREE_MODULES.iter().any(|m| within(path, m))
@@ -129,13 +117,6 @@ fn check_layer_calls<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         }
     }
 }
-
-/// The module of `nupur_sys`'s wrappers that run the caller's Ruby.
-const RUNS_RUBY_WRAPPERS: &str = "nupur_sys::raising::runs_ruby::";
-
-/// `nupur_sys`'s functions outside that module that run the caller's Ruby:
-/// a data class's definition, which runs the `inherited` hook.
-const RUNS_RUBY_HELPERS: &[&str] = &["nupur_sys::typed::define"];
 
 /// The calls that run the caller's Ruby code: Ruby's C API that converts or
 /// calls (`to_s`, `to_str`, a method, a block) - rb-sys's own, by name, or

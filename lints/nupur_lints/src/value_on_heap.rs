@@ -45,7 +45,7 @@ use std::collections::HashSet;
 /// A type that keeps a value where the GC sees it by other means: the
 /// crate's `Opaque`, a value registered as a mark root.
 fn shields(cx: &LateContext<'_>, did: DefId) -> bool {
-    crate::paths::local_or_layer(cx, did) && cx.tcx.item_name(did).as_str() == "Opaque"
+    crate::paths::path_of(cx, did) == crate::paths::OPAQUE
 }
 
 /// A std type whose contents live in a heap allocation.
@@ -76,14 +76,9 @@ fn heap_container<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
     )
 }
 
-/// `nupur_sys`'s own value types, which hold a `VALUE` and implement no
-/// trait of the layer's: a value, and a slot's `Root` (marked only in the
-/// slot of the object that holds it, so no more to be kept elsewhere).
-const SYS_VALUES: &[&str] = &["nupur_sys::value::Value", "nupur_sys::value::Root"];
-
 fn is_ruby_value<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>, repr: Option<DefId>) -> bool {
     if let ty::Adt(adt, _) = ty.kind()
-        && SYS_VALUES.contains(&crate::paths::path_of(cx, adt.did()).as_str())
+        && crate::paths::SYS_VALUES.contains(&crate::paths::path_of(cx, adt.did()).as_str())
     {
         return true;
     }

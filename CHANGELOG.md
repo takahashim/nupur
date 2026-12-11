@@ -4,6 +4,10 @@
 
 Breaking - what an extension must change:
 
+- `nupur_lints` fails the build on a name in `dylint.toml`'s
+  `no_unwind_guards` or `guard_types` that the extension's crate defines
+  nothing at (`stale_lint_name`): such a name matched nothing, and what it
+  named went unchecked. Name each item where it is now.
 - `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
   refuses a name bound already, as `rb_define_class_under` would otherwise
   answer the class there (`String` under `Object`) for wrapped objects.

@@ -15,7 +15,7 @@ use rustc_lint::LateContext;
 use rustc_span::Span;
 
 use crate::DISCARDED_RUBY_ERROR;
-use crate::paths::{callee, is_extension, path_of};
+use crate::paths::{RUBY_ERRORS, callee, is_extension, path_of};
 
 /// The methods that answer a `Result` without its error.
 const DISCARDING: &[&str] = &[
@@ -45,10 +45,6 @@ fn is_ruby_result<'tcx>(cx: &LateContext<'tcx>, ty: rustc_middle::ty::Ty<'tcx>) 
     }
     args.types().nth(1).is_some_and(|e| is_ruby_error(cx, e))
 }
-
-/// The errors that carry a raise or an exit: Nupur's `Error`, and what
-/// `nupur_sys::protect::call` comes back with before Nupur makes it one.
-const RUBY_ERRORS: &[&str] = &["nupur::rb::error::Error", "nupur_sys::protect::Caught"];
 
 /// Whether `ty` is one of [`RUBY_ERRORS`] itself.
 fn is_ruby_error<'tcx>(cx: &LateContext<'tcx>, ty: rustc_middle::ty::Ty<'tcx>) -> bool {

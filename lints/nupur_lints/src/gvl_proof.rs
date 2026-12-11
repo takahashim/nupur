@@ -29,40 +29,7 @@ use rustc_lint::LateContext;
 use rustc_middle::ty::{self, Ty};
 
 use crate::FFI_WITHOUT_GVL_PROOF;
-use crate::paths::{NUPUR_SYS, callee, is_layer_crate, local_or_layer, path_of};
-
-/// The layer's handles that exist only where a token or a Ruby value did.
-const PROOF_TYPES: &[&str] = &[
-    "Ruby",
-    "Value",
-    "Encoding",
-    "Typed",
-    "Unwritten",
-    "Protected",
-    /* The GC callbacks' proofs, made only by `nupur_sys`' callbacks. */
-    "Marking",
-    "Freeing",
-    /* `nupur_sys`'s kinds of a value (`Str`, `Ary`, `Flo`): made only of a
-     * `Value`, and holding it. */
-    "Str",
-    "Ary",
-    "Flo",
-    "Hsh",
-    "Int",
-    "Big",
-    "Nsp",
-    "Exc",
-    "Rng",
-    "Sym",
-    "LockedStr",
-    "Hidden",
-    /* `raw`'s Hash hidden from Ruby: made of a Hash, which is a value. */
-    "HiddenHash",
-    /* `nupur_sys::typed`'s handles on an object: made only of a value. */
-    "Obj",
-    "Fresh",
-    "HiddenObj",
-];
+use crate::paths::{NUPUR_SYS, PROOF_TYPES, callee, is_layer_crate, path_of};
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     if !is_layer_crate(cx) {
@@ -122,5 +89,5 @@ fn proves<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
 }
 
 fn is_proof_type(cx: &LateContext<'_>, did: DefId) -> bool {
-    local_or_layer(cx, did) && PROOF_TYPES.contains(&cx.tcx.item_name(did).as_str())
+    PROOF_TYPES.contains(&path_of(cx, did).as_str())
 }

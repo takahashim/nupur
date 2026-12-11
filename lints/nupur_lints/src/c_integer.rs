@@ -29,13 +29,15 @@ use rustc_lint::LateContext;
 use rustc_middle::ty;
 
 use crate::C_INTEGER_OUTSIDE_INT;
-use crate::paths::{in_extension, in_layer, module_of, path_of, within};
+use crate::paths::{
+    C_SIGNATURE_MODULES, INT_MODULE, in_extension, in_layer, module_of, path_of, within,
+};
 
 /// Whether code in `module` is held to the rule: the binding layer and the
 /// extension's crate, bar the module that converts. The self-tests' probes
 /// are in both.
 fn held(module: &str) -> bool {
-    (in_layer(module) || in_extension(module)) && !within(module, "nupur_sys::int")
+    (in_layer(module) || in_extension(module)) && !within(module, INT_MODULE)
 }
 
 /// Whether code in `module` may not name `c_long` / `c_ulong`: [`held`],
@@ -43,9 +45,7 @@ fn held(module: &str) -> bool {
 /// `long`s and all. They still may not cast: the conversions are
 /// `nupur_sys::int`'s.
 fn held_to_naming(module: &str) -> bool {
-    held(module)
-        && !within(module, "nupur_sys::raising")
-        && !within(module, "nupur_sys::non_raising")
+    held(module) && !C_SIGNATURE_MODULES.iter().any(|m| within(module, m))
 }
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
