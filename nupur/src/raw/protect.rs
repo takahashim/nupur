@@ -81,6 +81,30 @@ pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected
     })
 }
 
+/// [`call_allocating`], with `state` lent to `f` as well ([`call_with`]).
+#[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        unraising_call_in_raw,
+        reason = "the C call is `f`'s, which the lint checks where `call_allocating_with` is called"
+    )
+)]
+pub(super) fn call_allocating_with<
+    S: ?Sized,
+    T: nupur_sys::protect::Plain,
+    F: FnOnce(&Protected, &mut S) -> T + Copy,
+>(
+    gvl: &nupur_sys::value::Ruby,
+    state: &mut S,
+    f: F,
+) -> Result<T, Error> {
+    call_with(gvl, state, move |inside, state| {
+        injected_raise(inside);
+        f(inside, state)
+    })
+}
+
 /// The `Err` a protected call's [`Caught`] stands for.
 #[inline]
 pub(super) fn error_of(caught: Caught) -> Error {

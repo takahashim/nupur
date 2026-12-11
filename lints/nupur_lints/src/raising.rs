@@ -135,6 +135,7 @@ const RAW: &[&str] = &["nupur::raw", "nupur::lint_probe::raw"];
 const CALL: &[&str] = &[
     "nupur::raw::protect::call",
     "nupur::raw::protect::call_allocating",
+    "nupur::raw::protect::call_allocating_with",
     "nupur::raw::protect::call_with",
     "nupur::lint_probe::raw::call",
     "nupur::lint_probe::raw::call_protected",

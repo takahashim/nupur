@@ -1,8 +1,8 @@
 //! Fixed buffers of `Copy` values whose slots never written stay
 //! uninitialized: one of thousands on the stack costs nothing to make,
 //! where an initialized one is cleared on every call that makes it.
-//! [`Slots`], filled from the front - a `Machine`'s stack and a `Program`'s
-//! steps (the `machine` feature) - and [`Sparse`], written in any order: a
+//! [`Slots`], filled from the front - a `Program`'s steps (the `machine`
+//! feature) - and [`Sparse`], written in any order: a
 //! [`Table`](crate::stack::Table). Ruby-free: what is kept in one is the
 //! user's to keep where the GC sees it.
 
@@ -26,17 +26,6 @@ impl<T: Copy, const N: usize> Slots<T, N> {
             buf: [const { MaybeUninit::uninit() }; N],
             init: 0,
         }
-    }
-
-    /// The value at `i`, if it was written.
-    #[inline]
-    pub(crate) fn get(&self, i: usize) -> Option<T> {
-        if i >= self.init {
-            return None;
-        }
-        let slot = *self.buf.get(i)?;
-        // SAFETY: below `init`, so written.
-        Some(unsafe { slot.assume_init() })
     }
 
     /// The first `n` values, if they were all written.
@@ -66,25 +55,6 @@ impl<T: Copy, const N: usize> Slots<T, N> {
             self.init = i + 1;
         }
         true
-    }
-
-    /// The buffer, for a writer in place, and how many of its slots are
-    /// written; [`set_init`](Self::set_init) says how many are after.
-    #[inline]
-    pub(crate) fn parts_mut(&mut self) -> (&mut [MaybeUninit<T>; N], usize) {
-        (&mut self.buf, self.init)
-    }
-
-    /// Take the slots below `init` as written, if that is more than are.
-    ///
-    /// # Safety
-    ///
-    /// Every slot below `init` is written.
-    #[inline]
-    pub(crate) unsafe fn set_init(&mut self, init: usize) {
-        if init > self.init && init <= N {
-            self.init = init;
-        }
     }
 }
 
@@ -145,17 +115,13 @@ mod tests {
     #[test]
     fn slots_read_only_what_was_written() {
         let mut s: Slots<u32, 4> = Slots::new();
-        assert_eq!(s.get(0), None);
         assert_eq!(s.prefix(1), None);
         assert!(!s.set(1, 7), "a slot past the first unwritten one");
         assert!(s.set(0, 5) && s.set(1, 6) && s.set(0, 9));
         assert_eq!(s.prefix(2), Some(&[9, 6][..]));
         assert_eq!(s.prefix(3), None);
-        assert_eq!(s.get(2), None);
         assert!(s.set(2, 1) && s.set(3, 2));
         assert!(!s.set(4, 3), "past N");
-        // SAFETY: claims fewer than are written: no change.
-        unsafe { s.set_init(1) };
         assert_eq!(s.prefix(4), Some(&[9, 6, 1, 2][..]));
     }
 

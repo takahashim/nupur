@@ -59,7 +59,7 @@ use crate::encoding::Encoding;
 mod protect;
 #[cfg(feature = "alloc-inject")]
 pub(crate) use protect::set_raise_injector;
-use protect::{call, call_allocating, call_with, error_of};
+use protect::{call, call_allocating, call_allocating_with, call_with, error_of};
 pub(crate) use protect::{keeping_errinfo, pending_exit};
 
 /// Whether a text of `len` bytes has a length a `long` holds:

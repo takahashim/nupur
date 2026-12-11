@@ -34,21 +34,6 @@ impl<'a> CValues<'a> {
         })
     }
 
-    /// `len` values at `ptr`, or `None` for a length a `long` cannot
-    /// hold: never cut short.
-    ///
-    /// # Safety
-    /// `ptr` is valid for reads of `len` values for as long as the result
-    /// is used, and those values are kept where the GC sees them.
-    #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CValues<'a>> {
-        Some(CValues {
-            ptr,
-            len: Length::new(len)?,
-            _slice: PhantomData,
-        })
-    }
-
     #[inline(always)]
     pub(crate) fn len(self) -> Length {
         self.len
@@ -77,25 +62,11 @@ impl<'a> CPairs<'a> {
         CValues::new(pairs).map(CPairs)
     }
 
-    /// `len` values at `ptr`, or `None` for an odd length or one a `long`
-    /// cannot hold: the length is checked as converted, never rounded.
-    ///
-    /// # Safety
-    /// As [`CValues::from_raw_parts`].
-    #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CPairs<'a>> {
-        if !len.is_multiple_of(2) {
-            return None;
-        }
-        // SAFETY: the caller's.
-        unsafe { CValues::from_raw_parts(ptr, len) }.map(CPairs)
-    }
-
     /// The keys: every other value, from the first.
     #[inline(always)]
     pub(crate) fn keys(self) -> impl Iterator<Item = Value> {
-        // SAFETY: `ptr` is valid for `len` values for `'a` (the constructors'
-        // contract), which `Value` is `repr(transparent)` over.
+        // SAFETY: `ptr` is valid for `len` values for `'a` (made of a slice
+        // borrowed for `'a`), which `Value` is `repr(transparent)` over.
         let all = unsafe {
             core::slice::from_raw_parts(self.0.ptr(), crate::int::len(self.0.len().get()))
         };
