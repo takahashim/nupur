@@ -407,6 +407,12 @@ RSpec.describe "nupur" do
   end
 
   describe "a String read in place" do
+    it "holds an Array's capacity to a hint, not the allocation a huge count asks" do
+      [0, 10, 1 << 24, 1 << 40, (1 << 63) - 1, (1 << 64) - 1].each do |n|
+        expect(NupurTest.empty_array(n)).to eq([])
+      end
+    end
+
     it "lends its bytes to a closure that cannot touch Ruby" do
       expect(NupurTest.lent_sum("abc")).to eq(97 + 98 + 99)
       expect(NupurTest.lent_sum("")).to eq(0)
