@@ -29,7 +29,7 @@ use rustc_lint::LateContext;
 use rustc_middle::ty::{self, Ty};
 
 use crate::FFI_WITHOUT_GVL_PROOF;
-use crate::paths::{NUPUR, NUPUR_SYS, callee, path_of};
+use crate::paths::{NUPUR_SYS, callee, is_layer_crate, local_or_layer, path_of};
 
 /// The layer's handles that exist only where a token or a Ruby value did.
 const PROOF_TYPES: &[&str] = &[
@@ -65,8 +65,7 @@ const PROOF_TYPES: &[&str] = &[
 ];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    let krate = cx.tcx.crate_name(rustc_span::def_id::LOCAL_CRATE);
-    if krate.as_str() != NUPUR && krate.as_str() != NUPUR_SYS {
+    if !is_layer_crate(cx) {
         return;
     }
     let Some(did) = callee(cx, expr) else {
@@ -123,5 +122,5 @@ fn proves<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
 }
 
 fn is_proof_type(cx: &LateContext<'_>, did: DefId) -> bool {
-    crate::ours(cx, did) && PROOF_TYPES.contains(&cx.tcx.item_name(did).as_str())
+    local_or_layer(cx, did) && PROOF_TYPES.contains(&cx.tcx.item_name(did).as_str())
 }

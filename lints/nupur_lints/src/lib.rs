@@ -359,13 +359,6 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
     }
 }
 
-/// Whether `did` is the crate being linted's or the binding layer's (the
-/// crate `nupur`, where `ReprValue`, `Payload` and `Opaque` are defined).
-pub fn ours(cx: &LateContext<'_>, did: DefId) -> bool {
-    did.is_local()
-        || [paths::NUPUR, paths::NUPUR_SYS].contains(&cx.tcx.crate_name(did.krate).as_str())
-}
-
 #[derive(Default)]
 struct Traits {
     repr_value: Option<DefId>,
@@ -384,7 +377,7 @@ pub(crate) fn traits<'tcx>(cx: &LateContext<'tcx>) -> (Option<DefId>, Vec<DefId>
         let t = cell.get_or_init(|| {
             let mut t = Traits::default();
             for did in cx.tcx.all_traits_including_private() {
-                if !ours(cx, did) {
+                if !paths::local_or_layer(cx, did) {
                     continue;
                 }
                 match cx.tcx.item_name(did).as_str() {

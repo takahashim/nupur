@@ -220,14 +220,27 @@ pub fn path_of(cx: &LateContext<'_>, did: DefId) -> String {
     parts.join("::")
 }
 
+/// Whether the crate being linted is the binding layer's: `nupur` or
+/// `nupur_sys`.
+pub(crate) fn is_layer_crate(cx: &LateContext<'_>) -> bool {
+    let krate = cx.tcx.crate_name(rustc_span::def_id::LOCAL_CRATE);
+    [NUPUR, NUPUR_SYS].contains(&krate.as_str())
+}
+
+/// Whether `did` is the crate being linted's or the binding layer's (the
+/// crate `nupur`, where `ReprValue`, `Payload` and `Opaque` are defined).
+/// By its definition; [`ours`] is the same question of a path, with the
+/// extension's other crates counted.
+pub(crate) fn local_or_layer(cx: &LateContext<'_>, did: DefId) -> bool {
+    did.is_local() || [NUPUR, NUPUR_SYS].contains(&cx.tcx.crate_name(did.krate).as_str())
+}
+
 /// Whether the crate being linted is the layer's, the extension's or one
 /// of its Ruby-free crates - not a build script or a test target.
 pub(crate) fn is_extension(cx: &LateContext<'_>) -> bool {
     let krate = cx.tcx.crate_name(rustc_span::def_id::LOCAL_CRATE);
     let krate = krate.as_str();
-    [NUPUR, NUPUR_SYS].contains(&krate)
-        || extension() == Some(krate)
-        || ruby_free().iter().any(|r| r == krate)
+    is_layer_crate(cx) || extension() == Some(krate) || ruby_free().iter().any(|r| r == krate)
 }
 
 /// The path of the module the code at `hir_id` is in, crate first.

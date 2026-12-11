@@ -45,7 +45,7 @@ use std::collections::HashSet;
 /// A type that keeps a value where the GC sees it by other means: the
 /// crate's `Opaque`, a value registered as a mark root.
 fn shields(cx: &LateContext<'_>, did: DefId) -> bool {
-    crate::ours(cx, did) && cx.tcx.item_name(did).as_str() == "Opaque"
+    crate::paths::local_or_layer(cx, did) && cx.tcx.item_name(did).as_str() == "Opaque"
 }
 
 /// A std type whose contents live in a heap allocation.
@@ -223,17 +223,15 @@ pub(crate) fn check_item<'tcx>(cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
              * is a value, copied where used, and is left alone. */
             let mut span = item.span;
             let mut local_key = false;
-            if let ty::Adt(adt, args) = ty.kind() {
-                if cx.tcx.item_name(adt.did()).as_str() == "LocalKey"
-                    && matches!(cx.tcx.crate_name(adt.did().krate).as_str(), "std")
-                {
-                    if let Some(inner) = args.types().next() {
-                        ty = inner;
-                        local_key = true;
-                        if let Some(ident) = item.kind.ident() {
-                            span = ident.span;
-                        }
-                    }
+            if let ty::Adt(adt, args) = ty.kind()
+                && cx.tcx.item_name(adt.did()).as_str() == "LocalKey"
+                && matches!(cx.tcx.crate_name(adt.did().krate).as_str(), "std")
+                && let Some(inner) = args.types().next()
+            {
+                ty = inner;
+                local_key = true;
+                if let Some(ident) = item.kind.ident() {
+                    span = ident.span;
                 }
             }
             if is_const && !local_key {
