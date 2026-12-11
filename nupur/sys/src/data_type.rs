@@ -52,7 +52,7 @@ const _: () = assert!(
 /// Nupur's `TypedType::shareable` holds by its bound; without the flag Ruby
 /// refuses to make an object shareable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DataFlags {
+pub(crate) struct DataFlags {
     embeddable: bool,
     shareable: bool,
 }
@@ -76,11 +76,6 @@ impl DataFlags {
             embeddable: self.embeddable,
             shareable: true,
         }
-    }
-
-    /// Whether Ruby may embed the data in the object's own slot.
-    pub const fn is_embeddable(self) -> bool {
-        self.embeddable
     }
 
     /// Whether a frozen object of the type is shareable between Ractors.
@@ -119,7 +114,7 @@ impl DataFlags {
 /// after [`free`](Self::free)): each hook may read `data` as that, and
 /// [`mark`](Self::mark) marks only that object's own slots - live values,
 /// which the mark keeps so.
-pub unsafe trait GcHooks {
+pub(crate) unsafe trait GcHooks {
     /// Mark the object's slots, each through `marking`.
     fn mark(data: NonNull<c_void>, marking: &Marking);
     /// Drop what the data holds, in place, giving back what it reported
@@ -133,7 +128,7 @@ pub unsafe trait GcHooks {
 /// The proof that code runs in a type's mark callback, in Ruby's mark
 /// phase, with the GVL: made only by the callback, and lent to
 /// [`GcHooks::mark`].
-pub struct Marking {
+pub(crate) struct Marking {
     _not_send: PhantomData<*mut ()>,
 }
 
@@ -148,7 +143,7 @@ impl Marking {
             reason = "rb_gc_mark raises NoMemoryError only when the mark stack cannot grow, a longjmp the callback's frames lose nothing to and every C extension's dmark is exposed to alike"
         )
     )]
-    pub fn mark(&self, root: Root) {
+    pub(crate) fn mark(&self, root: Root) {
         // SAFETY: in a mark callback (the token), on a slot of the object
         // (`GcHooks`' contract), which holds a live value or `Qfalse`.
         unsafe { rb_sys::rb_gc_mark(root.as_raw()) }
@@ -157,7 +152,7 @@ impl Marking {
 
 /// The proof that code runs in a type's free callback, on a Ruby thread
 /// with the GVL: made only by the callback, and lent to [`GcHooks::free`].
-pub struct Freeing {
+pub(crate) struct Freeing {
     _not_send: PhantomData<*mut ()>,
 }
 
@@ -166,7 +161,7 @@ impl Freeing {
     /// had reported, as Ruby's own `xfree` does from there. Only ever a
     /// subtraction: a report from here could start a GC.
     #[inline(always)]
-    pub fn give_back(&self, n: usize) {
+    pub(crate) fn give_back(&self, n: usize) {
         if n == 0 {
             return;
         }
@@ -180,7 +175,7 @@ impl Freeing {
 /// The callbacks the GC calls on a type's objects: this module's own, over
 /// a type's [`GcHooks`].
 #[derive(Clone, Copy)]
-pub struct Callbacks {
+pub(crate) struct Callbacks {
     mark: unsafe extern "C" fn(*mut c_void),
     free: unsafe extern "C" fn(*mut c_void),
     size: unsafe extern "C" fn(*const c_void) -> rb_sys::size_t,
@@ -190,7 +185,7 @@ impl Callbacks {
     /// The callbacks of `H`, for a type whose data is `embeddable` or not:
     /// the free callback of a non-embeddable one frees the data, after
     /// `H::free`.
-    pub const fn of<H: GcHooks>(embeddable: bool) -> Callbacks {
+    pub(crate) const fn of<H: GcHooks>(embeddable: bool) -> Callbacks {
         Callbacks {
             mark: mark_cb::<H>,
             free: if embeddable {
@@ -268,7 +263,7 @@ impl DataType {
     /// A type named `name` (what Ruby calls it in its messages and
     /// `ObjectSpace`), deriving from `parent` (`None` for a base type), with
     /// its GC [`Callbacks`] and its [`DataFlags`].
-    pub const fn new(
+    pub(crate) const fn new(
         name: &'static core::ffi::CStr,
         parent: Option<&'static DataType>,
         callbacks: Callbacks,

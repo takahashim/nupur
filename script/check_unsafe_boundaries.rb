@@ -49,11 +49,9 @@ end
 # two entries for one file cannot both stand: a Ruby Hash literal takes the last
 # duplicate silently.
 UNSAFE_ISLANDS = {
-  "nupur/raw/data.rs" => 2,
   "nupur/raw/exception.rs" => 2,
   "nupur/raw/machine.rs" => 8,
   "nupur/raw/mod.rs" => 1,
-  "nupur/raw/object.rs" => 1,
   "nupur/raw/protect.rs" => 6,
   "nupur/raw/string.rs" => 2,
   "nupur/rb/global.rs" => 2,
@@ -76,20 +74,15 @@ UNSAFE_ISLANDS = {
   "nupur/sys/non_raising/process.rs" => 3,
   "nupur/sys/non_raising/reads.rs" => 16,
   "nupur/sys/protect.rs" => 23,
-  "nupur/sys/raising/contract.rs" => 8,
+  "nupur/sys/raising/contract.rs" => 10,
   "nupur/sys/raising/guarded.rs" => 15,
-  "nupur/sys/raising/mod.rs" => 14,
+  "nupur/sys/raising/mod.rs" => 12,
   "nupur/sys/raising/runs_ruby.rs" => 19,
   "nupur/sys/raising/total.rs" => 18,
+  "nupur/sys/typed.rs" => 24,
   "nupur/sys/unfilled.rs" => 5,
   "nupur/sys/value.rs" => 14,
   "nupur/sys/value_stack.rs" => 4,
-  "nupur/typed/body.rs" => 8,
-  "nupur/typed/callbacks.rs" => 4,
-  "nupur/typed/data_type.rs" => 7,
-  "nupur/typed/embedded.rs" => 2,
-  "nupur/typed/hidden.rs" => 3,
-  "nupur/typed/mod.rs" => 9,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 
@@ -100,12 +93,13 @@ FORBID_FILES = %w[
   nupur/cname.rs nupur/describe.rs nupur/encoding.rs
   nupur/gvl.rs nupur/hash.rs nupur/heap.rs
   nupur/machine.rs nupur/msg.rs nupur/raw/check.rs
-  nupur/raw/define.rs nupur/raw/iterate.rs nupur/rb/call.rs
-  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
-  nupur/rb/kept.rs nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs
+  nupur/raw/data.rs nupur/raw/define.rs nupur/raw/iterate.rs
+  nupur/rb/call.rs nupur/rb/class.rs nupur/rb/convert.rs
+  nupur/rb/error.rs nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs
   nupur/rb/value/range.rs nupur/stack.rs nupur/string/make.rs
   nupur/string/read/transcode.rs nupur/sys/int.rs nupur/sys/ivar.rs
-  nupur/table.rs
+  nupur/table.rs nupur/typed/embedded.rs nupur/typed/hidden.rs
+  nupur/typed/mod.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

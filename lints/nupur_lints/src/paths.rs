@@ -155,6 +155,7 @@ pub const CALLERS_RUBY_RUNNERS: &[&str] = &[
     "nupur::raw::define::const_get_id",
     "nupur::raw::check::thread_check_ints",
     "nupur::raw::define::define_class_under",
+    "nupur::raw::define::define_data_class_under",
     "nupur::raw::define::define_module_under",
     "nupur::raw::define::define_module",
     "nupur::raw::define::define_method",

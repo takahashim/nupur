@@ -66,6 +66,7 @@ pub mod non_raising;
 pub mod protect;
 pub mod raising;
 pub mod state;
+pub mod typed;
 pub mod unfilled;
 pub mod value;
 pub mod value_stack;

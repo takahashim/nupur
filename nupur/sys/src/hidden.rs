@@ -102,7 +102,7 @@ impl<K: Hideable> Hidden<K> {
     /// none will be handed it while it is hidden. (An immediate has no class
     /// to take and is left as it is.)
     #[inline(always)]
-    pub unsafe fn hide(object: K) -> Hidden<K> {
+    pub(crate) unsafe fn hide(object: K) -> Hidden<K> {
         /* Read before it is taken: the class it is shown with again. */
         let class = crate::non_raising::header_klass(object.value()).and_then(Cls::new);
         // SAFETY: the caller's contract.
@@ -121,7 +121,7 @@ impl<K: Hideable> Hidden<K> {
         self.object
     }
 
-    /// Show the object again, with the class [`hide`](Self::hide) took, and
+    /// Show the object again, with the class `hide` took, and
     /// answer it as its kind. A failure (out of memory: the class is written
     /// with a write barrier) leaves it hidden, for the GC.
     #[inline]

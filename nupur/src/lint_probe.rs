@@ -156,6 +156,7 @@ fn callers_ruby(
     crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
     crate::raw::define_module(ruby, c"X")?; //~ runs_callers_ruby
     crate::raw::define_class_under(ruby.class_object(), c"X", ruby.class_object())?; //~ runs_callers_ruby
+    crate::raw::define_data_class_under(ruby.class_object(), c"X", None)?; //~ runs_callers_ruby
     crate::raw::define_module_under(ruby.class_object(), c"X")?; //~ runs_callers_ruby
     crate::raw::define_method(ruby.class_object(), c"x", f, crate::rb::class::Visibility::Public)?; //~ runs_callers_ruby
     crate::raw::define_singleton_method(v, c"x", f)?; //~ runs_callers_ruby

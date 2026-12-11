@@ -253,14 +253,15 @@ release into its own tree and builds it as a path crate.
 | `nupur_sys` | What it holds |
 | --- | --- |
 | `protect` | `rb_protect`'s thunk, the `Protected` token, `$!`, a pending non-local exit |
-| `raising` | The C calls that can raise, each taking `&Protected`, by how a call's precondition is held: `total` (the types are all of it), `guarded` (the wrapper checks a state and answers `Refused`), `runs_ruby` (the caller's Ruby runs) and `contract` (`unsafe`, the caller's word) |
+| `raising` | The C calls that can raise, each taking `&Protected`, by how a call's precondition is held: `total` (the types are all of it), `guarded` (the wrapper checks a state and answers `Refused`), `runs_ruby` (the caller's Ruby runs) and `contract` (`unsafe`, crate-private: each called by the one type that holds its contract) |
 | `non_raising` | The C calls that raise nothing, each taking a value or the token, by what each is about: the token's own calls, a heap object's header, a value's kind (`reads`, `inline`), encodings, the class globals, GC callbacks |
 | `kind` | The kinds of a value (`Str`, `Ary`, `Cls`, ...), proved once, and `Id`, `Enc` |
 | `state` | `Refused`: why a wrapper did not make its call |
-| `hidden` | `Hidden`, an object hidden from Ruby until it is shown once |
+| `hidden` | `Hidden`, an object hidden from Ruby until it is shown once; `Table`, a Hash hidden for good |
+| `typed` | TypedData objects whole: the payload's envelope and slots, the GC callbacks, `DataCls`, the one way an object is made (`TypedKind`, `EmbeddedKind`) and the handles its data is read through (`Obj`, `Fresh`, `HiddenObj`) |
 | `value` | `Value`, the token `Ruby`, a slot's `Root` |
 | `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's function |
-| `data_type` | A TypedData type's `rb_data_type_t` and its flags (`DataFlags`) |
+| `data_type` | A TypedData type's `rb_data_type_t`, its flags and callback table, for `typed` |
 | `int` | The conversions between C's integers and Rust's widths |
 | `no_unwind` | The guard of each body that must not unwind (Nupur re-exports it) |
 

@@ -79,7 +79,7 @@ macro_rules! no_unwind_sites {
 no_unwind_sites! {
     /// [`crate::protect::call`]'s `rb_protect` thunk.
     ProtectThunk => "nupur_unwinds_protect_thunk",
-    /// A type's mark callback ([`crate::data_type::Callbacks`]).
+    /// A type's mark callback (`crate::typed`'s).
     GcMark => "nupur_unwinds_gc_mark",
     /// A non-embeddable type's free callback: the data's drop, and its
     /// `xfree`.
@@ -96,6 +96,9 @@ no_unwind_sites! {
     /// [`crate::non_raising::rb_thread_call_without_gvl2`]'s unblock
     /// function, which Ruby calls from another thread.
     GvlUnblock => "nupur_unwinds_gvl_unblock",
+    /// [`crate::typed::Obj`]'s `Drop`, which hands its value to
+    /// `keep_alive`.
+    DropObj => "nupur_unwinds_drop_obj",
     /// The check's own control (`self_test`): a body that CAN unwind, so a
     /// check build that still works leaves exactly this symbol undefined.
     SelfTest => "nupur_unwinds_self_test",

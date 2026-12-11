@@ -259,18 +259,6 @@ macro_rules! from_c_kind {
 
 from_c_kind!(Str, Ary, Hsh, Flo, Int, Sym, Cls, Mdl);
 
-macro_rules! raising {
-    ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
-        #[doc = concat!("`", stringify!($name), "`, inside the protection.")]
-        #[inline(always)]
-        pub unsafe fn $name(_: &Protected, $($arg: $ty),*) $(-> $ret)? {
-            // SAFETY: the caller's (the module's contract); the token is the
-            // protection and the GVL.
-            unsafe { FromC::from_c(rb_sys::$name($(IntoC::into_c($arg)),*)) }
-        }
-    )*};
-}
-
 macro_rules! safe_raising {
     ($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
         #[doc = concat!("`", stringify!($name), "`, inside the protection.")]
@@ -288,7 +276,7 @@ mod contract;
 mod guarded;
 mod runs_ruby;
 mod total;
-pub use contract::*;
+pub(crate) use contract::*;
 pub use guarded::*;
 pub use runs_ruby::*;
 pub use total::*;

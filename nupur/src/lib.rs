@@ -58,11 +58,12 @@
 //!   holds a Ruby value as a `u64`, which a lint, or a reader, could not tell
 //!   from a number.
 //! - **A wrapped object's values are its slots** ([`typed`]): each a
-//!   `nupur_sys::value::Root`, marked by the layer's mark callback and read
-//!   back as a value only under a contract; a payload holds none. Memory the
-//!   object reported to the GC is given back by its free callback. A wrapped
-//!   object is made only of a [`rb::DataClass`], a class defined without an
-//!   allocator, so Ruby cannot make one with no payload.
+//!   `nupur_sys::value::Root`, marked by `nupur_sys`'s mark callback and
+//!   read back through a handle on the object; a payload holds none. Memory
+//!   the object reported to the GC is given back by its free callback. A
+//!   wrapped object is made only of a [`rb::DataClass`] (`nupur_sys`'s
+//!   `DataCls`), a class defined without an allocator, so Ruby cannot make
+//!   one with no payload.
 //! - **A String is read by copying** ([`string`]): no slice of one is handed
 //!   out. Read as text ([`string::read_utf8`]), it is a copy checked to be
 //!   UTF-8 by std's validator over the copy itself ([`utf8_copy`]), never by
@@ -78,8 +79,8 @@
 //!   alone.
 //! - **An object is held while its data is borrowed through a handle.**
 //!   A payload is reached only through a [`typed::Typed`]: from
-//!   `TypedType::check` for a value Ruby gave, `TypedType::known` for one
-//!   whose type is established, `TypedType::wrap` for an object just made.
+//!   `TypedType::check` for a value Ruby gave, `TypedType::wrap` for an
+//!   object just made.
 //!   It lends the data and keeps the object where the GC sees it until the
 //!   last borrow is over, wherever the object came from. `wrap_hidden` lends
 //!   it to its `fill` the same way, and hands the object out only once it is
@@ -152,7 +153,7 @@
 //!   `dyn Trait` once coerced, and a generic body for the type it is called
 //!   with.
 //! - **A payload's handle is not `mem::forget`ed.** A payload is borrowed
-//!   only through a [`typed::Typed`] (`check`, `known`, `wrap`), whose drop
+//!   only through a [`typed::Typed`] (`check`, `wrap`), whose drop
 //!   is what holds the object past the last borrow; there is no way from a
 //!   bare `Value` to a `&T`. Checked by `forgotten_handle`; a type check
 //!   that borrows nothing is `TypedType::ensure`.

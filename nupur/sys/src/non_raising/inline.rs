@@ -69,7 +69,7 @@ pub fn float_type_p(v: Value) -> bool {
 
 /// `RTYPEDDATA_GET_DATA`.
 #[inline(always)]
-pub unsafe fn rtypeddata_get_data(v: Value) -> *mut c_void {
+pub(crate) unsafe fn rtypeddata_get_data(v: Value) -> *mut c_void {
     // SAFETY: the caller's: a live TypedData object.
     unsafe { get_default().rtypeddata_get_data(v.as_raw()) }
 }

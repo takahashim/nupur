@@ -119,6 +119,7 @@ const RAISING_HELPERS: &[&str] = &[
     "nupur_sys::unfilled::",
     "nupur_sys::value_stack::",
     "nupur_sys::ivar::",
+    "nupur_sys::typed::",
 ];
 
 /// The module of those wrappers, and the self-test's stand-in: each one there

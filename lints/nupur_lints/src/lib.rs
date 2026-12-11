@@ -252,7 +252,7 @@ declare_lint! {
 
 declare_lint! {
     /// ### What it does
-    /// Reports a `typed::Typed` or `rb::kept::Kept` handed to `mem::forget`
+    /// Reports a `typed::Typed` or `nupur_sys::typed::Obj` handed to `mem::forget`
     /// or wrapped in `ManuallyDrop`.
     ///
     /// ### Why is this bad?
@@ -261,7 +261,7 @@ declare_lint! {
     /// the object can be collected while its data is read.
     pub FORGOTTEN_HANDLE,
     Deny,
-    "a Typed or Kept handle forgotten, so the object it holds may be collected"
+    "a Typed or Obj handle forgotten, so the object it holds may be collected"
 }
 
 declare_lint! {

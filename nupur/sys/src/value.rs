@@ -182,7 +182,7 @@ impl Ruby {
 
 /// A Ruby value kept in a TypedData object's slot: on the heap, where the
 /// stack scan does not see it and the object's mark callback marks it
-/// ([`crate::data_type::Marking::mark`]). The one form in which a value may
+/// (`crate::typed`'s). The one form in which a value may
 /// live outside a Rust local.
 ///
 /// `repr(transparent)`, and `!Send`, as a value is. Made from a value, which

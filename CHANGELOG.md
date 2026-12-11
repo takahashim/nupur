@@ -82,6 +82,21 @@ Breaking - what an extension must change:
   is never shown is a `hidden::Table`, made hidden, read and written by its
   own `get` and `set` (Fixnum keys; `KeyPastFixnum` past one) and kept as
   a `Root<Table>`.
+- `nupur_sys::typed` holds TypedData objects whole: the envelope (slots,
+  `External`, payload), the GC callbacks, and the one way an object is made
+  (`TypedKind::make`, `EmbeddedKind::make`, of a `DataCls`, a class
+  `DataCls::define` made without an allocator). Its data is read through
+  `Obj` (found by `TypedKind::obj`, or made), and an object just made is a
+  `Fresh`, which alone can be hidden (`HiddenObj`) and is frozen and
+  marked shareable as it is published. `Payload`, `Access`, `Shared`,
+  `Exclusive`, `EMBED_MAX` and `EMBED_ALIGN` moved there (`nupur::typed`
+  re-exports them). `raising::rb_data_typed_object_zalloc`,
+  `non_raising::rtypeddata_get_data`, `data_type::GcHooks`, `Callbacks`,
+  `Marking`, `Freeing`, `DataFlags`, `DataType::new` and `Hidden::hide`
+  are no longer public; `contract` has no public function left.
+- `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
+  `Typed::external` answers an `External<'_>` by value, and
+  `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

@@ -1,13 +1,12 @@
 //! [`TypedType::wrap_hidden`]: an object kept hidden from Ruby code while
 //! its data is completed, and shown only once it is whole.
 
-#![allow(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use super::{Birth, External, Payload, Typed, TypedType};
-use crate::rb::value::AsSys;
 use crate::rb::{Error, ReprValue, Value};
 
-impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
+impl<T: Payload, const N: usize, const M: usize> TypedType<T, N, M> {
     /// [`wrap`](Self::wrap) an object whose data is not complete when it is
     /// made - one whose content arrives after it - and keep it HIDDEN
     /// (`rb_obj_hide`: no class, so `ObjectSpace` does not list it and no
@@ -16,84 +15,41 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
     /// [`External`] beside its data, to report what it fills in.
     ///
     /// The object is never handed out before that: a hidden object has no
-    /// class, and Ruby code given one - a return value, an Array element -
-    /// would crash on it. `fill` sees only the data, and may run anything
-    /// (a GVL-released parse included), since nothing can reach the object.
-    /// An `Err` from `fill`, or a failure to show the object, leaves it
-    /// hidden for the GC to free, and is returned. The object comes back as
-    /// the [`Typed`] handle that held it through `fill`, so a caller that
-    /// goes on using it before handing it to Ruby still holds it.
+    /// class, and Ruby code given one would crash on it. `fill` sees only
+    /// the data, and may run anything (a GVL-released parse included),
+    /// since nothing can reach the object. An `Err` from `fill`, or a
+    /// failure to show the object, leaves it hidden for the GC to free, and
+    /// is returned.
     ///
     /// It is not hidden from birth. `ivars`, its hidden ivars (names without
     /// `@`), are written first, while it still has its class - generic ivar
-    /// storage may read an object's class, so nothing is set on one that has
-    /// none - and then it is hidden. What keeps Ruby code from finding it in
-    /// between is that none runs there: the ivar writes may allocate, and so
-    /// collect, but a collection runs no Ruby code. A step added between the
-    /// wrap and the hide that can run Ruby code breaks that. A failed
-    /// allocation of a non-embedded type's data leaves an object of the class
-    /// with no data, visible, which every reader refuses (`typed_data`).
+    /// storage may read an object's class - and then it is hidden. What
+    /// keeps Ruby code from finding it in between is that none runs there:
+    /// the ivar writes may allocate, and so collect, but a collection runs
+    /// no Ruby code.
     ///
-    /// Nothing but this call refers to the object until it is shown, so its
-    /// data is lent to `fill` through the handle the wrap made, held as a
-    /// `Hidden` - which lends the data and shows the object, and hands out
-    /// nothing else.
+    /// Nothing but this call refers to the object until it is shown:
+    /// `nupur_sys`'s `Fresh` and `HiddenObj` hold it, and hand out its
+    /// value only once it is shown.
     pub fn wrap_hidden<R: ReprValue>(
         &'static self,
         ruby: &crate::rb::Ruby,
         birth: Birth<T, R, N, M>,
         ivars: &[(crate::rb::OwnedId, Value)],
-        fill: impl FnOnce(&T, &External) -> Result<(), Error>,
+        fill: impl FnOnce(&T, External<'_>) -> Result<(), Error>,
     ) -> Result<Typed<T, N, M>, Error> {
+        let shareable = self.0.is_frozen_shareable();
         for &(_, v) in ivars {
-            self.0.shareable_or_refuse(v)?;
+            super::shareable_or_refuse(shareable, v)?;
         }
-        let made = Typed::new(self.0.wrap_unshared(ruby, birth)?);
-        let written = ivars.iter().try_for_each(|&(id, v)| {
-            /* `made` is not yet shared, or is a shareable type's, whose
-             * `ivars` were each checked shareable above. */
-            crate::raw::ivar_set(made.value(), id, v)
-        });
-        // SAFETY: the object just made, which nothing but `made` refers to.
-        let hidden = unsafe { Hidden::hide(made) };
+        let made = self.make(ruby, birth)?;
+        let gvl = ruby.sys();
+        let written = ivars
+            .iter()
+            .try_for_each(|&(id, v)| crate::raw::fresh_ivar_set(&made, gvl, id, v));
+        let hidden = made.hide();
         written?;
-        fill(hidden.made.payload_of_hidden(), hidden.made.external())?;
-        let shown = hidden.show()?;
-        /* Frozen and marked last, once its ivars are written and its class
-         * is back: all it reaches was checked shareable, so this runs no
-         * Ruby. */
-        self.0.share(shown.value())?;
-        Ok(shown)
-    }
-}
-
-/// An object [`TypedType::wrap_hidden`] has hidden: its data can be lent
-/// and it can be shown, but its value cannot be had - a hidden object has no
-/// class, and Ruby code given one would crash on it. Dropped unshown, it
-/// stays hidden for the GC to free.
-struct Hidden<T: Payload + 'static, const N: usize, const M: usize> {
-    made: Typed<T, N, M>,
-    hidden: nupur_sys::hidden::Hidden<nupur_sys::value::Value>,
-}
-
-impl<T: Payload + 'static, const N: usize, const M: usize> Hidden<T, N, M> {
-    /// Hide `made`, to be shown again with the class it was made with.
-    ///
-    /// # Safety
-    /// `made` is an object just made that nothing else refers to - no Ruby
-    /// code holds it, and none will be handed it while it is hidden.
-    unsafe fn hide(made: Typed<T, N, M>) -> Hidden<T, N, M> {
-        // SAFETY: the caller's contract; hiding writes only the object's
-        // class field, which `show` restores.
-        let hidden = unsafe { nupur_sys::hidden::Hidden::hide(made.value().as_sys()) };
-        Hidden { made, hidden }
-    }
-
-    /// Show the object with its class again, and hand it out. A failure (out
-    /// of memory) leaves it hidden, for the GC.
-    fn show(self) -> Result<Typed<T, N, M>, Error> {
-        let on = self.made.value().as_sys();
-        crate::raw::reveal(self.hidden, on.ruby())?;
-        Ok(self.made)
+        fill(hidden.data(), External(hidden.external()))?;
+        Ok(Typed(crate::raw::reveal_obj(hidden, gvl)?))
     }
 }

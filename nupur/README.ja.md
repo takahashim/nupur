@@ -139,14 +139,15 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 | `nupur_sys` | 含まれるもの |
 | --- | --- |
 | `protect` | `rb_protect` の thunk、`Protected` トークン、`$!`、保留中の非局所脱出（non-local exit） |
-| `raising` | raise し得る C 呼び出し。それぞれ `&Protected` を受け取る。呼び出しの前提の持ち方で分ける: `total`（型がすべて）、`guarded`（ラッパーが状態を検査し `Refused` を返す）、`runs_ruby`（呼び出し側の Ruby が走る）、`contract`（`unsafe`。呼び出し側の保証） |
+| `raising` | raise し得る C 呼び出し。それぞれ `&Protected` を受け取る。呼び出しの前提の持ち方で分ける: `total`（型がすべて）、`guarded`（ラッパーが状態を検査し `Refused` を返す）、`runs_ruby`（呼び出し側の Ruby が走る）、`contract`（`unsafe`。crate 内に閉じ、契約を持つ一つの型だけが呼ぶ） |
 | `non_raising` | raise しない C 呼び出し。それぞれ値またはトークンを受け取る。何についてのものかで分ける: トークン自身の呼び出し、ヒープオブジェクトのヘッダ、値の種類（`reads`、`inline`）、エンコーディング、クラスのグローバル、GC コールバック |
 | `kind` | 値の種類（`Str`、`Ary`、`Cls` など）。一度だけ証明される。`Id`、`Enc` も |
 | `state` | `Refused`: ラッパーが呼び出しをしなかった理由 |
-| `hidden` | `Hidden`: 一度だけ見せるまで Ruby から隠したオブジェクト |
+| `hidden` | `Hidden`: 一度だけ見せるまで Ruby から隠したオブジェクト。`Table`: 隠したままの Hash |
+| `typed` | TypedData オブジェクト全体: ペイロードのエンベロープとスロット、GC コールバック、`DataCls`、オブジェクトを作る唯一の道（`TypedKind`、`EmbeddedKind`）、データを読むハンドル（`Obj`、`Fresh`、`HiddenObj`） |
 | `value` | `Value`、トークン `Ruby`、スロット用の `Root` |
 | `c_args` | C の呼び出しがポインタと長さで取るもの: 値、バイト列、名前、メソッドの関数 |
-| `data_type` | TypedData 型の `rb_data_type_t` とそのフラグ（`DataFlags`） |
+| `data_type` | TypedData 型の `rb_data_type_t`、そのフラグとコールバック表（`typed` が使う） |
 | `int` | C の整数型と Rust の各ビット幅との変換 |
 | `no_unwind` | アンワインドしてはならない各処理本体のガード（Nupur が再エクスポート） |
 
