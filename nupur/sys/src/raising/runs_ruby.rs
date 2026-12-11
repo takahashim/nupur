@@ -7,6 +7,11 @@
 //! only passes the call on; `rake dylint`'s `runs_callers_ruby` names every
 //! call of one, by this module, and each sanctioned call is an `allow` at the
 //! site that makes it.
+//!
+//! A call is filed here for what it does when it succeeds. A failure words
+//! its exception, and the message may call `inspect` or `to_s` (a class's
+//! name, a String shown): that is so of every raising call, and is not what
+//! files one here.
 
 #![cfg_attr(
     dylint_lib = "nupur_lints",
@@ -19,12 +24,31 @@
 use super::*;
 
 safe_raising! {
-    fn rb_define_module(name: AsciiName) -> Mdl;
     fn rb_thread_check_ints();
     fn rb_exc_new_str(etype: Exc, str_: Str) -> Value;
     fn rb_const_get(space: Nsp, name: Id) -> Value;
-    fn rb_ractor_make_shareable(obj: Value) -> Value;
     fn rb_yield(val: Value) -> Value;
+}
+
+/// `rb_define_module`, inside the protection: a module under `Object`,
+/// refused ([`Refused::Frozen`]) for a frozen `Object`, as every definition
+/// is (the C would word its `FrozenError` with `Object`'s `inspect`).
+#[inline(always)]
+pub fn rb_define_module(inside: &Protected, name: AsciiName<'_>) -> Result<Mdl, Refused> {
+    unfrozen(crate::non_raising::rb_cObject(inside.ruby()).as_value())?;
+    // SAFETY: an ASCII name, by its type; `Object` unfrozen; the token is the
+    // protection and the GVL.
+    Ok(unsafe { FromC::from_c(rb_sys::rb_define_module(name.ptr())) })
+}
+
+/// `rb_ractor_make_shareable`, inside the protection: [`Refused::NoClass`],
+/// and nothing walked, for a hidden object (the walk reads classes). The
+/// walk runs `#freeze` on an unfrozen object it reaches: the caller's Ruby.
+#[inline(always)]
+pub fn rb_ractor_make_shareable(_: &Protected, obj: Value) -> Result<Value, Refused> {
+    classed(obj)?;
+    // SAFETY: a value with a class; the token is the protection and the GVL.
+    Ok(unsafe { FromC::from_c(rb_sys::rb_ractor_make_shareable(obj.into_c())) })
 }
 
 /// `rb_exc_raise`, inside the protection: raise `exc`. Raises, by design.
@@ -78,33 +102,41 @@ pub fn rb_class_new_instance_kw(
     }
 }
 
-/// `rb_funcallv`, inside the protection.
+/// `rb_funcallv`, inside the protection: [`Refused::NoClass`], and nothing
+/// sent, for a hidden `recv`, which has no class to find a method in.
 #[inline(always)]
-pub fn rb_funcallv(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
-    // SAFETY: a value, a name, and `args` valid for its count, by their
-    // types; the token is the protection and the GVL.
-    unsafe {
+pub fn rb_funcallv(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Result<Value, Refused> {
+    classed(recv)?;
+    // SAFETY: a value with a class, a name, and `args` valid for its count,
+    // by their types; the token is the protection and the GVL.
+    Ok(unsafe {
         Value::from_raw(rb_sys::rb_funcallv(
             recv.into_c(),
             mid.into_c(),
             args.len(),
             args.ptr().cast(),
         ))
-    }
+    })
 }
 
-/// `rb_funcallv_public`, inside the protection.
+/// `rb_funcallv_public`, inside the protection: refused as `rb_funcallv` is.
 #[inline(always)]
-pub fn rb_funcallv_public(_: &Protected, recv: Value, mid: Id, args: CArgs<'_>) -> Value {
+pub fn rb_funcallv_public(
+    _: &Protected,
+    recv: Value,
+    mid: Id,
+    args: CArgs<'_>,
+) -> Result<Value, Refused> {
+    classed(recv)?;
     // SAFETY: as `rb_funcallv`.
-    unsafe {
+    Ok(unsafe {
         Value::from_raw(rb_sys::rb_funcallv_public(
             recv.into_c(),
             mid.into_c(),
             args.len(),
             args.ptr().cast(),
         ))
-    }
+    })
 }
 
 /// `rb_yield_values2`, inside the protection.
@@ -156,7 +188,9 @@ pub fn rb_const_set(_: &Protected, space: Nsp, name: Id, val: Value) -> Result<(
 }
 
 /// `rb_define_class_under`, inside the protection: refused for a frozen
-/// `outer`. `super_` is asked for its own superclass first, which raises
+/// `outer`, even when the class is already there (the C would return it
+/// unchanged): a namespace frozen after it was filled is not re-opened.
+/// `super_` is asked for its own superclass first, which raises
 /// `TypeError` for a class that was never initialised (`Class.allocate`): the
 /// C would take it as a superclass and define a class whose ancestry is
 /// broken.
@@ -182,7 +216,8 @@ pub fn rb_define_class_under(
 }
 
 /// `rb_define_module_under`, inside the protection: refused for a frozen
-/// `outer`.
+/// `outer`, even when the module is already there, as `rb_define_class_under`
+/// is.
 #[inline(always)]
 pub fn rb_define_module_under(
     _: &Protected,
@@ -252,11 +287,12 @@ pub fn rb_define_module_function(
 
 /// `rb_define_singleton_method`, inside the protection: [`Refused::NoClass`],
 /// and nothing defined, for a hidden object, which has no class to hang a
-/// singleton class on, and [`Refused::Frozen`] for a frozen heap object (an
-/// immediate is the C's own `TypeError`).
+/// singleton class on, and [`Refused::Frozen`] for a frozen heap object, or
+/// for `nil`, `true` or `false` when its class is frozen (the other
+/// immediates are the C's own `TypeError`).
 #[inline(always)]
 pub fn rb_define_singleton_method(
-    _: &Protected,
+    inside: &Protected,
     obj: Value,
     name: AsciiName<'_>,
     func: MethodFn,
@@ -264,6 +300,8 @@ pub fn rb_define_singleton_method(
     classed(obj)?;
     if !crate::non_raising::special_const_p(obj) {
         unfrozen(obj)?;
+    } else if let Some(class) = singleton_holder(inside.ruby(), obj) {
+        unfrozen(class)?;
     }
     // SAFETY: as `rb_define_method`; an object with no singleton class (an
     // immediate) is the C's `TypeError`, raised inside the protection.
@@ -271,4 +309,18 @@ pub fn rb_define_singleton_method(
         rb_sys::rb_define_singleton_method(obj.into_c(), name.ptr(), Some(func.ptr()), func.arity())
     };
     Ok(())
+}
+
+/// The class that holds the singleton methods of `nil`, `true` or `false`:
+/// theirs is the class itself.
+fn singleton_holder(ruby: &crate::value::Ruby, obj: Value) -> Option<Value> {
+    if obj.is_nil() {
+        Some(crate::non_raising::rb_cNilClass(ruby).as_value())
+    } else if obj.is_true() {
+        Some(crate::non_raising::rb_cTrueClass(ruby).as_value())
+    } else if obj.as_raw() == ruby.qfalse().as_raw() {
+        Some(crate::non_raising::rb_cFalseClass(ruby).as_value())
+    } else {
+        None
+    }
 }

@@ -36,6 +36,7 @@ pub(crate) fn call_method(
     )
 )]
 pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
+    let recv_handle = recv;
     let gvl_of = recv.as_sys();
     let gvl = gvl_of.ruby();
     let id = id.as_raw();
@@ -43,7 +44,8 @@ pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<
     let recv = recv.as_sys();
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_funcallv(inside, recv, id, args)
-    })?;
+    })?
+    .map_err(|why| refusal(recv_handle, why))?;
     Ok(Value::from_sys(v))
 }
 
@@ -58,13 +60,15 @@ pub(crate) fn call_id(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<
     )
 )]
 pub(crate) fn call_public(recv: Value, id: crate::rb::Id, args: &[Value]) -> Result<Value, Error> {
+    let recv_handle = recv;
     let gvl_of = recv.as_sys();
     let gvl = gvl_of.ruby();
     let args = c_args(args, "too many arguments")?;
     let (recv, id) = (recv.as_sys(), id.as_raw());
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_funcallv_public(inside, recv, id, args)
-    })?;
+    })?
+    .map_err(|why| refusal(recv_handle, why))?;
     Ok(Value::from_sys(v))
 }
 

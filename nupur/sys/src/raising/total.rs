@@ -2,6 +2,12 @@
 //! is a kind, a name or a number the C takes as it is, so the wrapper is safe
 //! and does nothing but call. What the C reads of a value's state is not one
 //! of these (`guarded`).
+//!
+//! The success path is what files a call here: running no Ruby. The message
+//! of a failure (`rb_str_to_inum` and `rb_intern3` on bad input word their
+//! `ArgumentError` and `EncodingError` with the string's `inspect`) may call
+//! the caller's `inspect` or `to_s`, as the message of any raising call
+//! may; `runs_ruby` does not list a call for that.
 
 use super::*;
 
@@ -101,17 +107,6 @@ pub fn rb_intern3(_: &Protected, bytes: CBytes<'_>, enc: Enc) -> Id {
     Id::from_raw(unsafe { rb_sys::rb_intern3(bytes.ptr(), bytes.len().get(), enc.as_ptr()) })
 }
 
-/// `rb_check_typeddata`, inside the protection: the data pointer of `obj`,
-/// a TypedData object of `data_type`; a value of another type raises
-/// `TypeError`.
-#[inline(always)]
-pub fn rb_check_typeddata(_: &Protected, obj: Value, data_type: &DataType) -> *mut c_void {
-    // SAFETY: a `Value` is an object (never `Qundef`, which only the C
-    // makes), and a type's own table; the token is the protection and the
-    // GVL.
-    unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) }
-}
-
 /// `rb_range_values`, inside the protection: a Range's first end, last end
 /// and whether it excludes the last. The fields are read: for a Range, which
 /// `Rng` proves, no method is called.
@@ -153,6 +148,9 @@ pub fn rb_str_to_inum(_: &Protected, str_: Str) -> Int {
 /// `rb_str_encode` to the encoding `to`, inside the protection, with
 /// `ecflags` and no options (`ecopts` is nil, which the C accepts; any other
 /// value that is not an options Hash would crash it). Runs Ruby's converters.
+/// A converter not loaded yet is loaded by `require_internal`, which sends no
+/// method of the caller's (a `$LOAD_PATH` entry that is not a String is the
+/// one thing it might `to_path`).
 #[inline(always)]
 pub fn rb_str_encode(_: &Protected, s: Str, to: Enc, ecflags: core::ffi::c_int) -> Str {
     // SAFETY: a String, an Encoding object made of `to`, and nil for the

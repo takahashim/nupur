@@ -129,7 +129,7 @@ const MALLOC_ALIGN: usize = 2 * core::mem::size_of::<usize>();
 /// Under the GVL; `ty` must be the type of body `B` with `N` value slots
 /// and `M` table slots; each root and table is a live value.
 pub(super) unsafe fn wrap_built<B, const N: usize, const M: usize>(
-    klass: nupur_sys::value::Value,
+    klass: nupur_sys::non_raising::Cls,
     ty: &'static DataType,
     body: B,
     roots: [nupur_sys::value::Root; N],

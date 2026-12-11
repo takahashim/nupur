@@ -230,7 +230,7 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
         // SAFETY: under the GVL (`&Ruby`), and `raw` is this body's own type.
         let obj = unsafe {
             wrap_built::<B, N, M>(
-                klass.as_sys(),
+                klass.as_class().proof(),
                 &self.raw,
                 B::of(data),
                 roots.map(|v| Slot::of(v.as_value().as_sys())),
