@@ -50,8 +50,6 @@ end
 # duplicate silently.
 UNSAFE_ISLANDS = {
   "nupur/raw/mod.rs" => 3,
-  "nupur/raw/string.rs" => 2,
-  "nupur/rb/global.rs" => 2,
   "nupur/rb/method.rs" => 10,
   "nupur/slots.rs" => 2,
   "nupur/sys/bytes.rs" => 5,
@@ -75,6 +73,7 @@ UNSAFE_ISLANDS = {
   "nupur/sys/raising/mod.rs" => 12,
   "nupur/sys/raising/runs_ruby.rs" => 19,
   "nupur/sys/raising/total.rs" => 18,
+  "nupur/sys/rooted.rs" => 2,
   "nupur/sys/typed.rs" => 24,
   "nupur/sys/unfilled.rs" => 5,
   "nupur/sys/value.rs" => 14,
@@ -90,13 +89,13 @@ FORBID_FILES = %w[
   nupur/gvl.rs nupur/hash.rs nupur/heap.rs
   nupur/machine.rs nupur/msg.rs nupur/raw/check.rs
   nupur/raw/data.rs nupur/raw/define.rs nupur/raw/iterate.rs
-  nupur/raw/machine.rs nupur/rb/call.rs nupur/rb/class.rs
-  nupur/rb/convert.rs nupur/rb/error.rs nupur/rb/value/ancestry.rs
-  nupur/rb/value/hash_key.rs nupur/rb/value/range.rs nupur/stack.rs
-  nupur/string/make.rs nupur/string/read/copy.rs nupur/string/read/lend.rs
-  nupur/string/read/transcode.rs nupur/sys/int.rs nupur/sys/ivar.rs
-  nupur/table.rs nupur/typed/embedded.rs nupur/typed/hidden.rs
-  nupur/typed/mod.rs
+  nupur/raw/machine.rs nupur/raw/string.rs nupur/rb/call.rs
+  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
+  nupur/rb/global.rs nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs
+  nupur/rb/value/range.rs nupur/stack.rs nupur/string/make.rs
+  nupur/string/read/copy.rs nupur/string/read/lend.rs nupur/string/read/transcode.rs
+  nupur/sys/int.rs nupur/sys/ivar.rs nupur/table.rs
+  nupur/typed/embedded.rs nupur/typed/hidden.rs nupur/typed/mod.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

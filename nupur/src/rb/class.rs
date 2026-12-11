@@ -240,6 +240,12 @@ impl DataClass {
     pub(crate) fn proof(self) -> nupur_sys::typed::DataCls {
         self.0
     }
+
+    /// The handle of a class `nupur_sys` proved a data class.
+    #[inline]
+    pub(crate) fn from_proof(cls: nupur_sys::typed::DataCls) -> DataClass {
+        DataClass(cls)
+    }
 }
 
 impl Module for DataClass {}

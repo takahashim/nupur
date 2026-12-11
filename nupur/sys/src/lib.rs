@@ -67,6 +67,7 @@ pub mod no_unwind;
 pub mod non_raising;
 pub mod protect;
 pub mod raising;
+pub mod rooted;
 pub mod state;
 pub mod typed;
 pub mod unfilled;

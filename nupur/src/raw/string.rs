@@ -1,5 +1,7 @@
 //! Strings and their encodings.
 
+#![forbid(unsafe_code)]
+
 use super::*;
 
 /// `rb_utf8_str_new` of `bytes`: raises `NoMemoryError`. The String is tagged
@@ -46,22 +48,14 @@ pub(crate) fn utf8_strs_new(ruby: &Ruby, texts: &[&[u8]], out: &mut [Value]) -> 
             return Err(crate::rb::error::arg_error("string too large"));
         }
     }
-    let (ts, n) = (texts.as_ptr(), texts.len());
-    let dst = out.as_mut_ptr().cast::<nupur_sys::value::Value>();
-    let all = call_allocating(gvl, |inside| {
-        for i in 0..n {
-            // SAFETY: `i < n`, the length of both `texts` and `out`, which
-            // the caller lends for the call.
-            let t = unsafe { *ts.add(i) };
+    let all = call_allocating_with(gvl, out, |inside, out| {
+        for (t, slot) in texts.iter().zip(out.iter_mut()) {
             /* Checked above: each length fits a `long`; if one did not, no
              * String is made for it, and nothing stands in its slot. */
             let Some(b) = nupur_sys::c_args::CBytes::new(t) else {
                 return false;
             };
-            let v = nupur_sys::raising::rb_utf8_str_new(inside, b);
-            // SAFETY: `i < n`, the length of `out`, which the caller lends
-            // for the call; the slot is `out`'s.
-            unsafe { dst.add(i).write(v.as_value()) };
+            *slot = Value::from_sys(nupur_sys::raising::rb_utf8_str_new(inside, b).as_value());
         }
         true
     })?;

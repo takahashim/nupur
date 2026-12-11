@@ -112,14 +112,16 @@ const RAISING_WRAPPERS: &str = "nupur_sys::raising::";
 
 /// What else in `nupur_sys` takes the protection's token and makes the raising
 /// calls itself: a hidden object's operations (`Hidden`), a String made
-/// unwritten (`UnfilledStr`), the machine's stack (`ValueStack`), an ivar's
-/// name checked and interned (`HiddenIvar`, `OwnedIvar`).
+/// unwritten (`UnfilledStr`), the machine's stack (`Stack`), an ivar's
+/// name checked and interned (`HiddenIvar`, `OwnedIvar`), a TypedData
+/// object (`typed`), a value rooted for good (`Rooted`).
 const RAISING_HELPERS: &[&str] = &[
     "nupur_sys::hidden::",
     "nupur_sys::unfilled::",
     "nupur_sys::value_stack::",
     "nupur_sys::ivar::",
     "nupur_sys::typed::",
+    "nupur_sys::rooted::",
 ];
 
 /// The module of those wrappers, and the self-test's stand-in: each one there

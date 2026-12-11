@@ -31,15 +31,16 @@ pub(crate) fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(
     .map_err(|why| refusal(obj, why))
 }
 
-/// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
-/// cannot grow.
-pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
-    let gvl_of = v.as_sys();
+/// `v`, rooted with the GC for the rest of the process
+/// (`nupur_sys::rooted::Rooted::register`): raises `NoMemoryError` when the
+/// root table cannot grow.
+pub(crate) fn register_root<T: crate::rb::global::Shareable>(
+    v: T,
+) -> Result<nupur_sys::rooted::Rooted<T::Sys>, Error> {
+    let gvl_of = v.as_value().as_sys();
     let gvl = gvl_of.ruby();
-    let v = v.as_sys();
-    call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_gc_register_mark_object(inside, v)
-    })
+    let k = v.to_sys();
+    call_allocating(gvl, |inside| nupur_sys::rooted::Rooted::register(inside, k))
 }
 
 /// Whether `v`, an object not marked shareable, is shareable between

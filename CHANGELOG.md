@@ -104,6 +104,9 @@ Breaking - what an extension must change:
 - `nupur_sys::value::Root` and `Kept` are crate-private: a slot is read
   only through `typed::Obj`, and `Root::value`, a public `unsafe fn`, is
   gone.
+- `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
+  module), as `set` always did; `Opaque` is `Send` and `Sync` as
+  `nupur_sys::rooted::Rooted`, which roots the value, is.
 - `nupur_sys::value_stack::Stack<N>` is a machine's whole stack - its
   small buffer, then its Array - and `Frame` a run over it, which lends the
   values on top only as a slice. `ValueStack` and `CValues` /
