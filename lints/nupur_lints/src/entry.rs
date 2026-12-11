@@ -18,13 +18,8 @@ use rustc_lint::LateContext;
 use rustc_span::Span;
 
 use crate::GVL_TOKEN_OUTSIDE_ENTRY;
-use crate::paths::{callee, is_extension, path_of};
+use crate::paths::{RUN_INIT, SYS_RUN_INIT, SYS_RUN_INIT_CALLERS, callee, is_extension, path_of};
 
-const RUN_INIT: &str = "nupur::rb::method::run_init";
-/// `nupur_sys`'s `Init_` body, which makes the token on the caller's word,
-/// and the one function that may call it.
-const SYS_RUN_INIT: &str = "nupur_sys::entry::run_init";
-const SYS_RUN_INIT_CALLERS: &[&str] = &["nupur::rb::method::run_init"];
 /// The macro whose expansion is the extension's `Init_*`.
 const INIT_MACROS: &[&str] = &["init"];
 

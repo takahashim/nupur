@@ -30,7 +30,11 @@ use rustc_hir::{Expr, ExprKind, HirId, Node};
 use rustc_lint::LateContext;
 use std::ops::ControlFlow;
 
-use crate::paths::{callee, is_extension, module_of, path_of, within};
+use crate::paths::{
+    ClosureArg, NON_RAISING_MODULE, PROTECT_MODULES, PROTECTED_CALLS, RAISING_HELPERS,
+    RAISING_WRAPPERS, RAW_MODULES, WRAPPER_HOMES, callee, closure_arg, is_extension, module_of,
+    path_of, within,
+};
 use crate::{RAISING_CALL_OUTSIDE_PROTECT, UNRAISING_CALL_IN_RAW};
 
 /// Ruby's C functions that raise nothing, whatever a caller of the layer
@@ -95,54 +99,6 @@ const REVIEWED: &[(&str, &str)] = &[(
      not follow a flag's value",
 )];
 
-/// Where the protection, `$!` and the raises on purpose live: the
-/// `rb_protect` thunk and its state (`nupur_sys::protect`), the wrappers
-/// that take its token (`nupur_sys::raising`), and their safe face in
-/// Nupur's types.
-const PROTECT: &[&str] = &[
-    "nupur::raw::protect",
-    "nupur_sys::protect",
-    "nupur_sys::raising",
-    "nupur_sys::lint_probe::raising",
-];
-
-/// The wrappers of the raising C calls, each taking the protection's token:
-/// a call of one is a raising call, which a `call` exists to protect.
-const RAISING_WRAPPERS: &str = "nupur_sys::raising::";
-
-/// What else in `nupur_sys` takes the protection's token and makes the raising
-/// calls itself: a hidden object's operations (`Hidden`), a String made
-/// unwritten (`UnfilledStr`), the machine's stack (`Stack`), an ivar's
-/// name checked and interned (`HiddenIvar`, `OwnedIvar`), a TypedData
-/// object (`typed`), a value rooted for good (`Rooted`).
-const RAISING_HELPERS: &[&str] = &[
-    "nupur_sys::hidden::",
-    "nupur_sys::unfilled::",
-    "nupur_sys::value_stack::",
-    "nupur_sys::ivar::",
-    "nupur_sys::typed::",
-    "nupur_sys::rooted::",
-];
-
-/// The module of those wrappers, and the self-test's stand-in: each one there
-/// must wrap a call that can raise.
-const WRAPPER_HOMES: &[&str] = &["nupur_sys::raising", "nupur_sys::lint_probe::raising"];
-
-/// The modules held to `unraising_call_in_raw`: `raw` itself, and the
-/// self-test's stand-in.
-const RAW: &[&str] = &["nupur::raw", "nupur::lint_probe::raw"];
-
-/// The protected call (and its allocating face, which lets an OOM
-/// sweep inject a raise first), and the self-test's stand-in.
-pub(crate) const CALL: &[&str] = &[
-    "nupur::raw::protect::call",
-    "nupur::raw::protect::call_allocating",
-    "nupur::raw::protect::call_allocating_with",
-    "nupur::raw::protect::call_with",
-    "nupur::lint_probe::raw::call",
-    "nupur::lint_probe::raw::call_protected",
-];
-
 /// A function of rb-sys, by name, when `path` names one.
 fn rb_sys_function(path: &str) -> Option<&str> {
     let rest = path.strip_prefix("rb_sys::")?;
@@ -160,7 +116,8 @@ fn may_raise(name: &str) -> bool {
 /// Whether `module` is held to `unraising_call_in_raw`: `raw` or one of its
 /// modules, bar the protection's.
 fn in_raw(module: &str) -> bool {
-    RAW.iter().any(|m| within(module, m)) && !PROTECT.iter().any(|p| within(module, p))
+    RAW_MODULES.iter().any(|m| within(module, m))
+        && !PROTECT_MODULES.iter().any(|p| within(module, p))
 }
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
@@ -174,7 +131,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
     let path = path_of(cx, did);
     /* A call of `nupur_sys::non_raising` - Ruby's C that raises nothing, which Nupur
      * reaches only this way - in `raw` outside `call`. */
-    if path.starts_with("nupur_sys::non_raising::")
+    if within(&path, NON_RAISING_MODULE)
         && in_raw(&module_of(cx, expr.hir_id))
         && !inside_call(cx, expr.hir_id)
     {
@@ -192,7 +149,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         return;
     };
     let module = module_of(cx, expr.hir_id);
-    let in_protect = PROTECT
+    let in_protect = PROTECT_MODULES
         .iter()
         .any(|p| module == *p || module.starts_with(&format!("{p}::")));
     let inside = inside_call(cx, expr.hir_id);
@@ -240,17 +197,12 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 
 /// A `call` whose closure calls nothing of Ruby's C that can raise.
 fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`. */
-    let ExprKind::Call(f, [.., arg]) = expr.kind else {
+    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`.
+     * A function named as itself is a wrapper of `nupur_sys`'s, which raises
+     * by where it is; anything else `drop_in_protected_call` refuses. */
+    let Some((_, ClosureArg::Body(body))) = closure_arg(cx, expr, PROTECTED_CALLS) else {
         return;
     };
-    if !is_call(cx, f) {
-        return;
-    }
-    let ExprKind::Closure(closure) = arg.kind else {
-        return;
-    };
-    let body = cx.tcx.hir_body(closure.body);
     let raises = clippy_utils::visitors::for_each_expr(cx.tcx, body.value, |e| {
         match callee(cx, e).map(|did| path_of(cx, did)) {
             Some(path)
@@ -285,7 +237,7 @@ fn is_call(cx: &LateContext<'_>, f: &Expr<'_>) -> bool {
     let Res::Def(_, did) = cx.qpath_res(qpath, f.hir_id) else {
         return false;
     };
-    CALL.contains(&path_of(cx, did).as_str())
+    PROTECTED_CALLS.contains(&path_of(cx, did).as_str())
 }
 
 /// Whether the expression at `hir_id` is inside the closure handed to `call`.

@@ -17,15 +17,7 @@ use rustc_lint::LateContext;
 use rustc_middle::ty::{self, Ty};
 
 use crate::FORGOTTEN_HANDLE;
-use crate::paths::{callee, is_extension, path_of};
-
-/// The handles whose `Drop` keeps an object alive, by their paths.
-const HANDLES: &[&str] = &[
-    "nupur::typed::Typed",
-    "nupur_sys::typed::Obj",
-    "nupur_sys::typed::Fresh",
-    "nupur_sys::typed::HiddenObj",
-];
+use crate::paths::{HANDLES, callee, is_extension, path_of};
 
 /// What leaks a value without running its `Drop`.
 const FORGETS: &[&str] = &["core::mem::forget", "core::mem::manually_drop::new"];

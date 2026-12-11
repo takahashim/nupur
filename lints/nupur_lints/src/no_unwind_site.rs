@@ -11,18 +11,7 @@ use rustc_span::Span;
 use rustc_span::def_id::LocalDefId;
 
 use crate::UNGUARDED_NO_UNWIND_SITE;
-use crate::paths::{callee, is_extension, no_unwind_guards, path_of};
-
-/// The layer's calls that put a body under `must_not_unwind`: it, and the
-/// trampolines' and `Init_`'s helpers, which do. An extension with a proof
-/// of its own names its guards in its `dylint.toml`
-/// ([`no_unwind_guards`]).
-const GUARDS: &[&str] = &[
-    "nupur_sys::no_unwind::must_not_unwind",
-    "nupur::rb::method::finish",
-    "nupur::rb::method::finish_cary",
-    "nupur::rb::method::run_init",
-];
+use crate::paths::{LAYER_NO_UNWIND_GUARDS, callee, is_extension, no_unwind_guards, path_of};
 
 pub fn check_fn<'tcx>(
     cx: &LateContext<'tcx>,
@@ -60,7 +49,7 @@ pub fn check_fn<'tcx>(
 }
 
 fn is_guard(path: &str) -> bool {
-    GUARDS.contains(&path) || no_unwind_guards().iter().any(|g| g == path)
+    LAYER_NO_UNWIND_GUARDS.contains(&path) || no_unwind_guards().iter().any(|g| g == path)
 }
 
 fn is_drop(cx: &LateContext<'_>, did: LocalDefId) -> bool {

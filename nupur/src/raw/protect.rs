@@ -38,6 +38,13 @@ pub(crate) fn pending_exit() -> Option<Error> {
 /// raise would skip - is `rake dylint`'s to hold: `drop_in_protected_call`
 /// reports a closure passed here, or to the wrappers below, that makes one.
 #[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        drop_in_protected_call,
+        reason = "forwards its caller's `f`, which the lint checks where it is written"
+    )
+)]
 pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
     gvl: &nupur_sys::value::Ruby,
     f: F,
@@ -53,6 +60,13 @@ pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Co
 /// what this frame owns and the call changes, which the thunk's frame
 /// holds only a borrow of.
 #[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    allow(
+        drop_in_protected_call,
+        reason = "forwards its caller's `f`, which the lint checks where it is written"
+    )
+)]
 pub(super) fn call_with<
     S: ?Sized,
     T: nupur_sys::protect::Plain,

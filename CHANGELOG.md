@@ -4,6 +4,10 @@
 
 Breaking - what an extension must change:
 
+- `nupur_lints` fails the build on a name in `dylint.toml`'s
+  `no_unwind_guards` or `guard_types` that the extension's crate defines
+  nothing at (`stale_lint_name`): such a name matched nothing, and what it
+  named went unchecked. Name each item where it is now.
 - `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
   refuses a name bound already, as `rb_define_class_under` would otherwise
   answer the class there (`String` under `Object`) for wrapped objects.
@@ -138,7 +142,8 @@ Breaking - what an extension must change:
   (`&Ruby`): `call(&ruby, |p| ...)`, and `keeping_errinfo` is safe. `call`
   stays `unsafe` for the one contract no type holds: its closure owns
   nothing a raise would `longjmp` over undropped. The new lint
-  `drop_in_protected_call` holds the closures Nupur passes it.
+  `drop_in_protected_call` holds the closures Nupur passes it and the
+  functions that take `&Protected`.
 - `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
   `Caught::Jump`, `pending_exit` and `resume`, in place of a `c_int`. A
   protected call may answer with any `Plain` type: a `Copy` one, or a

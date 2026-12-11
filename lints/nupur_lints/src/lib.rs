@@ -30,6 +30,8 @@
 //!   across a call that runs the caller's Ruby.
 //! - `drop_in_protected_call` ([`protected`]): a value with a destructor
 //!   made inside a protected call's closure, which a raise `longjmp`s over.
+//! - `stale_lint_name` ([`paths`]): a name in the tables above that its
+//!   crate defines nothing at.
 //! - From [`boundaries`]: `runs_callers_ruby`, `ruby_in_gvl_released_body`
 //!   and `ruby_in_ruby_free_module`.
 //!
@@ -98,6 +100,8 @@ pub fn register_lints(sess: &Session, lint_store: &mut LintStore) {
         GVL_TOKEN_OUTSIDE_ENTRY,
         FORGOTTEN_HANDLE,
         GUARD_ACROSS_RUBY,
+        DROP_IN_PROTECTED_CALL,
+        STALE_LINT_NAME,
     ]);
     lint_store.register_late_lint_pass(Box::new(|_| Box::new(NupurLints)));
 }
@@ -298,6 +302,21 @@ declare_lint! {
     "a value with a destructor made inside a protected call's closure"
 }
 
+declare_lint! {
+    /// ### What it does
+    /// Reports a name in the lints' tables of the layer's items (or in an
+    /// extension's `dylint.toml`) that the crate it names defines nothing
+    /// at.
+    ///
+    /// ### Why is this bad?
+    /// A lint matches items by these names: one renamed, moved or removed
+    /// matches nothing, and what the lint checked there goes unchecked,
+    /// with no report to say so.
+    pub STALE_LINT_NAME,
+    Deny,
+    "a name in the lints' tables that its crate defines nothing at"
+}
+
 declare_lint_pass!(NupurLints => [
     RUBY_VALUE_ON_HEAP,
     RUBY_IN_RUBY_FREE_MODULE,
@@ -313,9 +332,14 @@ declare_lint_pass!(NupurLints => [
     FORGOTTEN_HANDLE,
     GUARD_ACROSS_RUBY,
     DROP_IN_PROTECTED_CALL,
+    STALE_LINT_NAME,
 ]);
 
 impl<'tcx> LateLintPass<'tcx> for NupurLints {
+    fn check_crate_post(&mut self, cx: &LateContext<'tcx>) {
+        paths::check_named(cx);
+    }
+
     fn check_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
         value_on_heap::check_item(cx, item);
     }
@@ -336,6 +360,7 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
     ) {
         value_on_heap::check_fn(cx, kind, decl, body, span, did);
         no_unwind_site::check_fn(cx, kind, body, span, did);
+        protected::check_fn(cx, kind, body, did);
     }
 
     fn check_path(&mut self, cx: &LateContext<'tcx>, path: &Path<'tcx>, hir_id: HirId) {
@@ -357,13 +382,6 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
     }
 }
 
-/// Whether `did` is the crate being linted's or the binding layer's (the
-/// crate `nupur`, where `ReprValue`, `Payload` and `Opaque` are defined).
-pub fn ours(cx: &LateContext<'_>, did: DefId) -> bool {
-    did.is_local()
-        || [paths::NUPUR, paths::NUPUR_SYS].contains(&cx.tcx.crate_name(did.krate).as_str())
-}
-
 #[derive(Default)]
 struct Traits {
     repr_value: Option<DefId>,
@@ -382,12 +400,12 @@ pub(crate) fn traits<'tcx>(cx: &LateContext<'tcx>) -> (Option<DefId>, Vec<DefId>
         let t = cell.get_or_init(|| {
             let mut t = Traits::default();
             for did in cx.tcx.all_traits_including_private() {
-                if !ours(cx, did) {
+                if !paths::local_or_layer(cx, did) {
                     continue;
                 }
-                match cx.tcx.item_name(did).as_str() {
-                    "ReprValue" => t.repr_value = Some(did),
-                    "Payload" => t.wrapped.push(did),
+                match paths::path_of(cx, did).as_str() {
+                    paths::REPR_VALUE => t.repr_value = Some(did),
+                    paths::PAYLOAD => t.wrapped.push(did),
                     _ => {}
                 }
             }

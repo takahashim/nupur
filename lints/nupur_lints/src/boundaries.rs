@@ -20,23 +20,11 @@ use rustc_lint::LateContext;
 use rustc_span::Span;
 
 use crate::paths::{
-    BYTES_LENDING_METHODS, CALLERS_RUBY_RUNNERS, GVL_RELEASED_CALLS, callee, in_ruby_free_crate,
-    is_extension, module_of, ours, path_of, within,
+    BYTES_LENDING_METHODS, CALLERS_RUBY_RUNNERS, ClosureArg, GVL_RELEASED_CALLS, RUBY_FREE_MODULES,
+    RUNS_RUBY_HELPERS, RUNS_RUBY_WRAPPERS, callee, closure_arg, in_ruby_free_crate, is_extension,
+    module_of, ours, path_of, within,
 };
 use crate::{RUBY_IN_GVL_RELEASED_BODY, RUBY_IN_RUBY_FREE_MODULE, RUNS_CALLERS_RUBY};
-
-/// The layer's Ruby-free modules: the checked copy, which Miri runs without
-/// a Ruby and which sits beside the Ruby layer in its crate, and the
-/// fallible allocation that copy is made by.
-/// `lint_probe::ruby_free` stands in for one in the layer's self-test.
-/// `Cancel::requested` is one atomic load, the one thing a cancellable
-/// GVL-released body is lent to call.
-const RUBY_FREE_MODULES: &[&str] = &[
-    "nupur::utf8_copy",
-    "nupur::heap",
-    "nupur::gvl::requested",
-    "nupur::lint_probe::ruby_free",
-];
 
 fn in_ruby_free_module(path: &str) -> bool {
     RUBY_FREE_MODULES.iter().any(|m| within(path, m))
@@ -121,26 +109,14 @@ fn check_layer_calls<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         );
     }
 
-    /* The body is the last argument (`without_gvl(ruby, body)`): matched
-     * as `[body]` alone, this saw nothing once the token joined it. */
-    if GVL_RELEASED_CALLS.contains(&path.as_str())
-        && let ExprKind::Call(_, [.., body]) = expr.kind
-    {
-        check_gvl_released(cx, body, &path);
-    }
-    if BYTES_LENDING_METHODS.contains(&path.as_str())
-        && let ExprKind::MethodCall(_, _, [body], _) = expr.kind
-    {
-        check_gvl_released(cx, body, &path);
+    /* The body is the last argument (`without_gvl(ruby, body)`,
+     * `s.with_bytes(body)`). */
+    for table in [GVL_RELEASED_CALLS, BYTES_LENDING_METHODS] {
+        if let Some((holder, body)) = closure_arg(cx, expr, table) {
+            check_gvl_released(cx, body, &holder);
+        }
     }
 }
-
-/// The module of `nupur_sys`'s wrappers that run the caller's Ruby.
-const RUNS_RUBY_WRAPPERS: &str = "nupur_sys::raising::runs_ruby::";
-
-/// `nupur_sys`'s functions outside that module that run the caller's Ruby:
-/// a data class's definition, which runs the `inherited` hook.
-const RUNS_RUBY_HELPERS: &[&str] = &["nupur_sys::typed::define"];
 
 /// The calls that run the caller's Ruby code: Ruby's C API that converts or
 /// calls (`to_s`, `to_str`, a method, a block) - rb-sys's own, by name, or
@@ -183,43 +159,61 @@ pub(crate) fn runs_callers_ruby(path: &str) -> bool {
 /// A GVL-released body: everything it calls must be Ruby-free code
 /// ([`ruby_free`]) or a library's - never the layer, the extension, Ruby's C
 /// API, or a function value whose target no one can see.
-fn check_gvl_released<'tcx>(cx: &LateContext<'tcx>, body: &'tcx Expr<'tcx>, holder: &str) {
-    let ExprKind::Closure(closure) = body.kind else {
-        span_lint_and_help(
-            cx,
-            RUBY_IN_GVL_RELEASED_BODY,
-            body.span,
-            format!("a GVL-released body (`{holder}`'s) that is not a closure written here"),
-            None,
-            "pass a closure, so what it calls can be checked",
-        );
-        return;
+fn check_gvl_released<'tcx>(cx: &LateContext<'tcx>, body: ClosureArg<'tcx>, holder: &str) {
+    let inner = match body {
+        ClosureArg::Body(inner) => inner,
+        /* A function named as itself is judged as a call of it would be. */
+        ClosureArg::Function(did, at) => {
+            if !known_ruby_free(&path_of(cx, did)) {
+                report_gvl_released_call(cx, at.span, holder);
+            }
+            return;
+        }
+        ClosureArg::Opaque(e) => {
+            span_lint_and_help(
+                cx,
+                RUBY_IN_GVL_RELEASED_BODY,
+                e.span,
+                format!("a GVL-released body (`{holder}`'s) that is not a closure written here"),
+                None,
+                "pass a closure (written at the call or bound by a `let`), so what it calls \
+                 can be checked",
+            );
+            return;
+        }
     };
-    let inner = cx.tcx.hir_body(closure.body);
     let _ = clippy_utils::visitors::for_each_expr(cx.tcx, inner.value, |e| {
         if matches!(e.kind, ExprKind::Call(..) | ExprKind::MethodCall(..)) {
             let bad = match callee(cx, e) {
-                Some(did) => {
-                    let path = path_of(cx, did);
-                    path.starts_with("rb_sys::") || (ours(&path) && !ruby_free(&path))
-                }
+                Some(did) => !known_ruby_free(&path_of(cx, did)),
                 /* A call through a local function value or a pointer. */
                 None => {
                     matches!(e.kind, ExprKind::Call(f, _) if !matches!(f.kind, ExprKind::Path(QPath::TypeRelative(..))))
                 }
             };
             if bad {
-                span_lint_and_help(
-                    cx,
-                    RUBY_IN_GVL_RELEASED_BODY,
-                    e.span.source_callsite(),
-                    format!("a GVL-released body (`{holder}`'s) calls what is not known Ruby-free"),
-                    None,
-                    "with the GVL released no Ruby may run, and only a library or code \
-                     declared Ruby-free is known not to; hoist this call out of the closure",
-                );
+                report_gvl_released_call(cx, e.span.source_callsite(), holder);
             }
         }
         core::ops::ControlFlow::<()>::Continue(())
     });
+}
+
+/// Whether a GVL-released body may call the function at `path`: a
+/// library's, or Ruby-free code ([`ruby_free`]) - never the layer, the
+/// extension or Ruby's C API.
+fn known_ruby_free(path: &str) -> bool {
+    !path.starts_with("rb_sys::") && !(ours(path) && !ruby_free(path))
+}
+
+fn report_gvl_released_call(cx: &LateContext<'_>, span: Span, holder: &str) {
+    span_lint_and_help(
+        cx,
+        RUBY_IN_GVL_RELEASED_BODY,
+        span,
+        format!("a GVL-released body (`{holder}`'s) calls what is not known Ruby-free"),
+        None,
+        "with the GVL released no Ruby may run, and only a library or code \
+         declared Ruby-free is known not to; hoist this call out of the closure",
+    );
 }
