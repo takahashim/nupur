@@ -58,6 +58,10 @@ const PROOF_TYPES: &[&str] = &[
     "Hidden",
     /* `raw`'s Hash hidden from Ruby: made of a Hash, which is a value. */
     "HiddenHash",
+    /* `nupur_sys::typed`'s handles on an object: made only of a value. */
+    "Obj",
+    "Fresh",
+    "HiddenObj",
 ];
 
 pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {

@@ -15,7 +15,6 @@
 #![allow(unsafe_code)]
 
 use nupur_sys::non_raising;
-use nupur_sys::ruby_value_type;
 
 use super::error::Error;
 
@@ -47,10 +46,6 @@ pub use id::{
 /// `nupur_sys`'s [`nupur_sys::value::Value`] underneath, which is the proof
 /// of the GVL its calls take: a value exists only where Ruby runs.
 pub struct Value(pub(crate) nupur_sys::value::Value);
-
-// SAFETY: `repr(transparent)` over `nupur_sys`' `Value`: a trampoline's
-// `Value` is one `VALUE` to C.
-unsafe impl nupur_sys::c_args::ValueWord for Value {}
 
 impl Value {
     /// The value a `nupur_sys` call returned, which is one already.
@@ -188,20 +183,6 @@ macro_rules! proven {
                 <$kind>::new(v.0).map($name)
             }
 
-            /// `v`, which the caller knows to be one: a value this layer
-            /// made as one, or a Ruby global of that kind.
-            ///
-            /// # Safety
-            /// `v` is of this type: its tag was just read, or the layer made
-            /// it as one. A type never changes after the object is made.
-            #[inline]
-            #[allow(dead_code)]
-            pub(crate) unsafe fn from_known(v: Value) -> $name {
-                debug_assert!(<$kind>::new(v.0).is_some());
-                // SAFETY: the caller's.
-                $name(unsafe { <$kind>::new_unchecked(v.0) })
-            }
-
             /// The handle of a value `nupur_sys` proved to be of the kind.
             #[inline(always)]
             #[allow(dead_code)]
@@ -296,22 +277,6 @@ impl RString {
     #[inline]
     pub fn is_empty(self) -> bool {
         self.len() == 0
-    }
-
-    /// The bytes, borrowed from the String.
-    ///
-    /// # Safety
-    /// The slice is good only while nothing can move, grow, shrink or free
-    /// the String's buffer: no Ruby code and no allocation may run while it
-    /// is held.
-    #[inline]
-    pub(crate) unsafe fn as_slice(&self) -> &[u8] {
-        let (p, n) = non_raising::string_parts(self.0);
-        if n == 0 || p.is_null() {
-            return &[];
-        }
-        // SAFETY: a live String, by type; the caller's contract.
-        unsafe { core::slice::from_raw_parts(p as *const u8, n) }
     }
 }
 
@@ -422,27 +387,19 @@ impl Value {
     /// this, which a writer asks of every value it writes.
     #[inline(always)]
     pub fn kind(self) -> Kind {
-        use ruby_value_type as T;
-        match non_raising::rb_type(self.0) {
-            T::RUBY_T_NIL => Kind::Nil,
-            T::RUBY_T_TRUE => Kind::True,
-            T::RUBY_T_FALSE => Kind::False,
-            /* Each arm's tag was just read: the value is of that type. */
-            // SAFETY: as the match says.
-            T::RUBY_T_FIXNUM => Kind::Fixnum(unsafe { Integer::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_BIGNUM => Kind::Bignum(unsafe { Integer::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_FLOAT => Kind::Float(unsafe { Float::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_STRING => Kind::String(unsafe { RString::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_SYMBOL => Kind::Symbol(unsafe { Symbol::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_ARRAY => Kind::Array(unsafe { RArray::from_known(self) }),
-            // SAFETY: as above.
-            T::RUBY_T_HASH => Kind::Hash(unsafe { RHash::from_known(self) }),
-            _ => Kind::Other,
+        use nupur_sys::kind::Tagged as T;
+        match nupur_sys::kind::tagged(self.0) {
+            T::Nil => Kind::Nil,
+            T::True => Kind::True,
+            T::False => Kind::False,
+            T::Fixnum(n) => Kind::Fixnum(Integer::from_proof(n)),
+            T::Bignum(n) => Kind::Bignum(Integer::from_proof(n)),
+            T::Float(f) => Kind::Float(Float::from_proof(f)),
+            T::String(s) => Kind::String(RString::from_proof(s)),
+            T::Symbol(s) => Kind::Symbol(Symbol::from_proof(s)),
+            T::Array(a) => Kind::Array(RArray::from_proof(a)),
+            T::Hash(h) => Kind::Hash(RHash::from_proof(h)),
+            T::Other => Kind::Other,
         }
     }
 }

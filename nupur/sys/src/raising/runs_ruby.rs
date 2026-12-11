@@ -60,7 +60,7 @@ pub fn rb_ractor_make_shareable(_: &Protected, obj: Value) -> Result<Value, Refu
 ///
 /// `exc` is an exception object, not hidden (it is sent methods).
 #[inline(always)]
-pub unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
+pub(crate) unsafe fn rb_exc_raise(_: &Protected, exc: Value) -> ! {
     // SAFETY: the contract; the token is the protection.
     unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
 }

@@ -78,9 +78,7 @@ pub trait Module: ReprValue + sealed::Sealed {
                 "{name} is already defined: a class of wrapped objects is made by the extension, not taken over"
             )));
         }
-        let sup = superclass.map_or_else(|| ruby.class_object(), |d| d.0);
-        let class = crate::raw::define_class_under(self, &c, sup)?;
-        crate::raw::undef_alloc_func(class)?;
+        let class = crate::raw::define_data_class_under(self, &c, superclass.map(|d| d.0))?;
         Ok(DataClass(class))
     }
 
@@ -227,20 +225,26 @@ pub trait Object: ReprValue {
 /// way to make one from an arbitrary class: no `from_value`.
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct DataClass(RClass);
+pub struct DataClass(nupur_sys::typed::DataCls);
 
 impl ReprValue for DataClass {
     #[inline]
     fn as_value(self) -> Value {
-        self.0.as_value()
+        Value::from_sys(self.0.class().as_value())
     }
 }
 
 impl DataClass {
-    /// The Class it is.
+    /// The class, as `nupur_sys` proved it.
     #[inline]
-    pub(crate) fn as_class(self) -> RClass {
+    pub(crate) fn proof(self) -> nupur_sys::typed::DataCls {
         self.0
+    }
+
+    /// The handle of a class `nupur_sys` proved a data class.
+    #[inline]
+    pub(crate) fn from_proof(cls: nupur_sys::typed::DataCls) -> DataClass {
+        DataClass(cls)
     }
 }
 
@@ -312,7 +316,7 @@ pub(crate) mod sealed {
     impl Sealed for DataClass {
         #[inline]
         fn namespace(self) -> Nsp {
-            self.0.proof().namespace()
+            self.0.class().namespace()
         }
     }
 

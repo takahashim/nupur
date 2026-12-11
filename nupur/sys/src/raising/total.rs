@@ -73,10 +73,9 @@ pub fn rb_ary_new_from_values(_: &Protected, vals: CValues<'_>) -> Ary {
 }
 
 /// `rb_str_locktmp`, inside the protection: Ruby refuses every change to
-/// `s` until the [`LockedStr`] is unlocked ([`str_unlocktmp`]). A String
+/// `s` until the [`LockedStr`] is unlocked ([`LockedStr::lend`]). A String
 /// already locked raises `RuntimeError`.
 ///
-/// [`str_unlocktmp`]: crate::non_raising::str_unlocktmp
 #[inline(always)]
 pub fn rb_str_locktmp(_: &Protected, s: Str) -> LockedStr {
     // SAFETY: a String, by its kind; the token is the protection and the GVL.

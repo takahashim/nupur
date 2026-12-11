@@ -21,8 +21,9 @@
 //!   its raise comes back as `Err`. Nupur has no other way to call one: it
 //!   does not depend on rb-sys, and `nupur_sys` re-exports no C function.
 //!   The raises outside it cross frames that own nothing: a trampoline's
-//!   ([`rb::method::finish`], `run_init`), and `Marking::mark`'s
-//!   `NoMemoryError`, as in any C extension's mark function.
+//!   and `Init_`'s (`nupur_sys::entry`), after the body has returned, and
+//!   the mark callback's `NoMemoryError`, as in any C extension's mark
+//!   function.
 //! - **No panic reaches C.** A trampoline catches a panic and raises the
 //!   internal error in its place; a callback C runs latches one
 //!   ([`caught::PanicLatch`]) for its caller to resume. What must not unwind
@@ -58,11 +59,12 @@
 //!   holds a Ruby value as a `u64`, which a lint, or a reader, could not tell
 //!   from a number.
 //! - **A wrapped object's values are its slots** ([`typed`]): each a
-//!   `nupur_sys::value::Root`, marked by the layer's mark callback and read
-//!   back as a value only under a contract; a payload holds none. Memory the
-//!   object reported to the GC is given back by its free callback. A wrapped
-//!   object is made only of a [`rb::DataClass`], a class defined without an
-//!   allocator, so Ruby cannot make one with no payload.
+//!   `Root` of `nupur_sys`'s own, never handed out, marked by `nupur_sys`'s mark callback and
+//!   read back through a handle on the object; a payload holds none. Memory
+//!   the object reported to the GC is given back by its free callback. A
+//!   wrapped object is made only of a [`rb::DataClass`] (`nupur_sys`'s
+//!   `DataCls`), a class defined without an allocator, so Ruby cannot make
+//!   one with no payload.
 //! - **A String is read by copying** ([`string`]): no slice of one is handed
 //!   out. Read as text ([`string::read_utf8`]), it is a copy checked to be
 //!   UTF-8 by std's validator over the copy itself ([`utf8_copy`]), never by
@@ -78,8 +80,8 @@
 //!   alone.
 //! - **An object is held while its data is borrowed through a handle.**
 //!   A payload is reached only through a [`typed::Typed`]: from
-//!   `TypedType::check` for a value Ruby gave, `TypedType::known` for one
-//!   whose type is established, `TypedType::wrap` for an object just made.
+//!   `TypedType::check` for a value Ruby gave, `TypedType::wrap` for an
+//!   object just made.
 //!   It lends the data and keeps the object where the GC sees it until the
 //!   last borrow is over, wherever the object came from. `wrap_hidden` lends
 //!   it to its `fill` the same way, and hands the object out only once it is
@@ -148,11 +150,11 @@
 //!   `ruby_value_on_heap`, which reads the types of bindings, parameters,
 //!   results, fields, statics and every expression - so a temporary handed
 //!   straight to a call (`f(vec![v])`) too - and counts `nupur_sys`'s
-//!   `Value` and `Root` as Ruby values. Beyond it: a value behind
+//!   `Value` (and, inside it, `Root`) as Ruby values. Beyond it: a value behind
 //!   `dyn Trait` once coerced, and a generic body for the type it is called
 //!   with.
 //! - **A payload's handle is not `mem::forget`ed.** A payload is borrowed
-//!   only through a [`typed::Typed`] (`check`, `known`, `wrap`), whose drop
+//!   only through a [`typed::Typed`] (`check`, `wrap`), whose drop
 //!   is what holds the object past the last borrow; there is no way from a
 //!   bare `Value` to a `&T`. Checked by `forgotten_handle`; a type check
 //!   that borrows nothing is `TypedType::ensure`.
@@ -180,11 +182,11 @@
 //!   methods in several Ractors at once.
 //! - **The GVL's token is made only where Ruby calls in.** That Ruby called
 //!   the code in, holding the GVL, is a fact about the caller, which no type
-//!   states. [`rb::method::run_init`] is called from the extension's
-//!   `Init_*` that [`init!`] makes alone, [`rb::method::finish`] from the
-//!   `method!` / `function!` expansions alone, and `nupur_sys`'s maker
-//!   (`Ruby::assume_gvl`) from `rb::method::entry_token` alone. Checked by
-//!   `gvl_token_outside_entry`, not the compiler: `assume_gvl` is `pub`.
+//!   states. A method's trampoline is `nupur_sys::entry`'s own, which no
+//!   Rust code can call (the compiler holds that); the `Init_` body,
+//!   [`rb::method::run_init`], is called from the extension's `Init_*` that
+//!   [`init!`] makes alone, and `nupur_sys::entry::run_init` from it alone.
+//!   Checked by `gvl_token_outside_entry`.
 
 #![deny(unsafe_code)]
 /* The casts that lose a value. Where the code is built a C `long` is `i64`

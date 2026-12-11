@@ -232,19 +232,14 @@ declare_lint! {
 
 declare_lint! {
     /// ### What it does
-    /// Reports a call of `rb::method::finish` / `finish_cary` outside a
-    /// `method!` / `function!` expansion, of `rb::method::run_init` outside
-    /// the `Init_*` that `init!` makes, and of `nupur_sys`'s `Ruby::assume_gvl`
-    /// outside `rb::method::entry_token`; and of `rb::method::Func`'s
-    /// makers (`new0`..`new4`, `cary`) outside a `method!` / `function!`
-    /// expansion.
+    /// Reports a call of `rb::method::run_init` outside the `Init_*` that
+    /// `init!` makes, and of `nupur_sys::entry::run_init` outside nupur's.
     ///
     /// ### Why is this bad?
-    /// Each of the first makes the GVL's token, `Ruby`, which every call
-    /// into Ruby takes as its proof; made where Ruby did not call in with
-    /// the GVL held, the proof is false. A `Func` made of a function the
-    /// extension wrote is a method Ruby calls with no trampoline around it:
-    /// a panic aborts the process, and a pending exit is lost.
+    /// Each makes the GVL's token, `Ruby`, which every call into Ruby takes
+    /// as its proof; made where Ruby did not call in with the GVL held, the
+    /// proof is false. (A method's trampoline makes one too, but it is
+    /// `nupur_sys`'s own, which no Rust code can call.)
     pub GVL_TOKEN_OUTSIDE_ENTRY,
     Deny,
     "the GVL's token made outside the entries Ruby calls"
@@ -252,7 +247,7 @@ declare_lint! {
 
 declare_lint! {
     /// ### What it does
-    /// Reports a `typed::Typed` or `rb::kept::Kept` handed to `mem::forget`
+    /// Reports a `typed::Typed` or `nupur_sys::typed::Obj` handed to `mem::forget`
     /// or wrapped in `ManuallyDrop`.
     ///
     /// ### Why is this bad?
@@ -261,7 +256,7 @@ declare_lint! {
     /// the object can be collected while its data is read.
     pub FORGOTTEN_HANDLE,
     Deny,
-    "a Typed or Kept handle forgotten, so the object it holds may be collected"
+    "a Typed or Obj handle forgotten, so the object it holds may be collected"
 }
 
 declare_lint! {

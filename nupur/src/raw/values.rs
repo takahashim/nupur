@@ -131,15 +131,9 @@ pub(crate) fn hash_of_pairs(ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error
     Ok(RHash::from_proof(v))
 }
 
-/// A Hash no Ruby code can find: made and hidden (`rb_obj_hide`) with
-/// nothing between, so `ObjectSpace` never lists it - an object's private
-/// table ([`crate::table::IntTable`]), which is never shown. Raises
-/// `NoMemoryError`. Hand it to no Ruby code: a hidden object has no class.
-pub(crate) fn hidden_hash_new(ruby: &Ruby) -> Result<RHash, Error> {
-    let gvl = ruby.sys();
-    let hidden = call_allocating(gvl, |inside| nupur_sys::hidden::Hidden::new_capa(inside, 0))?;
-    // SAFETY: a table is kept only in a table slot, which no Ruby code reads.
-    Ok(RHash::from_proof(unsafe { hidden.into_kept() }))
+/// An empty [`nupur_sys::hidden::Table`]: raises `NoMemoryError`.
+pub(crate) fn table_new(ruby: &Ruby) -> Result<nupur_sys::hidden::Table, Error> {
+    call_allocating(ruby.sys(), nupur_sys::hidden::Table::new)
 }
 
 /// A Hash being filled, hidden from its first batch ([`of_pairs`]) until
@@ -207,44 +201,24 @@ impl HiddenHash {
     }
 }
 
-/// `rb_hash_lookup2` at the Fixnum `n`: a Fixnum hashes and compares by
-/// value in C, so no Ruby code runs; protected all the same, and a raise
-/// passed on, as [`hash_lookup`]'s is.
+/// A table's value at `n`: a Fixnum hashes and compares by value in C, so
+/// no Ruby code runs; protected all the same, and a raise passed on.
 #[inline]
-pub(crate) fn table_get(h: RHash, n: u32) -> Result<Option<Value>, Error> {
-    let gvl_of = h.as_sys();
-    let gvl = gvl_of.ruby();
-    let ruby = h.as_sys();
-    let h = h.proof();
-    /* No entry has a key past a Fixnum - past 2^30 - 1 on Windows. */
-    let Some(key) = ruby.ruby().fixnum(i64::from(n)) else {
-        return Ok(None);
-    };
-    let v = call(gvl, |inside| {
-        nupur_sys::raising::rb_hash_lookup2(inside, h, key)
-    })?
-    .map_err(|_| crate::rb::error::internal_error("a Fixnum key was refused"))?;
+pub(crate) fn table_get(t: nupur_sys::hidden::Table, n: u32) -> Result<Option<Value>, Error> {
+    let v = call(t.ruby(), |inside| t.get(inside, n))?;
     Ok(v.map(Value::from_sys))
 }
 
-/// `rb_hash_aset` at the Fixnum `n`: raises `NoMemoryError`.
+/// Set a table's value at `n`: raises `NoMemoryError`.
 #[inline]
-pub(crate) fn table_set(h: RHash, n: u32, v: Value) -> Result<(), Error> {
-    let gvl_of = h.as_sys();
-    let gvl = gvl_of.ruby();
-    /* No entry for a key past a Fixnum: refused, never wrapped round. */
-    let key = h.as_sys().ruby().fixnum(i64::from(n)).ok_or_else(|| {
+pub(crate) fn table_set(t: nupur_sys::hidden::Table, n: u32, v: Value) -> Result<(), Error> {
+    let v = v.as_sys();
+    call_allocating(t.ruby(), |inside| t.set(inside, n, v))?.map_err(|_| {
         Error::new(
             crate::rb::Builtin::RangeError,
             "a table key past a Fixnum (2^30 - 1 on Windows)",
         )
-    })?;
-    let (hp, v) = (h.proof(), v.as_sys());
-    call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_hash_aset(inside, hp, key, v)
-    })?
-    .map(|_| ())
-    .map_err(|why| refusal(h.as_value(), why))
+    })
 }
 
 /* ---- Ranges ---- */
@@ -268,8 +242,7 @@ pub(crate) fn int_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
     /* A Fixnum is the value's own bits: no allocation, nothing to raise, no
      * protected call - the common case (a length, an index, a count). */
     if let Some(v) = ruby.sys().fixnum(n) {
-        // SAFETY: a Fixnum, as `fixnum` made it.
-        return Ok(unsafe { Integer::from_known(Value::from_sys(v)) });
+        return Ok(Integer::from_proof(v));
     }
     bignum_from_i64(ruby, n)
 }
@@ -289,8 +262,7 @@ fn bignum_from_i64(ruby: &Ruby, n: i64) -> Result<Integer, Error> {
 pub(crate) fn int_from_u64(ruby: &Ruby, n: u64) -> Result<Integer, Error> {
     /* As `int_from_i64`. */
     if let Some(v) = ruby.sys().posfixnum(n) {
-        // SAFETY: a Fixnum, as `posfixnum` made it.
-        return Ok(unsafe { Integer::from_known(Value::from_sys(v)) });
+        return Ok(Integer::from_proof(v));
     }
     bignum_from_u64(ruby, n)
 }
@@ -310,8 +282,7 @@ pub(crate) fn float_new(ruby: &Ruby, f: f64) -> Result<Float, Error> {
     /* A flonum is the value's own bits, as a Fixnum is: no allocation,
      * nothing to raise, no protected call. */
     if let Some(v) = ruby.sys().flonum(f) {
-        // SAFETY: a flonum, as `flonum` made it.
-        return Ok(unsafe { Float::from_known(Value::from_sys(v)) });
+        return Ok(Float::from_proof(v));
     }
     heap_float(ruby, f)
 }

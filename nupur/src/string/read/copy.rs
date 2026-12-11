@@ -3,7 +3,7 @@
 //! [`RString::append_to`]), as they are ([`read_bytes`]), or as checked
 //! UTF-8 ([`read_utf8`]). No slice of the String is handed out.
 
-#![allow(unsafe_code)]
+#![forbid(unsafe_code)]
 
 use super::transcode::{to_utf8, Transcode};
 use crate::encoding::Unconvertible;
@@ -25,13 +25,14 @@ impl RString {
     /// rewritten or grown - can reach it.
     #[inline]
     pub fn copy_to(self, offset: usize, dst: &mut [u8]) -> usize {
-        // SAFETY: read and copied out at once; nothing runs while it is held.
-        let src = unsafe { self.as_slice() }.get(offset..).unwrap_or(&[]);
-        let n = src.len().min(dst.len());
-        if let (Some(d), Some(s)) = (dst.get_mut(..n), src.get(..n)) {
-            d.copy_from_slice(s);
-        }
-        n
+        nupur_sys::bytes::with_bytes(self.proof(), |b| {
+            let src = b.get(offset..).unwrap_or(&[]);
+            let n = src.len().min(dst.len());
+            if let (Some(d), Some(s)) = (dst.get_mut(..n), src.get(..n)) {
+                d.copy_from_slice(s);
+            }
+            n
+        })
     }
 
     /// Append the bytes from `offset` (none past the end) to `v`, whose spare
@@ -41,17 +42,18 @@ impl RString {
     /// [`copy_to`](Self::copy_to)'s, in one step after the room is checked.
     #[inline]
     pub fn append_to(self, offset: usize, v: &mut Vec<u8>) -> Result<usize, NoRoom> {
-        // SAFETY: as `copy_to` - read and copied out at once.
-        let src = unsafe { self.as_slice() }.get(offset..).unwrap_or(&[]);
-        if v.capacity() - v.len() < src.len() {
-            return Err(NoRoom);
-        }
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "the room was checked above, so it cannot grow"
-        )]
-        v.extend_from_slice(src);
-        Ok(src.len())
+        nupur_sys::bytes::with_bytes(self.proof(), |b| {
+            let src = b.get(offset..).unwrap_or(&[]);
+            if v.capacity() - v.len() < src.len() {
+                return Err(NoRoom);
+            }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "the room was checked above, so it cannot grow"
+            )]
+            v.extend_from_slice(src);
+            Ok(src.len())
+        })
     }
 }
 

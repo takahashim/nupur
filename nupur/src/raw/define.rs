@@ -40,6 +40,31 @@ pub(crate) fn define_class_under(
     Ok(RClass::from_proof(v))
 }
 
+/// A class for wrapped objects (`nupur_sys::typed::DataCls::define`):
+/// `rb_define_class_under` deriving from `superclass` or `Object`, then
+/// its allocator undefined. Raises as [`define_class_under`].
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        runs_callers_ruby,
+        reason = "a definition runs the hooks already defined (inherited, method_added, const_added): the caller's Ruby, allowed in Init_; each caller says so"
+    )
+)]
+pub(crate) fn define_data_class_under(
+    outer: impl crate::rb::class::Module,
+    name: &core::ffi::CStr,
+    superclass: Option<nupur_sys::typed::DataCls>,
+) -> Result<nupur_sys::typed::DataCls, Error> {
+    let gvl_of = outer.as_sys();
+    let gvl = gvl_of.ruby();
+    let at = outer.as_value();
+    let (outer, name) = (outer.namespace(), ascii_name(name)?);
+    call_allocating(gvl, |inside| {
+        nupur_sys::typed::DataCls::define(inside, outer, name, superclass)
+    })?
+    .map_err(|why| refusal(at, why))
+}
+
 /// `rb_define_module_under`: raises `TypeError` when `name` is bound to
 /// something that is not a module, and `NoMemoryError`; refuses as
 /// [`define_class_under`].
@@ -104,17 +129,6 @@ pub(crate) fn include_module(
         nupur_sys::raising::rb_include_module(inside, klass, module)
     })?
     .map_err(|why| refusal(at, why))
-}
-
-/// `rb_undef_alloc_func`: raises `TypeError` for a singleton class, which
-/// may not have an allocator of its own taken.
-pub(crate) fn undef_alloc_func(klass: RClass) -> Result<(), Error> {
-    let gvl_of = klass.as_sys();
-    let gvl = gvl_of.ruby();
-    let k = klass.proof();
-    call(gvl, |inside| {
-        nupur_sys::raising::rb_undef_alloc_func(inside, k)
-    })
 }
 
 /// `rb_define_method` / `_private_method` / `_module_function`: raise

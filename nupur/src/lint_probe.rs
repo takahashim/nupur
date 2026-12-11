@@ -8,38 +8,24 @@
 //! after it.
 #![allow(dead_code, clippy::all)]
 
-/// An `unsafe fn` of `nupur_sys`, whose contract is the GVL, from a safe
-/// function with no proof (`ffi_without_gvl_proof`).
-#[allow(unsafe_code)]
-fn sys_contract() {
-    unsafe { nupur_sys::protect::reset_pending_exit() } //~ ffi_without_gvl_proof
-}
-
-/// `nupur_sys`'s value types on the heap (`ruby_value_on_heap`): they hold
-/// a `VALUE` and implement no trait of the layer's, so the lint names them.
+/// `nupur_sys`'s value type on the heap (`ruby_value_on_heap`): it holds a
+/// `VALUE` and implements no trait of the layer's, so the lint names it.
 struct SysKept {
     values: Vec<nupur_sys::value::Value>, //~ ruby_value_on_heap
-    roots: Vec<nupur_sys::value::Root>,   //~ ruby_value_on_heap
 }
 
 /// The GVL's token made outside the entries Ruby calls
-/// (`gvl_token_outside_entry`): the maker outside `rb::method`, a
-/// trampoline's helper outside a `method!` expansion, `run_init` outside an
-/// `Init_` function.
+/// (`gvl_token_outside_entry`): `run_init` outside an `Init_` function, and
+/// `nupur_sys`'s outside nupur's.
 #[allow(unsafe_code)]
 #[rustfmt::skip] // keeps each marker on the line reported
 mod entry {
-
-    fn trampoline() -> crate::rb::Value {
-        unsafe { crate::rb::method::finish(|ruby| Ok(ruby.qnil())) } //~ gvl_token_outside_entry
-    }
-
     fn init(check: fn(&crate::rb::Ruby) -> Result<(), crate::rb::Error>) {
         unsafe { crate::rb::method::run_init(check, check) } //~ gvl_token_outside_entry
     }
 
-    fn sys_token() -> nupur_sys::value::Ruby {
-        unsafe { nupur_sys::value::Ruby::assume_gvl() } //~ ffi_without_gvl_proof gvl_token_outside_entry
+    fn sys_init() {
+        unsafe { nupur_sys::entry::run_init(|_| Ok(())) } //~ ffi_without_gvl_proof gvl_token_outside_entry
     }
 }
 
@@ -156,6 +142,7 @@ fn callers_ruby(
     crate::encoding::to_encoding(ruby, v)?; //~ runs_callers_ruby
     crate::raw::define_module(ruby, c"X")?; //~ runs_callers_ruby
     crate::raw::define_class_under(ruby.class_object(), c"X", ruby.class_object())?; //~ runs_callers_ruby
+    crate::raw::define_data_class_under(ruby.class_object(), c"X", None)?; //~ runs_callers_ruby
     crate::raw::define_module_under(ruby.class_object(), c"X")?; //~ runs_callers_ruby
     crate::raw::define_method(ruby.class_object(), c"x", f, crate::rb::class::Visibility::Public)?; //~ runs_callers_ruby
     crate::raw::define_singleton_method(v, c"x", f)?; //~ runs_callers_ruby

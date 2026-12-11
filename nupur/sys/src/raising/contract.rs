@@ -1,13 +1,33 @@
-//! The calls whose precondition only the caller can state - a class and size
-//! fit for a data type - so each is an `unsafe fn` with its contract. The list to shrink: a contract that a
-//! type or a check can take over moves out of here. The crate-private ones
-//! are each called by the one type that holds their contract (`Hidden`,
-//! `UnfilledStr`, `ValueStack`).
+//! The calls whose precondition only the caller can state, each an `unsafe
+//! fn` with its contract - all crate-private, each called by the one type
+//! that holds its contract (`Hidden`, `UnfilledStr`, `ValueStack`, the
+//! `typed` kinds).
 
 use super::*;
 
-raising! {
-    fn rb_data_typed_object_zalloc(klass: Cls, size: size_t, type_: &'static DataType) -> Value;
+/// `rb_data_typed_object_zalloc`, inside the protection. Crate-private: a
+/// `typed` kind's `make` is the one caller, which writes the envelope at
+/// once.
+///
+/// # Safety
+/// `klass` is a class made for wrapped objects, `size` the size of the data
+/// `type_`'s callbacks read, and the data is written before anything can
+/// read it.
+#[inline(always)]
+pub(crate) unsafe fn rb_data_typed_object_zalloc(
+    _: &Protected,
+    klass: Cls,
+    size: size_t,
+    type_: &'static DataType,
+) -> Value {
+    // SAFETY: the caller's; the token is the protection and the GVL.
+    unsafe {
+        FromC::from_c(rb_sys::rb_data_typed_object_zalloc(
+            klass.into_c(),
+            size,
+            type_.into_c(),
+        ))
+    }
 }
 
 /// `rb_hash_bulk_insert`, inside the protection. Crate-private: a Hash

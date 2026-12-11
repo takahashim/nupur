@@ -179,36 +179,28 @@ pub const STACK_MAX: usize = nupur_sys::value_stack::MAX;
 /// (`NoMemoryError`) leaves the machine empty, its values dropped.
 pub struct Machine<'r> {
     ruby: &'r Ruby,
-    /// The stack while it holds no more than [`SMALL`] values: on the
-    /// native stack, where the GC sees them, and not cleared as it is made
-    /// (a slot is read only once written). Past that, the Array.
-    small: crate::slots::Slots<Value, SMALL>,
-    stack: Option<nupur_sys::value_stack::ValueStack>,
-    top: usize,
-    /// The most values the stack has held since it was last empty, for
-    /// [`truncate`](Self::truncate) to forget.
-    high: usize,
+    /// The stack: its first [`SMALL`] values on the native stack, where the
+    /// GC sees them, and not cleared as it is made (a slot is read only
+    /// once written); past that, the Array.
+    stack: nupur_sys::value_stack::Stack<SMALL>,
 }
 
 impl<'r> Machine<'r> {
     pub fn new(ruby: &'r Ruby) -> Machine<'r> {
         Machine {
             ruby,
-            small: crate::slots::Slots::new(),
-            stack: None,
-            top: 0,
-            high: 0,
+            stack: nupur_sys::value_stack::Stack::new(),
         }
     }
 
     /// How many values the stack holds.
     pub fn len(&self) -> usize {
-        self.top
+        self.stack.len()
     }
 
     /// Whether the stack is empty.
     pub fn is_empty(&self) -> bool {
-        self.top == 0
+        self.stack.is_empty()
     }
 
     /// Run `program`, in one protected call: `Ok(None)` when every step ran
@@ -223,17 +215,15 @@ impl<'r> Machine<'r> {
             takes: program.takes.prefix(program.len).unwrap_or_default(),
             values: program.values.prefix(program.held).unwrap_or_default(),
         };
-        let ran = match raw::run_ops(self.ruby, code, &mut self.small, &mut self.stack, self.top) {
-            Ok(ran) => ran,
+        let halted = match raw::run_ops(self.ruby, code, &mut self.stack) {
+            Ok(halted) => halted,
             Err(e) => {
                 /* Raised partway: the machine drops every value. */
                 self.truncate(0);
                 return Err(e);
             }
         };
-        self.top = ran.top;
-        self.high = self.high.max(ran.top);
-        match ran.halted {
+        match halted {
             None => Ok(None),
             Some((op, raw::Halt::Duplicate)) => Ok(Some(Stopped::Duplicate { op })),
             Some((_, raw::Halt::NotPlainKey)) => Err(crate::rb::value::not_plain_key()),
@@ -246,15 +236,14 @@ impl<'r> Machine<'r> {
     /// The value on top, popped: an empty stack is refused
     /// (`ArgumentError`).
     pub fn pop(&mut self) -> Result<Value, Error> {
-        let Some(at) = self.top.checked_sub(1) else {
+        let Some(at) = self.stack.len().checked_sub(1) else {
             return Err(crate::rb::error::arg_error("pop from an empty machine"));
         };
-        let v = match &self.stack {
-            Some(s) => s.get(at).map(Value::from_sys),
-            /* Below the top: written. */
-            None => self.small.get(at),
-        }
-        .unwrap_or_else(|| self.ruby.qnil());
+        let v = self
+            .stack
+            .get(at)
+            .map(Value::from_sys)
+            .unwrap_or_else(|| self.ruby.qnil());
         self.truncate(at);
         Ok(v)
     }
@@ -263,15 +252,6 @@ impl<'r> Machine<'r> {
     /// of its Array it wrote to `nil`: a stale reference to the Array left
     /// on the native stack then keeps no value it held alive.
     pub fn truncate(&mut self, len: usize) {
-        if len < self.top {
-            self.top = len;
-        }
-        if self.top == 0 {
-            let nil = self.ruby.qnil().0;
-            if let Some(s) = self.stack.as_mut() {
-                s.forget(self.high, nil);
-            }
-            self.high = 0;
-        }
+        self.stack.truncate(len, self.ruby.qnil().0);
     }
 }

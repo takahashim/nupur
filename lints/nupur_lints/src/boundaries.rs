@@ -138,6 +138,10 @@ fn check_layer_calls<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 /// The module of `nupur_sys`'s wrappers that run the caller's Ruby.
 const RUNS_RUBY_WRAPPERS: &str = "nupur_sys::raising::runs_ruby::";
 
+/// `nupur_sys`'s functions outside that module that run the caller's Ruby:
+/// a data class's definition, which runs the `inherited` hook.
+const RUNS_RUBY_HELPERS: &[&str] = &["nupur_sys::typed::define"];
+
 /// The calls that run the caller's Ruby code: Ruby's C API that converts or
 /// calls (`to_s`, `to_str`, a method, a block) - rb-sys's own, by name, or
 /// `nupur_sys::raising`'s wrapper of it, by its module - and the layer's
@@ -145,7 +149,7 @@ const RUNS_RUBY_WRAPPERS: &str = "nupur_sys::raising::runs_ruby::";
 pub(crate) fn runs_callers_ruby(path: &str) -> bool {
     /* A wrapper of `nupur_sys` that runs the caller's Ruby is classified by
      * where it is: its module. */
-    if path.starts_with(RUNS_RUBY_WRAPPERS) {
+    if path.starts_with(RUNS_RUBY_WRAPPERS) || RUNS_RUBY_HELPERS.contains(&path) {
         return true;
     }
     if let Some(name) = path

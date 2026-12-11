@@ -73,6 +73,60 @@ Breaking - what an extension must change:
   unblock request sets, runs the body under its own function, and answers a
   `Released` (`Ran`, `Panicked` with the payload, or `NotRun` with the body
   back). The `GvlBody` and `GvlUnblock` sites are `nupur_sys`'s.
+- `nupur_sys::kind`: a kind's `new_unchecked` is no longer public. `tagged`
+  reads a value's tag once and answers a `Tagged` whose arms are the kinds
+  it proves; `Ruby::fixnum` and `posfixnum` answer an `Int`, `flonum` a
+  `Flo`. A `Root` is typed by what it keeps (`Root<Hsh>`), read back as
+  that, and `erase`d to a plain one for the mark.
+- `nupur_sys::hidden::Hidden::into_kept` is no longer public: a table that
+  is never shown is a `hidden::Table`, made hidden, read and written by its
+  own `get` and `set` (Fixnum keys; `KeyPastFixnum` past one) and kept as
+  a `Root<Table>`.
+- `nupur_sys::typed` holds TypedData objects whole: the envelope (slots,
+  `External`, payload), the GC callbacks, and the one way an object is made
+  (`TypedKind::make`, `EmbeddedKind::make`, of a `DataCls`, a class
+  `DataCls::define` made without an allocator). Its data is read through
+  `Obj` (found by `TypedKind::obj`, or made), and an object just made is a
+  `Fresh`, which alone can be hidden (`HiddenObj`) and is frozen and
+  marked shareable as it is published. `Payload`, `Access`, `Shared`,
+  `Exclusive`, `EMBED_MAX` and `EMBED_ALIGN` moved there (`nupur::typed`
+  re-exports them). `raising::rb_data_typed_object_zalloc`,
+  `non_raising::rtypeddata_get_data`, `data_type::GcHooks`, `Callbacks`,
+  `Marking`, `Freeing`, `DataFlags`, `DataType::new` and `Hidden::hide`
+  are no longer public; `contract` has no public function left.
+- `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
+  `Typed::external` answers an `External<'_>` by value, and
+  `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
+- `nupur_sys::bytes` lends a String's bytes, the one place a slice of one
+  is made: to a `Send` closure, of a frozen String, or of a locked one
+  (`LockedStr::lend`, which unlocks it after, a panic included).
+  `non_raising::str_unlocktmp` and `string_parts` are no longer public.
+- `nupur_sys::value::Root` and `Kept` are crate-private: a slot is read
+  only through `typed::Obj`, and `Root::value`, a public `unsafe fn`, is
+  gone.
+- `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
+  module), as `set` always did; `Opaque` is `Send` and `Sync` as
+  `nupur_sys::rooted::Rooted`, which roots the value, is.
+- `nupur_sys::entry::land` runs a method's body, catches its panic and
+  clears the memory its result landed in (`Landed`): the trampoline's half
+  that nupur kept is `nupur_sys`'s.
+- `nupur_sys::value_stack::Stack<N>` is a machine's whole stack - its
+  small buffer, then its Array - and `Frame` a run over it, which lends the
+  values on top only as a slice. `ValueStack` and `CValues` /
+  `CPairs::from_raw_parts` are no longer public.
+- `nupur_sys::entry` owns the functions Ruby calls in: a method's
+  trampoline is its own, generic over the body (`Fixed<K>`, `Argv`), made
+  by `MethodFn::fixed0`..`fixed4` / `argv::<M>()`, and `run_init` runs the
+  `Init_` body; each makes the token and raises the `Leave` the body
+  answers. `MethodFn`'s makers no longer take a function pointer;
+  `ValueWord`, `ArgvWord`, `Ruby::assume_gvl`, `protect::resume`,
+  `exc_raise`, `reset_pending_exit` and `raising::rb_exc_raise` are no
+  longer public (`protect::raise_round_trips` is the load-time raise
+  check).
+- `nupur::rb::method`: `method!` / `function!` expand to a type
+  implementing `Method<K>` / `MethodArgv`; `finish`, `finish_cary`,
+  `CArgv` and `Func::new0`..`new4` / `cary` are gone (`Func::fixed0`..
+  `fixed4` / `argv::<M>()`).
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

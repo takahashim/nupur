@@ -40,7 +40,8 @@ macro_rules! kind {
             /// `v` is of this kind, and stays so: an object's type never
             /// changes after it is made.
             #[inline(always)]
-            pub const unsafe fn new_unchecked(v: Value) -> $name {
+            #[allow(dead_code, reason = "not every kind is made unchecked")]
+            pub(crate) const unsafe fn new_unchecked(v: Value) -> $name {
                 $name(v)
             }
 
@@ -48,6 +49,19 @@ macro_rules! kind {
             #[inline(always)]
             pub const fn as_value(self) -> Value {
                 self.0
+            }
+        }
+
+        impl crate::value::kept::Sealed for $name {}
+        impl crate::value::Kept for $name {
+            #[inline(always)]
+            fn word(self) -> VALUE {
+                self.0.as_raw()
+            }
+            #[inline(always)]
+            unsafe fn of_word(w: VALUE) -> $name {
+                // SAFETY: the caller's: the word was one of this kind.
+                $name(unsafe { Value::from_raw(w) })
             }
         }
     };
@@ -286,5 +300,47 @@ impl Id {
     #[inline(always)]
     pub(crate) const fn as_raw(self) -> rb_sys::ID {
         self.0
+    }
+}
+
+/// A value by the type its tag says, each arm the kind it proves: one read
+/// of the tag, for a writer that asks it of every value it writes.
+#[derive(Clone, Copy)]
+pub enum Tagged {
+    Nil,
+    True,
+    False,
+    Fixnum(Int),
+    Bignum(Int),
+    Float(Flo),
+    String(Str),
+    Symbol(Sym),
+    Array(Ary),
+    Hash(Hsh),
+    /// Anything else: an object, a class, a Range, ...
+    Other,
+}
+
+/// `v` by its tag ([`Tagged`]).
+#[inline(always)]
+pub fn tagged(v: Value) -> Tagged {
+    use ruby_value_type as T;
+    /* Each arm's tag was just read: the value is of that type, which never
+     * changes. */
+    // SAFETY (every arm): as the match says.
+    unsafe {
+        match rb_type(v) {
+            T::RUBY_T_NIL => Tagged::Nil,
+            T::RUBY_T_TRUE => Tagged::True,
+            T::RUBY_T_FALSE => Tagged::False,
+            T::RUBY_T_FIXNUM => Tagged::Fixnum(Int::new_unchecked(v)),
+            T::RUBY_T_BIGNUM => Tagged::Bignum(Int::new_unchecked(v)),
+            T::RUBY_T_FLOAT => Tagged::Float(Flo::new_unchecked(v)),
+            T::RUBY_T_STRING => Tagged::String(Str::new_unchecked(v)),
+            T::RUBY_T_SYMBOL => Tagged::Symbol(Sym::new_unchecked(v)),
+            T::RUBY_T_ARRAY => Tagged::Array(Ary::new_unchecked(v)),
+            T::RUBY_T_HASH => Tagged::Hash(Hsh::new_unchecked(v)),
+            _ => Tagged::Other,
+        }
     }
 }

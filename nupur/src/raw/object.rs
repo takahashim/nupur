@@ -31,57 +31,16 @@ pub(crate) fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(
     .map_err(|why| refusal(obj, why))
 }
 
-/// Show a hidden object again, with the class it had (`rb_obj_reveal`),
-/// answering it as its kind. Raises `NoMemoryError`: the class is written
-/// with a write barrier, which may grow the remembered set (found by the C
-/// API raise survey, takahashim.github.io/ruby-c-apis - Ruby's header says
-/// nothing of it). On `Err` the object stays hidden.
-pub(crate) fn reveal<K: nupur_sys::hidden::Hideable>(
-    hidden: nupur_sys::hidden::Hidden<K>,
-    gvl: &nupur_sys::value::Ruby,
-) -> Result<K, Error> {
-    hidden.reveal(gvl).map_err(error_of)
-}
-
-/// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
-/// cannot grow.
-pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
-    let gvl_of = v.as_sys();
+/// `v`, rooted with the GC for the rest of the process
+/// (`nupur_sys::rooted::Rooted::register`): raises `NoMemoryError` when the
+/// root table cannot grow.
+pub(crate) fn register_root<T: crate::rb::global::Shareable>(
+    v: T,
+) -> Result<nupur_sys::rooted::Rooted<T::Sys>, Error> {
+    let gvl_of = v.as_value().as_sys();
     let gvl = gvl_of.ruby();
-    let v = v.as_sys();
-    call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_gc_register_mark_object(inside, v)
-    })
-}
-
-/// `rb_ractor_make_shareable` of `v`, frozen already, every value it
-/// reaches marked shareable already: so the call only marks `v` itself, and
-/// calls no `#freeze` - which on anything not frozen would be the caller's
-/// Ruby. The one caller, a shareable wrapped type's birth
-/// (`typed::TypedType::share`), holds both. Raises `NoMemoryError`.
-///
-/// # Safety
-/// `v` is frozen, and every value it reaches is marked shareable already:
-/// otherwise `rb_ractor_make_shareable` freezes what it reaches, calling
-/// `#freeze` - the caller's Ruby - and may mark an object shareable that
-/// another Ractor can then mutate.
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    expect(
-        runs_callers_ruby,
-        reason = "v is frozen and all it reaches is marked shareable: no #freeze is called"
-    )
-)]
-pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
-    let handle = v;
-    let gvl_of = v.as_sys();
-    let gvl = gvl_of.ruby();
-    let v = v.as_sys();
-    call_allocating(gvl, |inside| {
-        nupur_sys::raising::rb_ractor_make_shareable(inside, v)
-    })?
-    .map(|_| ())
-    .map_err(|why| refusal(handle, why))
+    let k = v.to_sys();
+    call_allocating(gvl, |inside| nupur_sys::rooted::Rooted::register(inside, k))
 }
 
 /// Whether `v`, an object not marked shareable, is shareable between

@@ -13,20 +13,8 @@
 
 #![allow(unsafe_code)]
 
-use crate::rb::value::AsSys;
-use crate::rb::{Error, Ruby, Value};
+use crate::rb::{Error, Value};
 use nupur_sys::protect::{Caught, Protected};
-
-/// Forget a pending exit (`nupur_sys::protect::reset_pending_exit`).
-///
-/// # Safety
-///
-/// As there: nothing pending may be lost.
-#[inline]
-pub(crate) unsafe fn reset_pending_exit() {
-    // SAFETY: the caller's.
-    unsafe { nupur_sys::protect::reset_pending_exit() }
-}
 
 use nupur_sys::protect::injected_raise;
 #[cfg(feature = "alloc-inject")]
@@ -36,27 +24,6 @@ pub(crate) use nupur_sys::protect::set_raise_injector;
 #[inline]
 pub(crate) fn pending_exit() -> Option<Error> {
     nupur_sys::protect::pending_exit().map(Error::jump)
-}
-
-/// Resume the non-local exit `state` stands for, which a protected call
-/// caught: the one way a pending exit leaves the layer.
-///
-/// # Safety
-///
-/// A `longjmp` over every Rust frame up to Ruby's, which runs no
-/// destructor: only a trampoline's last act (`rb::method::raise`), with
-/// nothing owned on the way, and `state` one a protected call caught.
-#[inline]
-#[cfg_attr(
-    dylint_lib = "nupur_lints",
-    allow(
-        ffi_without_gvl_proof,
-        reason = "crate-private: only a trampoline's raise resumes an exit, with the GVL"
-    )
-)]
-pub(crate) unsafe fn resume(state: nupur_sys::protect::PendingExit) -> ! {
-    // SAFETY: the contract; a trampoline holds the GVL.
-    unsafe { nupur_sys::protect::resume(state) }
 }
 
 /// Run `f` - one C call, and the `Copy` values it reads - under
@@ -114,6 +81,30 @@ pub(super) fn call_allocating<T: nupur_sys::protect::Plain, F: FnOnce(&Protected
     })
 }
 
+/// [`call_allocating`], with `state` lent to `f` as well ([`call_with`]).
+#[inline]
+#[cfg_attr(
+    dylint_lib = "nupur_lints",
+    expect(
+        unraising_call_in_raw,
+        reason = "the C call is `f`'s, which the lint checks where `call_allocating_with` is called"
+    )
+)]
+pub(super) fn call_allocating_with<
+    S: ?Sized,
+    T: nupur_sys::protect::Plain,
+    F: FnOnce(&Protected, &mut S) -> T + Copy,
+>(
+    gvl: &nupur_sys::value::Ruby,
+    state: &mut S,
+    f: F,
+) -> Result<T, Error> {
+    call_with(gvl, state, move |inside, state| {
+        injected_raise(inside);
+        f(inside, state)
+    })
+}
+
 /// The `Err` a protected call's [`Caught`] stands for.
 #[inline]
 pub(super) fn error_of(caught: Caught) -> Error {
@@ -130,24 +121,4 @@ pub(super) fn error_of(caught: Caught) -> Error {
 #[inline]
 pub(crate) fn keeping_errinfo<T>(gvl: &nupur_sys::value::Ruby, f: impl FnOnce() -> T) -> T {
     nupur_sys::protect::keeping_errinfo(gvl, f)
-}
-
-/// Clear the error info a protected call left behind
-/// (`nupur_sys::protect::forget_errinfo`).
-#[inline]
-pub(crate) fn forget_errinfo(ruby: &Ruby) {
-    nupur_sys::protect::forget_errinfo(ruby.sys())
-}
-
-/// `rb_exc_raise`: raise `exc`. Raises, by design.
-///
-/// # Safety
-///
-/// As [`resume`]: a trampoline's last act, with nothing owned on the way,
-/// and `exc` an exception object.
-#[inline]
-pub(crate) unsafe fn exc_raise(exc: Value) -> ! {
-    // SAFETY: the contract; `exc` is a live Ruby value, and so the proof of
-    // the GVL.
-    unsafe { nupur_sys::protect::exc_raise(exc.as_sys()) }
 }

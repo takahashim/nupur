@@ -11,17 +11,7 @@ pub use nupur_sys::no_unwind::{must_not_unwind, Site};
 pub use nupur_sys::no_unwind::{GcFree, GcFreeEmbedded, GcMark, GcMemsize};
 
 nupur_sys::no_unwind_sites! {
-    /// A method's trampoline (`rb::method::finish`, which `finish_cary` runs
-    /// too).
-    Method => "nupur_unwinds_method",
-    /// The extension's `Init_` (`rb::method::run_init`).
-    Init => "nupur_unwinds_init",
     /// `string::utf8_str_filled`'s guard, which empties a String a panic left
     /// unfilled - while that panic unwinds.
     DropUnfilled => "nupur_unwinds_drop_unfilled",
-    /// `rb::kept::Kept`'s `Drop`, which hands its value to `keep_alive`.
-    DropKept => "nupur_unwinds_drop_kept",
-    /// `RString::with_locked_bytes`'s guard, which unlocks the String - while
-    /// a panic unwinds, too.
-    DropUnlock => "nupur_unwinds_drop_unlock",
 }

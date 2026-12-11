@@ -59,10 +59,8 @@ use crate::encoding::Encoding;
 mod protect;
 #[cfg(feature = "alloc-inject")]
 pub(crate) use protect::set_raise_injector;
-use protect::{call, call_allocating, call_with, error_of};
-pub(crate) use protect::{
-    exc_raise, forget_errinfo, keeping_errinfo, pending_exit, reset_pending_exit, resume,
-};
+use protect::{call, call_allocating, call_allocating_with, call_with, error_of};
+pub(crate) use protect::{keeping_errinfo, pending_exit};
 
 /// Whether a text of `len` bytes has a length a `long` holds:
 /// `int::capacity` answers the largest `long` for one past it, so a call
@@ -119,6 +117,22 @@ fn c_text<'a>(bytes: &'a [u8], what: &'static str) -> Result<nupur_sys::c_args::
 fn c_sys_values(vals: &[Value]) -> &[nupur_sys::value::Value] {
     // SAFETY: the same layout, by `repr(transparent)`; the same length.
     unsafe { core::slice::from_raw_parts(vals.as_ptr().cast(), vals.len()) }
+}
+
+/// `vals`, `nupur_sys`'s values, as a slice of `Value`, which is
+/// `repr(transparent)` over them.
+#[inline]
+pub(crate) fn values_of_sys(vals: &[nupur_sys::value::Value]) -> &[Value] {
+    // SAFETY: the same layout, by `repr(transparent)`; the same length.
+    unsafe { core::slice::from_raw_parts(vals.as_ptr().cast(), vals.len()) }
+}
+
+/// `nupur_sys`'s token as `rb::Ruby`, which is `repr(transparent)` over it:
+/// the same proof, borrowed for as long.
+#[inline(always)]
+pub(crate) fn ruby_of_sys(gvl: &nupur_sys::value::Ruby) -> &crate::rb::Ruby {
+    // SAFETY: the same zero-sized layout, by `repr(transparent)`.
+    unsafe { &*core::ptr::from_ref(gvl).cast::<crate::rb::Ruby>() }
 }
 
 /* ---- the rest, by what it wraps ---- */

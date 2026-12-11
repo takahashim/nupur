@@ -83,18 +83,5 @@ pub(crate) fn frozen_error_new(ruby: &Ruby, msg: &[u8], receiver: Value) -> Resu
 )]
 pub(crate) fn raise_is_recognised(ruby: &Ruby) -> Result<bool, Error> {
     let exc = exception_new(ruby, ruby.exception_runtime_error(), b"raise self-check")?.as_sys();
-    let outcome = call::<(), _>(ruby.sys(), |inside| unsafe {
-        nupur_sys::raising::rb_exc_raise(inside, exc)
-    });
-    let recognised = matches!(
-        &outcome,
-        Err(e) if e.is_kind_of(ruby, crate::rb::Builtin::RuntimeError)
-    );
-    if !recognised {
-        // SAFETY: the exit is this check's own raise, which nobody resumes:
-        // the caller refuses to load.
-        unsafe { reset_pending_exit() };
-        forget_errinfo(ruby);
-    }
-    Ok(recognised)
+    Ok(nupur_sys::protect::raise_round_trips(ruby.sys(), exc))
 }

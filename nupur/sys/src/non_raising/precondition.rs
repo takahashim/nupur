@@ -10,11 +10,10 @@
 use super::*;
 
 /// A String locked by `rb_str_locktmp` (`raising::rb_str_locktmp` makes it),
-/// whose lock is still held. It is not `Copy`: [`str_unlocktmp`] takes it,
-/// so a lock is released once, and only a String that is locked is. It has
-/// no `Drop` of its own (a drop is no unlock): a holder that can unwind
-/// keeps it in a guard whose `Drop` calls [`str_unlocktmp`].
-#[must_use = "a dropped LockedStr leaves the String locked for good: pass it to `str_unlocktmp`"]
+/// whose lock is still held. It is not `Copy`, and the one way to release
+/// the lock is [`lend`](LockedStr::lend), which takes it: a lock is released
+/// once, and only a String that is locked is - on every way out of the loan.
+#[must_use = "a dropped LockedStr leaves the String locked for good: `lend` its bytes"]
 pub struct LockedStr(pub(crate) Str);
 
 impl LockedStr {
@@ -35,10 +34,11 @@ impl LockedStr {
         reason = "rb_str_unlocktmp raises only for a String that is not locked; a LockedStr is one"
     )
 )]
-pub fn str_unlocktmp(locked: LockedStr) {
+pub(crate) fn unlock_held(locked: &LockedStr) {
     // SAFETY: the String is locked (`locked` is made only by a successful
-    // `rb_str_locktmp` and is consumed here), so the one raise, for an
-    // unlocked String, cannot happen.
+    // `rb_str_locktmp`, and its one caller, a `LockedStr`'s guard, runs once
+    // and drops it after), so the one raise, for an unlocked String, cannot
+    // happen.
     unsafe {
         rb_sys::rb_str_unlocktmp(locked.0.as_value().as_raw());
     }

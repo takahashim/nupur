@@ -102,7 +102,7 @@ impl<K: Hideable> Hidden<K> {
     /// none will be handed it while it is hidden. (An immediate has no class
     /// to take and is left as it is.)
     #[inline(always)]
-    pub unsafe fn hide(object: K) -> Hidden<K> {
+    pub(crate) unsafe fn hide(object: K) -> Hidden<K> {
         /* Read before it is taken: the class it is shown with again. */
         let class = crate::non_raising::header_klass(object.value()).and_then(Cls::new);
         // SAFETY: the caller's contract.
@@ -110,18 +110,18 @@ impl<K: Hideable> Hidden<K> {
         Hidden { object, class }
     }
 
-    /// The object, for a table that is never shown: kept where only its
-    /// owner reads it.
+    /// The object, for a String `UnfilledStr` abandons: emptied, and never
+    /// shown.
     ///
     /// # Safety
     ///
     /// The object is handed to no Ruby code, ever: it has no class.
     #[inline(always)]
-    pub unsafe fn into_kept(self) -> K {
+    pub(crate) unsafe fn into_kept(self) -> K {
         self.object
     }
 
-    /// Show the object again, with the class [`hide`](Self::hide) took, and
+    /// Show the object again, with the class `hide` took, and
     /// answer it as its kind. A failure (out of memory: the class is written
     /// with a write barrier) leaves it hidden, for the GC.
     #[inline]
@@ -214,5 +214,72 @@ fn show(inside: &Protected, object: Value, class: Option<Cls>) {
         // and shown once, as its `Hidden` is consumed; with the class it
         // had.
         unsafe { raising::rb_obj_reveal(inside, object, class) };
+    }
+}
+
+/// A Hash hidden for good: an object's private table from small
+/// non-negative integers to values, kept only in its owner's slot
+/// (`Root<Table>`). It is never shown, and its value is never handed out:
+/// a hidden object has no class, and Ruby code given one would crash. Its
+/// keys are Fixnums, which Ruby hashes and compares in C.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub struct Table(Hsh);
+
+/// A [`Table`] key past a Fixnum (past 2^30 - 1 on Windows): refused,
+/// never wrapped round.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyPastFixnum;
+
+impl Table {
+    /// An empty table, made and hidden with nothing between.
+    #[inline(always)]
+    pub fn new(inside: &Protected) -> Table {
+        let hash = raising::rb_hash_new_capa(inside, crate::int::capacity(0));
+        // SAFETY: the Hash made just now, which nothing else holds, and
+        // never shown.
+        unsafe { crate::non_raising::rb_obj_hide(hash.as_value()) };
+        Table(hash)
+    }
+
+    /// The GVL, which the table's being a live value proves.
+    #[inline(always)]
+    pub fn ruby(&self) -> &Ruby {
+        /* A value is live only on a Ruby thread holding the GVL. */
+        Ruby::lent()
+    }
+
+    /// The value at `n`, or `None` - also for an `n` past a Fixnum, which
+    /// no entry can have.
+    #[inline(always)]
+    pub fn get(self, inside: &Protected, n: u32) -> Option<Value> {
+        let key = inside.ruby().fixnum(i64::from(n))?;
+        /* A Fixnum key is never refused. */
+        raising::rb_hash_lookup2(inside, self.0, key.as_value())
+            .ok()
+            .flatten()
+    }
+
+    /// Set the value at `n`.
+    #[inline(always)]
+    pub fn set(self, inside: &Protected, n: u32, v: Value) -> Result<(), KeyPastFixnum> {
+        let key = inside.ruby().fixnum(i64::from(n)).ok_or(KeyPastFixnum)?;
+        /* Neither frozen (hidden, so nothing could freeze it) nor refused
+         * for its key (a Fixnum). */
+        let _ = raising::rb_hash_aset(inside, self.0, key.as_value(), v);
+        Ok(())
+    }
+}
+
+impl crate::value::kept::Sealed for Table {}
+impl crate::value::Kept for Table {
+    #[inline(always)]
+    fn word(self) -> rb_sys::VALUE {
+        self.0.as_value().as_raw()
+    }
+    #[inline(always)]
+    unsafe fn of_word(w: rb_sys::VALUE) -> Table {
+        // SAFETY: the caller's: a word `word` gave, a table's.
+        Table(unsafe { <Hsh as crate::value::Kept>::of_word(w) })
     }
 }

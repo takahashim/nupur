@@ -2,12 +2,12 @@
 //!
 //! A payload borrowed as `&T` keeps its object alive to the type checker
 //! only: the conservative stack scan does not take the data pointer for the
-//! object. `typed::Typed` holds the object (`rb::kept::Kept`) until after its
+//! object. `typed::Typed` holds the object (`nupur_sys::typed::Obj`) until after its
 //! last borrow - so long as the handle is dropped, not forgotten. A handle
 //! is the only way to a payload (there is no `&Value -> &T`), so that is
 //! the one thing left to check:
 //!
-//! - `forgotten_handle`: a `Typed` or `Kept` given to `mem::forget` (or
+//! - `forgotten_handle`: a `Typed` or `Obj` given to `mem::forget` (or
 //!   wrapped in `ManuallyDrop`), whose `Drop` - the one that keeps the object
 //!   where the scan sees it - then never runs.
 
@@ -20,7 +20,12 @@ use crate::FORGOTTEN_HANDLE;
 use crate::paths::{callee, is_extension, path_of};
 
 /// The handles whose `Drop` keeps an object alive, by their paths.
-const HANDLES: &[&str] = &["nupur::typed::Typed", "nupur::rb::kept::Kept"];
+const HANDLES: &[&str] = &[
+    "nupur::typed::Typed",
+    "nupur_sys::typed::Obj",
+    "nupur_sys::typed::Fresh",
+    "nupur_sys::typed::HiddenObj",
+];
 
 /// What leaks a value without running its `Drop`.
 const FORGETS: &[&str] = &["core::mem::forget", "core::mem::manually_drop::new"];
@@ -41,7 +46,7 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
             cx,
             FORGOTTEN_HANDLE,
             expr.span.source_callsite(),
-            "a `Typed` / `Kept` handle forgotten: its `Drop` keeps the object alive",
+            "a `Typed` / `Obj` handle forgotten: its `Drop` keeps the object alive",
             None,
             "let the handle drop after the last borrow of its data; forgotten, the \
              object may be collected while the data is still read",

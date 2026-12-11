@@ -34,21 +34,6 @@ impl<'a> CValues<'a> {
         })
     }
 
-    /// `len` values at `ptr`, or `None` for a length a `long` cannot
-    /// hold: never cut short.
-    ///
-    /// # Safety
-    /// `ptr` is valid for reads of `len` values for as long as the result
-    /// is used, and those values are kept where the GC sees them.
-    #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CValues<'a>> {
-        Some(CValues {
-            ptr,
-            len: Length::new(len)?,
-            _slice: PhantomData,
-        })
-    }
-
     #[inline(always)]
     pub(crate) fn len(self) -> Length {
         self.len
@@ -77,25 +62,11 @@ impl<'a> CPairs<'a> {
         CValues::new(pairs).map(CPairs)
     }
 
-    /// `len` values at `ptr`, or `None` for an odd length or one a `long`
-    /// cannot hold: the length is checked as converted, never rounded.
-    ///
-    /// # Safety
-    /// As [`CValues::from_raw_parts`].
-    #[inline(always)]
-    pub unsafe fn from_raw_parts(ptr: *const Value, len: usize) -> Option<CPairs<'a>> {
-        if !len.is_multiple_of(2) {
-            return None;
-        }
-        // SAFETY: the caller's.
-        unsafe { CValues::from_raw_parts(ptr, len) }.map(CPairs)
-    }
-
     /// The keys: every other value, from the first.
     #[inline(always)]
     pub(crate) fn keys(self) -> impl Iterator<Item = Value> {
-        // SAFETY: `ptr` is valid for `len` values for `'a` (the constructors'
-        // contract), which `Value` is `repr(transparent)` over.
+        // SAFETY: `ptr` is valid for `len` values for `'a` (made of a slice
+        // borrowed for `'a`), which `Value` is `repr(transparent)` over.
         let all = unsafe {
             core::slice::from_raw_parts(self.0.ptr(), crate::int::len(self.0.len().get()))
         };
@@ -227,47 +198,6 @@ impl<'a> AsciiName<'a> {
     }
 }
 
-/// A type C sees as one `VALUE`: a method's receiver, arguments and result
-/// in a trampoline's signature ([`MethodFn`]).
-///
-/// # Safety
-///
-/// The type is `repr(transparent)` over [`Value`] (or is it), so a function
-/// of it is called as one of `VALUE`.
-pub unsafe trait ValueWord: Copy {}
-
-// SAFETY: itself.
-unsafe impl ValueWord for Value {}
-
-/// A type C sees as one `VALUE *`: an arity -1 method's argument array.
-///
-/// # Safety
-///
-/// The type is `repr(transparent)` over `*const` a [`ValueWord`].
-pub unsafe trait ArgvWord {}
-
-/// A constructor of [`MethodFn`] for each fixed arity: `f` takes the
-/// receiver and that many arguments, each a [`ValueWord`].
-macro_rules! fixed {
-    ($($name:ident $n:literal ($($a:ident),*);)*) => {$(
-        #[doc = concat!("`f`, a method of arity ", stringify!($n), ": the receiver and ", stringify!($n), " arguments.")]
-        #[inline(always)]
-        pub fn $name<V: ValueWord>(f: extern "C" fn(V $(, fixed!(@v $a V))*) -> V) -> MethodFn {
-            // SAFETY: `V` is one `VALUE` to C (`ValueWord`'s contract), so
-            // `f` has this arity's C signature; a function pointer of one
-            // width, cast to the generic type Ruby takes.
-            let ptr = unsafe {
-                core::mem::transmute::<
-                    extern "C" fn(V $(, fixed!(@v $a V))*) -> V,
-                    unsafe extern "C" fn() -> rb_sys::VALUE,
-                >(f)
-            };
-            MethodFn { ptr, arity: $n }
-        }
-    )*};
-    (@v $a:ident $v:ident) => { $v };
-}
-
 /// A method's function and its arity, as `rb_define_method` takes them: a
 /// function Ruby calls with `arity` arguments, in the C signature that
 /// arity has (`-1`: `(int argc, VALUE *argv, VALUE self)`).
@@ -278,27 +208,10 @@ pub struct MethodFn {
 }
 
 impl MethodFn {
-    fixed! {
-        fixed0 0 ();
-        fixed1 1 (a0);
-        fixed2 2 (a0, a1);
-        fixed3 3 (a0, a1, a2);
-        fixed4 4 (a0, a1, a2, a3);
-    }
-
-    /// `f`, a method of arity -1: `(int argc, VALUE *argv, VALUE self)`.
+    /// `ptr`, a trampoline of `crate::entry` of this arity.
     #[inline(always)]
-    pub fn argv<V: ValueWord, A: ArgvWord>(f: extern "C" fn(c_int, A, V) -> V) -> MethodFn {
-        // SAFETY: `V` is one `VALUE` to C and `A` one `VALUE *` (their
-        // traits' contracts), so `f` has arity -1's C signature; a function
-        // pointer of one width, cast to the generic type Ruby takes.
-        let ptr = unsafe {
-            core::mem::transmute::<
-                extern "C" fn(c_int, A, V) -> V,
-                unsafe extern "C" fn() -> rb_sys::VALUE,
-            >(f)
-        };
-        MethodFn { ptr, arity: -1 }
+    pub(crate) fn of(ptr: unsafe extern "C" fn() -> rb_sys::VALUE, arity: c_int) -> MethodFn {
+        MethodFn { ptr, arity }
     }
 
     #[inline(always)]

@@ -51,8 +51,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   that it is held: the Ruby value it is about (`nupur_sys::value::Value`,
   which Nupur's `Value` holds), or, where there is none, the token `Ruby`.
   Neither is `Send`, so neither can enter a body run with the GVL released.
-  A value is made only inside `nupur_sys`; a token only by `rb::method`'s
-  private `entry_token`, which only the entries Ruby calls use.
+  A value is made only inside `nupur_sys`; a token only by
+  `nupur_sys::entry`, at the entries Ruby calls: a method's trampoline,
+  which is `nupur_sys`'s own and which no Rust code can call, and `Init_`.
 - **A call the C would get wrong on a value's state is refused by its
   wrapper.** A frozen object (whose `FrozenError` the C words with the
   caller's `inspect`), a Hash key whose `#hash` would run the caller's Ruby, a
@@ -71,9 +72,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.
-  Nupur keeps such values in slots (`nupur_sys::value::Root`), never in the
-  Rust data, and marks them itself: an extension writes no mark function,
-  so it cannot forget one.
+  Nupur keeps such values in slots (`nupur_sys`'s `Root`, which it never
+  hands out), never in the Rust data, and marks them itself: an extension
+  writes no mark function, so it cannot forget one.
 - **A wrapped object outlives the borrow of its data.** The data is reached
   only through a `typed::Typed` handle, which keeps the object alive until
   the last borrow ends.
@@ -104,9 +105,9 @@ itself:
 
 - **That a token is made only where Ruby calls in.** That Ruby called the
   code, holding the GVL, is a fact about the caller, which no type states.
-  `gvl_token_outside_entry` keeps the trampolines and `run_init` to the
-  expansions of `method!`, `function!` and `init!`, which Ruby calls, and `nupur_sys`'s maker (`Ruby::assume_gvl`) to
-  `entry_token`.
+  A method's trampoline is `nupur_sys`'s, private, so only Ruby calls it;
+  `gvl_token_outside_entry` keeps `run_init` to the expansion of `init!`,
+  the `Init_*` Ruby calls, and `nupur_sys::entry::run_init` to nupur's.
 - **That a Ruby value stays where the GC's stack scan sees it.** A value is
   `Copy`, and no type can refuse one in a `Vec` or a `Box`, whose contents
   the scan does not see. `ruby_value_on_heap` reads the types of bindings,
@@ -220,7 +221,7 @@ Where the two differ on safety:
 | Arguments | Converted with `to_str` / `to_int`, Ruby code the caller can redefine | Not converted: a method takes `Value` and checks the type; a method taking `RString` or `i64` does not compile |
 | Ruby values in a wrapped object | The user writes the mark function; a value can sit in a `Vec` or a field (`BoxValue` exists for the heap) | Fixed slots, written once and marked by Nupur; a payload holds no Ruby value, and a lint refuses one on the heap |
 | Borrowing a wrapped object's data | A borrowed `&T` could outlive its `Value`, which the optimizer had dropped, and point at freed memory (Magnus #131, #101) | Borrowed through a `Typed` handle that keeps the object visible to the GC until the last borrow ends |
-| A String's bytes | `RString::as_slice` lends them | Only copied out, never lent |
+| A String's bytes | `RString::as_slice` lends them, to be held while Ruby runs | Copied out, or lent to a closure only while nothing can change them: the closure is `Send` and so runs no Ruby, or the String is frozen or locked for the call; the slice is made in `nupur_sys` alone |
 | The GVL | `Ruby::get()`, checked at run time | A Ruby value proves it, or a token where there is none; the token is made only where Ruby calls in, and neither is `Send`, so neither enters a GVL-released body |
 | Raw `VALUE`s | Available with its `rb-sys` feature (`AsRawValue`, `FromRawValue`) | Not reachable from Nupur: `nupur_sys` re-exports no `VALUE` |
 
@@ -253,14 +254,16 @@ release into its own tree and builds it as a path crate.
 | `nupur_sys` | What it holds |
 | --- | --- |
 | `protect` | `rb_protect`'s thunk, the `Protected` token, `$!`, a pending non-local exit |
-| `raising` | The C calls that can raise, each taking `&Protected`, by how a call's precondition is held: `total` (the types are all of it), `guarded` (the wrapper checks a state and answers `Refused`), `runs_ruby` (the caller's Ruby runs) and `contract` (`unsafe`, the caller's word) |
+| `raising` | The C calls that can raise, each taking `&Protected`, by how a call's precondition is held: `total` (the types are all of it), `guarded` (the wrapper checks a state and answers `Refused`), `runs_ruby` (the caller's Ruby runs) and `contract` (`unsafe`, crate-private: each called by the one type that holds its contract) |
 | `non_raising` | The C calls that raise nothing, each taking a value or the token, by what each is about: the token's own calls, a heap object's header, a value's kind (`reads`, `inline`), encodings, the class globals, GC callbacks |
 | `kind` | The kinds of a value (`Str`, `Ary`, `Cls`, ...), proved once, and `Id`, `Enc` |
 | `state` | `Refused`: why a wrapper did not make its call |
-| `hidden` | `Hidden`, an object hidden from Ruby until it is shown once |
+| `hidden` | `Hidden`, an object hidden from Ruby until it is shown once; `Table`, a Hash hidden for good |
+| `typed` | TypedData objects whole: the payload's envelope and slots, the GC callbacks, `DataCls`, the one way an object is made (`TypedKind`, `EmbeddedKind`) and the handles its data is read through (`Obj`, `Fresh`, `HiddenObj`) |
 | `value` | `Value`, the token `Ruby`, a slot's `Root` |
-| `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's function |
-| `data_type` | A TypedData type's `rb_data_type_t` and its flags (`DataFlags`) |
+| `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's trampoline (`MethodFn`) |
+| `data_type` | A TypedData type's `rb_data_type_t`, its flags and callback table, for `typed` |
+| `entry` | The entries Ruby calls: a method's trampolines (`Fixed`, `Argv`) and the `Init_` body (`run_init`), the one place the GVL's token is made and a failure raised |
 | `int` | The conversions between C's integers and Rust's widths |
 | `no_unwind` | The guard of each body that must not unwind (Nupur re-exports it) |
 
