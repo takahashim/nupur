@@ -17,6 +17,7 @@
 //!   loses its top bit, which is why `fixnum` asks `fixable` first;
 //! - `len(n)` is `n`, or 0 for a negative `n`;
 //! - `capacity(n)` is `min(n, LONG_MAX)`;
+//! - `address(n)` is `n`, as a `VALUE`;
 //! - `flonum_bits(t)`, where a `VALUE` is 64 bits, answers `Some` exactly
 //!   where `rb_float_new_inline` makes a flonum (an exponent whose top three
 //!   bits are 011 or 100, but the one colliding value, and +0.0); a `Some`
@@ -133,6 +134,14 @@ pub mod long32 {
         // [canary]
         c_long::try_from(n).unwrap_or(c_long::MAX)
     }
+
+    pub fn address(n: usize) -> (r: rb_sys::VALUE)
+        ensures // [verus]
+            r as int == n as int, // [verus]
+    {
+        // [canary]
+        n as rb_sys::VALUE
+    }
 }
 
 /// A `long` of 64 bits: Linux and macOS.
@@ -196,6 +205,14 @@ pub mod long64 {
     {
         // [canary]
         c_long::try_from(n).unwrap_or(c_long::MAX)
+    }
+
+    pub fn address(n: usize) -> (r: rb_sys::VALUE)
+        ensures // [verus]
+            r as int == n as int, // [verus]
+    {
+        // [canary]
+        n as rb_sys::VALUE
     }
 }
 

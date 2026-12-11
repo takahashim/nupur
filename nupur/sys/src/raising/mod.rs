@@ -247,7 +247,7 @@ impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashE
 impl IntoC<VALUE> for *mut c_void {
     #[inline(always)]
     fn into_c(self) -> VALUE {
-        VALUE::try_from(self.expose_provenance()).unwrap_or(VALUE::MAX)
+        crate::int::address(self.expose_provenance())
     }
 }
 
