@@ -51,7 +51,7 @@ use core::ffi::CStr;
 use core::marker::PhantomData;
 
 use crate::rb::value::AsSys;
-use crate::rb::{Error, RHash, ReprValue, Value};
+use crate::rb::{Error, ReprValue, Value};
 use crate::table::IntTable;
 use nupur_sys::value::Root as Slot;
 
@@ -114,7 +114,7 @@ struct Envelope<B, const N: usize, const M: usize> {
     /// Written once, by [`wrap_built`], and never again.
     roots: [Slot; N],
     /// The hidden tables the object keeps, marked as the roots are.
-    tables: [nupur_sys::value::Root<nupur_sys::kind::Hsh>; M],
+    tables: [nupur_sys::value::Root<nupur_sys::hidden::Table>; M],
     body: B,
 }
 
@@ -253,7 +253,7 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
                 &self.raw,
                 B::of(data),
                 roots.map(|v| Slot::of(v.as_value().as_sys())),
-                tables.map(|t| nupur_sys::value::Root::of(t.0.proof())),
+                tables.map(|t| nupur_sys::value::Root::of(t.0)),
             )
         }?;
         Ok(Value::from_sys(obj))
@@ -588,8 +588,6 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Typed<T, N, M> {
         const { assert!(I < M, "no such table") };
         // SAFETY: a table slot holds the live hidden Hash the object was
         // made with and marks.
-        IntTable(RHash::from_proof(unsafe {
-            self.envelope().tables[I].value()
-        }))
+        IntTable(unsafe { self.envelope().tables[I].value() })
     }
 }

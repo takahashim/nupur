@@ -78,6 +78,10 @@ Breaking - what an extension must change:
   it proves; `Ruby::fixnum` and `posfixnum` answer an `Int`, `flonum` a
   `Flo`. A `Root` is typed by what it keeps (`Root<Hsh>`), read back as
   that, and `erase`d to a plain one for the mark.
+- `nupur_sys::hidden::Hidden::into_kept` is no longer public: a table that
+  is never shown is a `hidden::Table`, made hidden, read and written by its
+  own `get` and `set` (Fixnum keys; `KeyPastFixnum` past one) and kept as
+  a `Root<Table>`.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

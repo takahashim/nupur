@@ -14,18 +14,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::rb::{Error, RHash, Ruby, Value};
+use crate::rb::{Error, Ruby, Value};
 
 /// A Hash keyed by small non-negative integers ([module docs](self)).
 #[derive(Clone, Copy)]
-pub struct IntTable(pub(crate) RHash);
+pub struct IntTable(pub(crate) nupur_sys::hidden::Table);
 
 impl IntTable {
     /// An empty table, hidden from `ObjectSpace` from the moment it is made:
     /// no Ruby code can find it to clear, freeze or fill it. Hand it to no
     /// Ruby code - a hidden object has no class - only to an owner's slot.
     pub fn new_hidden(ruby: &Ruby) -> Result<IntTable, Error> {
-        crate::raw::hidden_hash_new(ruby).map(IntTable)
+        crate::raw::table_new(ruby).map(IntTable)
     }
 
     /// The value at `n`, or `None` - also for an `n` past a Fixnum, which
