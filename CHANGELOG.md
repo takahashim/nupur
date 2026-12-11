@@ -68,6 +68,11 @@ Breaking - what an extension must change:
   `non_raising::attr_get_hidden` takes a `HiddenIvar` and is safe;
   `kind::OwnedIvar` moved to `ivar::OwnedIvar`, and its `new_unchecked`
   is gone.
+- `nupur_sys::non_raising::rb_thread_call_without_gvl2` is safe: it takes
+  the body (`FnOnce() -> R + Send`) and an optional `&AtomicBool` that Ruby's
+  unblock request sets, runs the body under its own function, and answers a
+  `Released` (`Ran`, `Panicked` with the payload, or `NotRun` with the body
+  back). The `GvlBody` and `GvlUnblock` sites are `nupur_sys`'s.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

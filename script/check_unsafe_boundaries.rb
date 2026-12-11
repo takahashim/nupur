@@ -49,7 +49,6 @@ end
 # two entries for one file cannot both stand: a Ruby Hash literal takes the last
 # duplicate silently.
 UNSAFE_ISLANDS = {
-  "nupur/gvl.rs" => 9,
   "nupur/raw/data.rs" => 2,
   "nupur/raw/exception.rs" => 2,
   "nupur/raw/machine.rs" => 8,
@@ -71,7 +70,7 @@ UNSAFE_ISLANDS = {
   "nupur/sys/no_unwind.rs" => 2,
   "nupur/sys/non_raising/encoding.rs" => 8,
   "nupur/sys/non_raising/globals.rs" => 2,
-  "nupur/sys/non_raising/gvl.rs" => 4,
+  "nupur/sys/non_raising/gvl.rs" => 6,
   "nupur/sys/non_raising/header.rs" => 9,
   "nupur/sys/non_raising/inline.rs" => 8,
   "nupur/sys/non_raising/precondition.rs" => 6,
@@ -100,13 +99,14 @@ UNSAFE_ISLANDS = {
 FORBID_FILES = %w[
   nupur/abi.rs nupur/args.rs nupur/build.rs
   nupur/cname.rs nupur/describe.rs nupur/encoding.rs
-  nupur/hash.rs nupur/heap.rs nupur/machine.rs
-  nupur/msg.rs nupur/raw/check.rs nupur/raw/define.rs
-  nupur/raw/iterate.rs nupur/rb/call.rs nupur/rb/class.rs
-  nupur/rb/convert.rs nupur/rb/error.rs nupur/rb/kept.rs
-  nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs nupur/rb/value/range.rs
-  nupur/stack.rs nupur/string/make.rs nupur/string/read/transcode.rs
-  nupur/sys/int.rs nupur/sys/ivar.rs nupur/table.rs
+  nupur/gvl.rs nupur/hash.rs nupur/heap.rs
+  nupur/machine.rs nupur/msg.rs nupur/raw/check.rs
+  nupur/raw/define.rs nupur/raw/iterate.rs nupur/rb/call.rs
+  nupur/rb/class.rs nupur/rb/convert.rs nupur/rb/error.rs
+  nupur/rb/kept.rs nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs
+  nupur/rb/value/range.rs nupur/stack.rs nupur/string/make.rs
+  nupur/string/read/transcode.rs nupur/sys/int.rs nupur/sys/ivar.rs
+  nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

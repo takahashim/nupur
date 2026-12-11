@@ -90,6 +90,12 @@ no_unwind_sites! {
     GcMemsize => "nupur_unwinds_gc_memsize",
     /// [`crate::raising::rb_hash_foreach`]'s callback.
     HashEach => "nupur_unwinds_hash_each",
+    /// [`crate::non_raising::rb_thread_call_without_gvl2`]'s body, run with
+    /// the GVL released.
+    GvlBody => "nupur_unwinds_gvl_body",
+    /// [`crate::non_raising::rb_thread_call_without_gvl2`]'s unblock
+    /// function, which Ruby calls from another thread.
+    GvlUnblock => "nupur_unwinds_gvl_unblock",
     /// The check's own control (`self_test`): a body that CAN unwind, so a
     /// check build that still works leaves exactly this symbol undefined.
     SelfTest => "nupur_unwinds_self_test",
