@@ -21,7 +21,7 @@
 //!   its raise comes back as `Err`. Nupur has no other way to call one: it
 //!   does not depend on rb-sys, and `nupur_sys` re-exports no C function.
 //!   The raises outside it cross frames that own nothing: a trampoline's
-//!   ([`rb::method::finish`], `run_init`), and `gc_mark_in_dmark`'s
+//!   ([`rb::method::finish`], `run_init`), and `Marking::mark`'s
 //!   `NoMemoryError`, as in any C extension's mark function.
 //! - **No panic reaches C.** A trampoline catches a panic and raises the
 //!   internal error in its place; a callback C runs latches one
@@ -42,8 +42,8 @@
 //!   when it reads something no argument proves - a C global, the running
 //!   method's frame, an `Opaque` - even if it holds a value too. The
 //!   few calls of Ruby's C that take no proof need no GVL (whether this is a
-//!   Ruby thread, an encoding's index) or run in a GC callback, whose
-//!   contract is the proof (`gc_mark_in_dmark`).
+//!   Ruby thread, an encoding's index) or run in a GC callback, which
+//!   `nupur_sys` owns and lends its proof (`Marking`, `Freeing`).
 //! - **A call the C would get wrong on a value's state is refused by its
 //!   wrapper.** A frozen object, a Hash key whose `#hash` would run the
 //!   caller's Ruby, a hidden object: the `nupur_sys` wrapper (`raising`'s

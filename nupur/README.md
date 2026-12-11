@@ -38,7 +38,7 @@ that breaks one does not compile. `src/lib.rs` states each in full.
     `throw`), and `Init_` raises its `fatal`, once every Rust frame of the
     method has returned;
   - `rb_gc_mark`, in a wrapped object's mark callback
-    (`nupur_sys::non_raising::gc_mark_in_dmark`), can raise `NoMemoryError`
+    (`nupur_sys::data_type::Marking::mark`), can raise `NoMemoryError`
     when Ruby's mark stack cannot grow. The callback holds nothing that
     needs cleanup, and every C extension's mark function takes the same
     risk.

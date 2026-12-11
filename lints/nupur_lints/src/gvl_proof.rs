@@ -39,6 +39,9 @@ const PROOF_TYPES: &[&str] = &[
     "Typed",
     "Unwritten",
     "Protected",
+    /* The GC callbacks' proofs, made only by `nupur_sys`' callbacks. */
+    "Marking",
+    "Freeing",
     /* `nupur_sys`'s kinds of a value (`Str`, `Ary`, `Flo`): made only of a
      * `Value`, and holding it. */
     "Str",
