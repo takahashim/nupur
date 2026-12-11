@@ -20,9 +20,6 @@ pub enum Refused {
     /// A hidden object (`rb_obj_hide`): it has no class, and the C would
     /// read it or send it a method.
     NoClass,
-    /// An object to be shown that is not hidden: it has its class already,
-    /// which showing it would overwrite.
-    NotHidden,
     /// A value an object every Ractor shares - a class, a module, an object
     /// marked shareable - may not keep: it is not marked shareable, and
     /// would reach every Ractor that reads it.
@@ -46,16 +43,6 @@ pub(crate) fn classed(v: crate::value::Value) -> Result<(), Refused> {
         Err(Refused::NoClass)
     } else {
         Ok(())
-    }
-}
-
-/// `Ok` for a hidden object, `NotHidden` for one with a class.
-#[inline(always)]
-pub(crate) fn hidden(v: crate::value::Value) -> Result<(), Refused> {
-    if crate::non_raising::hidden_p(v) {
-        Ok(())
-    } else {
-        Err(Refused::NotHidden)
     }
 }
 

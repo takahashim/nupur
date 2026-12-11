@@ -50,7 +50,8 @@
 //!   `guarded` and `runs_ruby`) checks it inside the protection and answers
 //!   `nupur_sys::state::Refused`, which `raw` makes the `Error` of; no caller,
 //!   and no other path to the call, leaves the check out. What `rb_obj_hide`
-//!   hides is a `nupur_sys::hidden::Hidden`, shown once by value.
+//!   hides is a `nupur_sys::hidden::Hidden`, shown once by value, with the
+//!   class it had.
 //! - **No Ruby value is held as an integer.** `nupur_sys` re-exports no
 //!   `VALUE`, nor any type whose definition holds one, and keeps the
 //!   conversions between a value and its word to itself. So nothing here

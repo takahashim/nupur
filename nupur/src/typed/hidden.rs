@@ -45,7 +45,6 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
         ivars: &[(crate::rb::OwnedId, Value)],
         fill: impl FnOnce(&T, &External) -> Result<(), Error>,
     ) -> Result<Typed<T, N, M>, Error> {
-        let klass = birth.klass;
         for &(_, v) in ivars {
             self.0.shareable_or_refuse(v)?;
         }
@@ -56,7 +55,7 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
             crate::raw::ivar_set(made.value(), id, v)
         });
         // SAFETY: the object just made, which nothing but `made` refers to.
-        let hidden = unsafe { Hidden::hide(made, klass) };
+        let hidden = unsafe { Hidden::hide(made) };
         written?;
         fill(hidden.made.payload_of_hidden(), hidden.made.external())?;
         let shown = hidden.show()?;
@@ -75,31 +74,26 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
 struct Hidden<T: Payload + 'static, const N: usize, const M: usize> {
     made: Typed<T, N, M>,
     hidden: nupur_sys::hidden::Hidden<nupur_sys::value::Value>,
-    klass: crate::rb::DataClass,
 }
 
 impl<T: Payload + 'static, const N: usize, const M: usize> Hidden<T, N, M> {
-    /// Hide `made`, to be shown as an instance of `klass`.
+    /// Hide `made`, to be shown again with the class it was made with.
     ///
     /// # Safety
     /// `made` is an object just made that nothing else refers to - no Ruby
     /// code holds it, and none will be handed it while it is hidden.
-    unsafe fn hide(made: Typed<T, N, M>, klass: crate::rb::DataClass) -> Hidden<T, N, M> {
+    unsafe fn hide(made: Typed<T, N, M>) -> Hidden<T, N, M> {
         // SAFETY: the caller's contract; hiding writes only the object's
         // class field, which `show` restores.
         let hidden = unsafe { nupur_sys::hidden::Hidden::hide(made.value().as_sys()) };
-        Hidden {
-            made,
-            hidden,
-            klass,
-        }
+        Hidden { made, hidden }
     }
 
     /// Show the object with its class again, and hand it out. A failure (out
     /// of memory) leaves it hidden, for the GC.
     fn show(self) -> Result<Typed<T, N, M>, Error> {
         let on = self.made.value().as_sys();
-        crate::raw::reveal(self.hidden, on.ruby(), self.klass.as_class())?;
+        crate::raw::reveal(self.hidden, on.ruby())?;
         Ok(self.made)
     }
 }

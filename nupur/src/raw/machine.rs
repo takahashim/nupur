@@ -2,8 +2,9 @@
 //! protected call, each checked against the stack as it runs.
 
 use super::*;
-use crate::machine::{Op, OPEN_MAX};
-use crate::slots::Slots;
+use crate::machine::Op;
+use crate::machine::SMALL;
+use nupur_sys::value_stack::ValueStack;
 
 /// Why a run stopped before its last step.
 #[derive(Clone, Copy)]
@@ -12,20 +13,8 @@ pub(crate) enum Halt {
     Duplicate,
     /// A Hash's key was not one Ruby hashes in C ([`crate::rb::value::plain_key`]).
     NotPlainKey,
-    /// `ArrayExtend` found no Array beneath its values.
-    NotArray,
     /// A step the stack does not allow: `"a machine step that {_}"`.
     Refused(&'static str),
-}
-
-/// The machine's stack: its height and how many Hashes are open. A run
-/// takes it and answers it as the steps left it. The open Hashes' slots,
-/// innermost last, are the machine's, lent to the run and changed in
-/// place: a run that raises partway leaves them as they stood then.
-#[derive(Clone, Copy)]
-pub(crate) struct Shape {
-    pub(crate) top: usize,
-    pub(crate) nopen: usize,
 }
 
 /// What a run runs: the steps; for each, how many of `values` - taken in
@@ -39,308 +28,291 @@ pub(crate) struct Code<'a, 'o> {
     pub(crate) values: &'a [Value],
 }
 
-/// Where a run left the stack, and the step it stopped at, if it stopped.
+/// Where a run left the stack's top, and the step it stopped at, if it
+/// stopped.
 #[derive(Clone, Copy)]
 pub(crate) struct Ran {
-    pub(crate) shape: Shape,
+    pub(crate) top: usize,
     pub(crate) halted: Option<(usize, Halt)>,
 }
 
-/// Run `ops` over `stack`, shaped as `shape` says, in one protected call:
+const NOT_HELD: Halt = Halt::Refused("takes values the stack does not hold");
+const PAST: Halt = Halt::Refused("pushes past the stack");
+
+/// The stack as a run holds it: its buffer and slots as last read, and the
+/// values on it.
+struct On<'s> {
+    st: &'s mut Option<ValueStack>,
+    base: *mut nupur_sys::value::Value,
+    cap: usize,
+    top: usize,
+}
+
+impl On<'_> {
+    /// Room for `k` more on top, the buffer read again if it moved.
+    #[inline(always)]
+    fn room(&mut self, inside: &nupur_sys::protect::Protected, k: usize) -> Result<(), Halt> {
+        let need = self.top.checked_add(k).ok_or(PAST)?;
+        if need > self.cap {
+            self.spill(inside, need)?;
+        }
+        Ok(())
+    }
+
+    /// Room for `need` values: the Array grown, or made - twice the small
+    /// buffer at the least - and the values on top copied into it.
+    #[inline(never)]
+    fn spill(&mut self, inside: &nupur_sys::protect::Protected, need: usize) -> Result<(), Halt> {
+        match self.st {
+            Some(st) => {
+                if !st.grow(inside, need) {
+                    return Err(PAST);
+                }
+                (self.base, self.cap) = st.parts();
+            }
+            None => {
+                if need > nupur_sys::value_stack::MAX {
+                    return Err(PAST);
+                }
+                let st = self.st.insert(ValueStack::new(
+                    inside,
+                    need.max(self.cap.saturating_mul(2)),
+                ));
+                let (base, cap) = st.parts();
+                // SAFETY: `top <= cap` of either: the values on the small
+                // buffer, every one written, into the Array's, unprotected
+                // (plain stores); the two are apart.
+                unsafe { core::ptr::copy_nonoverlapping(self.base.cast_const(), base, self.top) };
+                (self.base, self.cap) = (base, cap);
+            }
+        }
+        Ok(())
+    }
+
+    /// The first of the `n` values on top.
+    #[inline(always)]
+    fn take(&self, n: usize) -> Result<usize, Halt> {
+        self.top.checked_sub(n).ok_or(NOT_HELD)
+    }
+
+    /// Push `v`.
+    #[inline(always)]
+    fn push(
+        &mut self,
+        inside: &nupur_sys::protect::Protected,
+        v: nupur_sys::value::Value,
+    ) -> Result<(), Halt> {
+        self.room(inside, 1)?;
+        // SAFETY: `top < cap`, inside the buffer.
+        unsafe { self.base.add(self.top).write(v) };
+        self.top += 1;
+        Ok(())
+    }
+
+    /// Push `src`, by a copy.
+    #[inline(always)]
+    fn give(&mut self, inside: &nupur_sys::protect::Protected, src: &[Value]) -> Result<(), Halt> {
+        let k = src.len();
+        self.room(inside, k)?;
+        // SAFETY: `top + k <= cap`, inside the buffer, which `src` - the
+        // program's - is no part of; a `Value` is laid out as the `Value`
+        // of `nupur_sys`. Copied four, then two, then one at a time: sizes
+        // the compiler knows, no call to `memcpy`.
+        unsafe {
+            let (mut from, mut to, mut left) = (
+                src.as_ptr().cast::<nupur_sys::value::Value>(),
+                self.base.add(self.top),
+                k,
+            );
+            while left >= 4 {
+                core::ptr::copy_nonoverlapping(from, to, 4);
+                (from, to, left) = (from.add(4), to.add(4), left - 4);
+            }
+            if left >= 2 {
+                core::ptr::copy_nonoverlapping(from, to, 2);
+                (from, to, left) = (from.add(2), to.add(2), left - 2);
+            }
+            if left == 1 {
+                to.write(from.read());
+            }
+        }
+        self.top += k;
+        Ok(())
+    }
+}
+
+/// Run `code` over `stack`, holding `top` values, in one protected call:
 /// each step pushes a value it makes or makes one of values it pops, as
 /// [`Op`] says. Each is checked before it is taken - its values are on the
-/// stack above the innermost open Hash, it pushes no value past the stack,
-/// an open Hash is only extended or closed, a text's length fits a `long` -
-/// and one that fails stops the run there, the steps before it done.
+/// stack, the stack grows no further than [`MAX`](nupur_sys::value_stack::MAX),
+/// a text's length fits a `long` - and one that fails stops the run there,
+/// the steps before it done. The stack is made by the first run.
 ///
 /// No Ruby code runs: every step is a C call that allocates and calls no
 /// method (a key that would have its `#hash` called stops the run first).
-/// `stack` is the caller's, on its stack, where the GC sees every value it
-/// holds, those made by the run included.
-pub(crate) fn run_ops<const N: usize>(
+pub(crate) fn run_ops(
     ruby: &Ruby,
-    hash_class: RClass,
     code: Code<'_, '_>,
-    stack: &mut Slots<Value, N>,
-    opens: &mut [usize; OPEN_MAX],
-    shape: Shape,
-) -> Result<Ran, Error> {
-    let (buf, init) = stack.parts_mut();
-    /* A stack shaped past what was written: refused, never read. */
-    if shape.top > init {
-        return Ok(Ran {
-            shape,
-            halted: Some((0, Halt::Refused("takes values the stack does not hold"))),
-        });
-    }
-    let ran = run_in(ruby, hash_class, code, buf, opens, shape)?;
-    // SAFETY: every slot below the top a run leaves is written: those below
-    // the top it started from were, and it writes each slot it pushes to.
-    unsafe { stack.set_init(ran.shape.top) };
-    Ok(ran)
-}
-
-/// [`run_ops`] over the stack's slots, every one below `shape.top` written.
-fn run_in(
-    ruby: &Ruby,
-    hash_class: RClass,
-    code: Code<'_, '_>,
-    stack: &mut [core::mem::MaybeUninit<Value>],
-    opens: &mut [usize; OPEN_MAX],
-    shape: Shape,
+    small: &mut crate::slots::Slots<Value, SMALL>,
+    stack: &mut Option<ValueStack>,
+    top: usize,
 ) -> Result<Ran, Error> {
     let gvl = ruby.sys();
-    use nupur_sys::int::capacity;
     use nupur_sys::raising as c;
-    use nupur_sys::value::Value as Sys;
     let Code { ops, takes, values } = code;
-    let (code, n_ops) = (ops.as_ptr(), ops.len());
-    /* A `MaybeUninit<Value>` is laid out as a `Value`; only the slots below
-     * the top, every one written, are read. */
-    let (base, cap) = (stack.as_mut_ptr().cast::<Value>(), stack.len());
-    let hash_class = hash_class.proof();
     /* A pointer, as the closure must be `Copy`. */
-    let opens = core::ptr::from_mut(opens);
-    call_allocating(gvl, |inside| {
+    let on_small = stack.is_none();
+    let stack = core::ptr::from_mut(stack);
+    /* A `MaybeUninit<Value>` is laid out as `nupur_sys`'s `Value`; only
+     * the slots below the top, every one written, are read. */
+    let small_slots = core::ptr::from_mut(small);
+    let (buf, init) = small.parts_mut();
+    /* A stack shaped past what was written: refused, never read. */
+    if on_small && top > init {
+        return Ok(Ran {
+            top: 0,
+            halted: Some((0, NOT_HELD)),
+        });
+    }
+    let (small, small_cap) = (
+        buf.as_mut_ptr().cast::<nupur_sys::value::Value>(),
+        buf.len(),
+    );
+    let ran: Ran = call_allocating(gvl, |inside| {
         // SAFETY: under the GVL (`inside`); Ruby's UTF-8 lives for the process.
         let utf8 = nupur_sys::non_raising::utf8_encoding(inside.ruby());
         // SAFETY: the machine's, lent for the call; nothing else reaches it
         // while the run goes.
-        let opens = unsafe { &mut *opens };
-        let Shape { mut top, mut nopen } = shape;
-        const NOT_HELD: Halt = Halt::Refused("takes values the stack does not hold");
+        let stack = unsafe { &mut *stack };
+        /* The values on the small buffer until they outgrow it, then on
+         * the Array. */
+        let (base, cap) = match stack {
+            Some(st) => st.parts(),
+            None => (small, small_cap),
+        };
+        if top > cap {
+            return Ran {
+                top: 0,
+                halted: Some((0, NOT_HELD)),
+            };
+        }
+        let mut on = On {
+            st: stack,
+            base,
+            cap,
+            top,
+        };
         /* The next of `values` to go on the stack. */
         let mut next = 0usize;
-        /* `k` more of `values`, pushed: a copy, checked against both. */
-        let give = |top: &mut usize, next: &mut usize, k: usize| -> Result<(), Halt> {
-            let Some(src) = next.checked_add(k).and_then(|end| values.get(*next..end)) else {
-                return Err(Halt::Refused("takes values the program does not hold"));
-            };
-            if top.checked_add(k).is_none_or(|end| end > cap) {
-                return Err(Halt::Refused("pushes past the stack"));
-            }
-            /* Copied four values, then two, then one at a time: each of a
-             * size the compiler knows, so none is a call to `memcpy`, which
-             * a step's few values would each pay. */
-            // SAFETY: `top + k <= cap`, inside `stack`, which `values` -
-            // the program's - is no part of; `src` is `k` values. Each copy
-            // below is within the `left` values not yet copied.
-            unsafe {
-                let (mut from, mut to, mut left) = (src.as_ptr(), base.add(*top), k);
-                while left >= 4 {
-                    core::ptr::copy_nonoverlapping(from, to, 4);
-                    (from, to, left) = (from.add(4), to.add(4), left - 4);
-                }
-                if left >= 2 {
-                    core::ptr::copy_nonoverlapping(from, to, 2);
-                    (from, to, left) = (from.add(2), to.add(2), left - 2);
-                }
-                if left == 1 {
-                    to.write(*from);
-                }
-            }
-            *top += k;
-            *next += k;
-            Ok(())
-        };
-        /* The stack's value at `i`: bounds checked, never past. */
-        let at = |top: usize, i: usize| -> Result<Sys, Halt> {
-            if i >= cap || i >= top {
-                return Err(NOT_HELD);
-            }
-            // SAFETY: `i < cap`, inside `stack`, lent for the call.
-            Ok(unsafe { (*base.add(i)).as_sys() })
-        };
-        /* The values a step may take start above the innermost open Hash. */
-        let floor = |opens: &[usize; OPEN_MAX], nopen: usize| {
-            nopen
-                .checked_sub(1)
-                .and_then(|i| opens.get(i))
-                .map_or(0, |&o| o + 1)
-        };
-        /* The first of the `n` values on top, above `floor`. */
-        let take = |top: usize, n: u32, floor: usize| -> Result<(usize, usize), Halt> {
-            let n = usize::try_from(n).map_err(|_| NOT_HELD)?;
-            match top.checked_sub(n) {
-                Some(from) if from >= floor => Ok((from, n)),
-                _ => Err(NOT_HELD),
-            }
-        };
-        let pairs_at = |top: usize, pairs: u32, floor: usize| -> Result<(usize, usize), Halt> {
-            let (from, n) = take(top, pairs.checked_mul(2).ok_or(NOT_HELD)?, floor)?;
-            Ok((from, n))
-        };
-        /* The text, refused unless its length is a `long`. */
-        let fits = |t: &[u8]| -> Result<(), Halt> {
-            if fits_long(t.len()) {
-                Ok(())
-            } else {
-                Err(Halt::Refused("makes a string too large"))
-            }
-        };
-        /* The values from `from` on, as the C array the calls take. */
-        // SAFETY (each use): `from <= top <= cap`, inside `stack`.
-        let ptr = |from: usize| unsafe { base.add(from).cast::<Sys>().cast_const() };
-        for i in 0..n_ops {
-            // SAFETY: `i < n_ops`, the length of `ops`, lent for the call.
-            let op = unsafe { *code.add(i) };
-            let k = takes
-                .get(i)
-                .map_or(0, |&k| usize::try_from(k).unwrap_or(usize::MAX));
-            if k > 0 {
-                if let Err(halt) = give(&mut top, &mut next, k) {
-                    return Ran {
-                        shape: Shape { top, nopen },
-                        halted: Some((i, halt)),
+        for i in 0..=ops.len() {
+            let stepped = (|| -> Result<(), Halt> {
+                let k = match takes.get(i) {
+                    Some(&k) => usize::try_from(k).unwrap_or(usize::MAX),
+                    /* After the last step: the values left. */
+                    None => values.len().saturating_sub(next),
+                };
+                if k > 0 {
+                    let Some(src) = next.checked_add(k).and_then(|end| values.get(next..end))
+                    else {
+                        return Err(Halt::Refused("takes values the program does not hold"));
                     };
+                    on.give(inside, src)?;
+                    next += k;
                 }
-            }
-            let fl = floor(opens, nopen);
-            /* What the step makes to push, or `None`, having changed the
-             * stack in place. */
-            // SAFETY: each call is one of the C API's, inside the protection,
-            // on values the stack holds, texts whose lengths fit a `long`,
-            // and pointers to `n` values below `top`.
-            let stepped: Result<Option<Sys>, Halt> = (|| unsafe {
-                Ok(match op {
-                    Op::Value(v) => Some(v.as_sys()),
-                    Op::Str(t) => {
-                        let b = nupur_sys::c_args::CBytes::new(t)
-                            .ok_or(Halt::Refused("makes a string too large"))?;
-                        Some(c::rb_utf8_str_new(inside, b).as_value())
-                    }
-                    Op::Interned(t) => {
-                        fits(t)?;
-                        let b = nupur_sys::c_args::CBytes::new(t)
-                            .ok_or(Halt::Refused("makes a string too large"))?;
-                        Some(c::rb_enc_interned_str(inside, b, utf8).as_value())
-                    }
-                    Op::Symbol(t) => {
-                        fits(t)?;
-                        let b = nupur_sys::c_args::CBytes::new(t)
-                            .ok_or(Halt::Refused("makes a string too large"))?;
-                        let id = c::rb_intern3(inside, b, utf8);
-                        Some(c::rb_id2sym(inside, id).as_value())
-                    }
-                    Op::Int(n) => Some(c::rb_ll2inum(inside, n).as_value()),
-                    Op::Float(f) => Some(c::rb_float_new(inside, f).as_value()),
-                    Op::Array(n) => {
-                        let (from, n) = take(top, n, fl)?;
-                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
-                            .ok_or(Halt::Refused("makes an Array too large"))?;
-                        let a = c::rb_ary_new_from_values(inside, vals);
-                        top = from;
-                        Some(a.as_value())
-                    }
-                    Op::ArrayExtend(n) => {
-                        let (from, n) = take(top, n, fl + 1)?;
-                        let a = at(top, from - 1)?;
-                        let Some(arr) = crate::rb::RArray::from_value(Value::from_sys(a)) else {
-                            return Err(Halt::NotArray);
-                        };
-                        let vals = nupur_sys::c_args::CValues::from_raw_parts(ptr(from), n)
-                            .ok_or(Halt::Refused("makes an Array too large"))?;
-                        if c::rb_ary_cat(inside, arr.proof(), vals).is_err() {
-                            return Err(Halt::Refused("extends a frozen Array"));
+                let Some(&op) = ops.get(i) else {
+                    return Ok(());
+                };
+                /* The values from `from` on, as the C array the calls take. */
+                // SAFETY (each use): `from <= top <= cap`, inside the buffer.
+                let ptr = |on: &On<'_>, from: usize| unsafe { on.base.add(from).cast_const() };
+                // SAFETY: each call is one of the C API's, inside the
+                // protection, on values the stack holds, texts whose lengths
+                // fit a `long`, and pointers to `n` values below `top`, read
+                // before the call; the buffer moves only by `room`.
+                let made = unsafe {
+                    match op {
+                        Op::Value(v) => v.as_sys(),
+                        Op::Str(t) => {
+                            let b = nupur_sys::c_args::CBytes::new(t)
+                                .ok_or(Halt::Refused("makes a string too large"))?;
+                            c::rb_utf8_str_new(inside, b).as_value()
                         }
-                        top = from;
-                        None
-                    }
-                    Op::Hash { pairs, unique } | Op::HashOpen { pairs, unique } => {
-                        let open = matches!(op, Op::HashOpen { .. });
-                        if open && nopen >= OPEN_MAX {
-                            return Err(Halt::Refused("opens more Hashes than a machine keeps"));
+                        Op::Interned(t) => {
+                            let b = nupur_sys::c_args::CBytes::new(t)
+                                .ok_or(Halt::Refused("makes a string too large"))?;
+                            c::rb_enc_interned_str(inside, b, utf8).as_value()
                         }
-                        let (from, n) = pairs_at(top, pairs, fl)?;
-                        let hs = c::rb_hash_new_capa(inside, capacity(n / 2));
-                        let h = hs.as_value();
-                        // `n` is twice the pairs: even.
-                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
-                            .ok_or(Halt::Refused("makes a Hash too large"))?;
-                        c::rb_hash_bulk_insert(inside, pairs, hs).map_err(|_| Halt::NotPlainKey)?;
-                        // SAFETY: `from < cap`: the slot of a value it held.
-                        base.add(from).write(Value::from_sys(h));
-                        top = from + 1;
-                        if open {
-                            nupur_sys::non_raising::rb_obj_hide(h);
-                            if let Some(slot) = opens.get_mut(nopen) {
-                                *slot = from;
-                                nopen += 1;
+                        Op::Symbol(t) => {
+                            let b = nupur_sys::c_args::CBytes::new(t)
+                                .ok_or(Halt::Refused("makes a string too large"))?;
+                            let id = c::rb_intern3(inside, b, utf8);
+                            c::rb_id2sym(inside, id).as_value()
+                        }
+                        Op::Array(n) => {
+                            let n = usize::try_from(n).map_err(|_| NOT_HELD)?;
+                            let from = on.take(n)?;
+                            let vals =
+                                nupur_sys::c_args::CValues::from_raw_parts(ptr(&on, from), n)
+                                    .ok_or(Halt::Refused("makes an Array too large"))?;
+                            let a = c::rb_ary_new_from_values(inside, vals);
+                            on.top = from;
+                            a.as_value()
+                        }
+                        Op::Hash { pairs, unique } => {
+                            let n = usize::try_from(pairs)
+                                .ok()
+                                .and_then(|p| p.checked_mul(2))
+                                .ok_or(NOT_HELD)?;
+                            let from = on.take(n)?;
+                            let hs = c::rb_hash_new_capa(inside, nupur_sys::int::capacity(n / 2));
+                            let pairs =
+                                nupur_sys::c_args::CPairs::from_raw_parts(ptr(&on, from), n)
+                                    .ok_or(Halt::Refused("makes a Hash too large"))?;
+                            c::rb_hash_bulk_insert(inside, pairs, hs)
+                                .map_err(|_| Halt::NotPlainKey)?;
+                            on.top = from;
+                            if unique && nupur_sys::non_raising::hash_len(hs) != n / 2 {
+                                /* Pushed, as the run stops. */
+                                on.push(inside, hs.as_value())?;
+                                return Err(Halt::Duplicate);
                             }
+                            hs.as_value()
                         }
-                        if unique && nupur_sys::non_raising::hash_len(hs) != n / 2 {
-                            return Err(Halt::Duplicate);
+                        Op::Freeze => {
+                            let Some(at) = on.top.checked_sub(1) else {
+                                return Err(Halt::Refused("freezes no value"));
+                            };
+                            c::rb_obj_freeze(inside, on.base.add(at).read());
+                            return Ok(());
                         }
-                        None
                     }
-                    Op::HashExtend { pairs, unique } => {
-                        if nopen == 0 || top < fl {
-                            return Err(Halt::Refused("extends no open Hash"));
-                        }
-                        let (from, n) = pairs_at(top, pairs, fl)?;
-                        if from != fl {
-                            return Err(Halt::Refused("extends no open Hash"));
-                        }
-                        let h = at(top, fl - 1)?;
-                        /* Found a Hash once, for the sizes before and after. */
-                        let Some(hs) = nupur_sys::non_raising::Hsh::new(h) else {
-                            return Err(Halt::Refused("extends no open Hash"));
-                        };
-                        let before = nupur_sys::non_raising::hash_len(hs);
-                        let pairs = nupur_sys::c_args::CPairs::from_raw_parts(ptr(from), n)
-                            .ok_or(Halt::Refused("makes a Hash too large"))?;
-                        c::rb_hash_bulk_insert(inside, pairs, hs).map_err(|_| Halt::NotPlainKey)?;
-                        top = from;
-                        if unique && nupur_sys::non_raising::hash_len(hs) != before + n / 2 {
-                            return Err(Halt::Duplicate);
-                        }
-                        None
-                    }
-                    Op::HashClose => {
-                        if nopen == 0 || top != fl {
-                            return Err(Halt::Refused("closes no open Hash"));
-                        }
-                        c::rb_obj_reveal(inside, at(top, fl - 1)?, hash_class)
-                            .map_err(|_| Halt::Refused("closes no open Hash"))?;
-                        nopen -= 1;
-                        None
-                    }
-                    Op::Freeze => {
-                        if top <= fl {
-                            return Err(Halt::Refused("freezes no value"));
-                        }
-                        c::rb_obj_freeze(inside, at(top, top - 1)?);
-                        None
-                    }
-                })
+                };
+                on.push(inside, made)
             })();
-            let halt = match stepped {
-                Ok(None) => continue,
-                Ok(Some(v)) if top < cap => {
-                    // SAFETY: `top < cap`, inside `stack`.
-                    unsafe { base.add(top).write(Value::from_sys(v)) };
-                    top += 1;
-                    continue;
-                }
-                Ok(Some(_)) => Halt::Refused("pushes past the stack"),
-                Err(h) => h,
-            };
-            return Ran {
-                shape: Shape { top, nopen },
-                halted: Some((i, halt)),
-            };
-        }
-        /* The values after the last step. */
-        let rest = values.len().saturating_sub(next);
-        if let Err(halt) = give(&mut top, &mut next, rest) {
-            return Ran {
-                shape: Shape { top, nopen },
-                halted: Some((n_ops, halt)),
-            };
+            if let Err(halt) = stepped {
+                return Ran {
+                    top: on.top,
+                    halted: Some((i, halt)),
+                };
+            }
         }
         Ran {
-            shape: Shape { top, nopen },
+            top: on.top,
             halted: None,
         }
-    })
+    })?;
+    // SAFETY: while the values are on the small buffer, every slot below
+    // the top a run leaves is written: those below the top it started from
+    // were, and it writes each slot it pushes to. Once on the Array, the
+    // small buffer is not read again.
+    if stack_is_small(stack) {
+        unsafe { (*small_slots).set_init(ran.top) };
+    }
+    Ok(ran)
+}
+
+/// Whether the machine's values are still on its small buffer.
+fn stack_is_small(stack: *mut Option<ValueStack>) -> bool {
+    // SAFETY: the machine's, lent for the run, which is over.
+    unsafe { (*stack).is_none() }
 }

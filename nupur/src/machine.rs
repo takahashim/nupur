@@ -31,28 +31,13 @@ pub enum Op<'a> {
     Interned(&'a [u8]),
     /// Push the Symbol of the UTF-8 bytes (unchecked as `Str`).
     Symbol(&'a [u8]),
-    /// Push the Integer (a Fixnum needs no call: push it as a `Value`).
-    Int(i64),
-    /// Push the Float (a flonum needs no call: push it as a `Value`).
-    Float(f64),
     /// Pop `n` values, push an Array of them.
     Array(u32),
-    /// Pop `n` values and append them to the Array beneath them.
-    ArrayExtend(u32),
     /// Pop `pairs` keys and values (key, value, key, ...), push a Hash of
     /// them, a later key's value replacing an earlier one's. A key is a
     /// String or a Symbol, as for [`aset`](crate::build::aset). `unique`: stop the run with the
     /// Hash pushed ([`Stopped::Duplicate`]) when a key repeated.
     Hash { pairs: u32, unique: bool },
-    /// As `Hash`, the Hash pushed hidden, to be extended: no Ruby code can
-    /// find it until `HashClose`, and none is handed it ([`Machine::pop`]
-    /// refuses it).
-    HashOpen { pairs: u32, unique: bool },
-    /// Pop `pairs` keys and values into the open Hash beneath them.
-    /// `unique`: stop the run when a key repeated, one held before included.
-    HashExtend { pairs: u32, unique: bool },
-    /// Show the open Hash on top.
-    HashClose,
     /// Freeze the value on top (Ruby's C, `rb_obj_freeze`: no `#freeze` is
     /// called).
     Freeze,
@@ -166,44 +151,47 @@ pub enum Stopped {
     Duplicate { op: usize },
 }
 
-/// The most Hashes open at once in a [`Machine`].
-pub(crate) const OPEN_MAX: usize = 64;
+/// The values a [`Machine`] holds on the native stack before it makes its
+/// Array: a small document's.
+pub(crate) const SMALL: usize = 64;
+
+/// The most values a [`Machine`]'s stack holds.
+pub const STACK_MAX: usize = nupur_sys::value_stack::MAX;
 
 /// A stack machine that builds Ruby values from a program of [`Op`]s,
 /// running a whole program in one protected call rather than one a value:
 /// for a parser, which writes its document as steps and runs them a buffer
-/// at a time. Its stack of `N` values is inside it, so a `Machine` is a
-/// local of the caller's, on the stack, where the GC sees every value it
-/// holds (`ruby_value_on_heap` reports one anywhere else). The stack is
-/// not cleared as the machine is made, so a large one costs a call that
-/// uses little of it nothing: a slot is read only once a step has written
-/// it.
+/// at a time. Its stack is a hidden Ruby Array of its own, made by the
+/// first run, which the GC marks and which grows as a run needs, to
+/// [`STACK_MAX`]: a container's values are all on it before the step that
+/// makes it, so every Array and Hash is made at once.
 ///
 /// Each step is checked against the stack as it runs: one that would take
-/// values the stack does not hold, push past `N`, take an open Hash's
-/// values or extend what is not the open Hash, is refused
+/// values the stack does not hold, or push past `STACK_MAX`, is refused
 /// (`ArgumentError`). A run that fails midway - that, or a key not a String
 /// or Symbol - leaves the steps before it done; one that raises
 /// (`NoMemoryError`) leaves the machine empty, its values dropped.
-pub struct Machine<'r, const N: usize> {
+pub struct Machine<'r> {
     ruby: &'r Ruby,
-    /// Below `top`, the values; above it, slots left as they were.
-    stack: crate::slots::Slots<Value, N>,
+    /// The stack while it holds no more than [`SMALL`] values: on the
+    /// native stack, where the GC sees them, and not cleared as it is made
+    /// (a slot is read only once written). Past that, the Array.
+    small: crate::slots::Slots<Value, SMALL>,
+    stack: Option<nupur_sys::value_stack::ValueStack>,
     top: usize,
-    /// The slots of the Hashes open, innermost last.
-    opens: [usize; OPEN_MAX],
-    nopen: usize,
+    /// The most values the stack has held since it was last empty, for
+    /// [`truncate`](Self::truncate) to forget.
+    high: usize,
 }
 
-impl<'r, const N: usize> Machine<'r, N> {
-    pub fn new(ruby: &'r Ruby) -> Machine<'r, N> {
+impl<'r> Machine<'r> {
+    pub fn new(ruby: &'r Ruby) -> Machine<'r> {
         Machine {
             ruby,
-            /* Not cleared: a slot is read only once written. */
-            stack: crate::slots::Slots::new(),
+            small: crate::slots::Slots::new(),
+            stack: None,
             top: 0,
-            opens: [0; OPEN_MAX],
-            nopen: 0,
+            high: 0,
         }
     }
 
@@ -229,70 +217,55 @@ impl<'r, const N: usize> Machine<'r, N> {
             takes: program.takes.prefix(program.len).unwrap_or_default(),
             values: program.values.prefix(program.held).unwrap_or_default(),
         };
-        let hash_class = self.ruby.class_hash();
-        let shape = raw::Shape {
-            top: self.top,
-            nopen: self.nopen,
-        };
-        let ran = match raw::run_ops(
-            self.ruby,
-            hash_class,
-            code,
-            &mut self.stack,
-            &mut self.opens,
-            shape,
-        ) {
+        let ran = match raw::run_ops(self.ruby, code, &mut self.small, &mut self.stack, self.top) {
             Ok(ran) => ran,
             Err(e) => {
-                /* Raised partway, with the open Hashes' slots as they stood
-                 * then: the machine drops every value, as `truncate(0)`. */
-                self.top = 0;
-                self.nopen = 0;
+                /* Raised partway: the machine drops every value. */
+                self.truncate(0);
                 return Err(e);
             }
         };
-        self.top = ran.shape.top;
-        self.nopen = ran.shape.nopen;
+        self.top = ran.top;
+        self.high = self.high.max(ran.top);
         match ran.halted {
             None => Ok(None),
             Some((op, raw::Halt::Duplicate)) => Ok(Some(Stopped::Duplicate { op })),
             Some((_, raw::Halt::NotPlainKey)) => Err(crate::rb::value::not_plain_key()),
-            Some((_, raw::Halt::NotArray)) => Err(crate::rb::error::type_error(
-                "ArrayExtend onto what is not an Array",
-            )),
             Some((_, raw::Halt::Refused(what))) => Err(crate::rb::error::arg_error(format_args!(
                 "a machine step that {what}"
             ))),
         }
     }
 
-    /// The value on top, popped: an open Hash is refused (`ArgumentError`),
-    /// as is an empty stack.
+    /// The value on top, popped: an empty stack is refused
+    /// (`ArgumentError`).
     pub fn pop(&mut self) -> Result<Value, Error> {
         let Some(at) = self.top.checked_sub(1) else {
             return Err(crate::rb::error::arg_error("pop from an empty machine"));
         };
-        if self.nopen > 0 && self.opens.get(self.nopen - 1) == Some(&at) {
-            return Err(crate::rb::error::arg_error("pop of a Hash still open"));
+        let v = match &self.stack {
+            Some(s) => s.get(at).map(Value::from_sys),
+            /* Below the top: written. */
+            None => self.small.get(at),
         }
-        let v = self.stack.get(at).unwrap_or_else(|| self.ruby.qnil());
-        self.top = at;
+        .unwrap_or_else(|| self.ruby.qnil());
+        self.truncate(at);
         Ok(v)
     }
 
-    /// Drop the values from `len` on, open Hashes among them (left hidden,
-    /// for the GC).
+    /// Drop the values from `len` on. Emptied, the machine sets the slots
+    /// of its Array it wrote to `nil`: a stale reference to the Array left
+    /// on the native stack then keeps no value it held alive.
     pub fn truncate(&mut self, len: usize) {
         if len < self.top {
             self.top = len;
         }
-        while self.nopen > 0
-            && self
-                .opens
-                .get(self.nopen - 1)
-                .is_some_and(|&o| o >= self.top)
-        {
-            self.nopen -= 1;
+        if self.top == 0 {
+            let nil = self.ruby.qnil().0;
+            if let Some(s) = self.stack.as_mut() {
+                s.forget(self.high, nil);
+            }
+            self.high = 0;
         }
     }
 }

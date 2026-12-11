@@ -35,7 +35,7 @@ use crate::non_raising::{
 };
 use crate::protect::Protected;
 use crate::size_t;
-use crate::state::{classed, hidden, plain_key, shared, unfrozen, Refused};
+use crate::state::{classed, plain_key, shared, unfrozen, Refused};
 use crate::value::{Id, Value};
 use rb_sys::VALUE;
 use rb_sys::{rb_data_type_t, rb_enumerator_size_func};

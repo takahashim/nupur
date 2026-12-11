@@ -20,6 +20,7 @@ safe_raising! {
     fn rb_undef_alloc_func(klass: Cls);
     fn rb_enc_str_coderange(str_: Str) -> core::ffi::c_int;
     fn rb_float_new(d: f64) -> Flo;
+    fn rb_gc_writebarrier_unprotect(obj: Value);
     fn rb_gc_register_mark_object(object: Value);
     fn rb_hash_new() -> Hsh;
     fn rb_id2sym(id: Id) -> Sym;

@@ -1157,7 +1157,7 @@ fn stack_clear_deep(ruby: &Ruby, bytes: Value) -> Result<Value, Error> {
 fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
     let programs =
         RArray::from_value(programs).ok_or_else(|| nupur::rb::error::type_error("an Array"))?;
-    let mut m: nupur::machine::Machine<'_, 16> = nupur::machine::Machine::new(ruby);
+    let mut m = nupur::machine::Machine::new(ruby);
     let stops = nupur::build::ary(ruby, 0)?;
     for p in 0..programs.len() {
         let prog = RArray::from_value(programs.entry(p))
@@ -1202,27 +1202,11 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
                 b"str" => Op::Str(text),
                 b"interned" => Op::Interned(text),
                 b"symbol" => Op::Symbol(text),
-                b"int" => Op::Int(integer_arg(arg)?.to_i64()?),
-                b"float" => Op::Float(
-                    Float::from_value(arg)
-                        .ok_or_else(|| nupur::rb::error::type_error("a Float"))?
-                        .to_f64(),
-                ),
                 b"array" => Op::Array(count()?),
-                b"array_extend" => Op::ArrayExtend(count()?),
                 b"hash" => Op::Hash {
                     pairs: count()?,
                     unique,
                 },
-                b"hash_open" => Op::HashOpen {
-                    pairs: count()?,
-                    unique,
-                },
-                b"hash_extend" => Op::HashExtend {
-                    pairs: count()?,
-                    unique,
-                },
-                b"hash_close" => Op::HashClose,
                 b"freeze" => Op::Freeze,
                 _ => return Err(nupur::rb::error::arg_error("an unknown step")),
             };
@@ -1239,14 +1223,15 @@ fn machine_run(ruby: &Ruby, programs: Value) -> Result<Value, Error> {
         };
         nupur::build::push(stops, stop)?;
     }
-    /* Popped top first, into a stack array, then reversed. */
-    let mut held = [ruby.qnil(); 16];
-    let k = m.len().min(16);
-    for slot in held.iter_mut().take(k) {
-        *slot = m.pop()?;
+    /* Popped top first, then put bottom first. */
+    let popped = nupur::build::ary(ruby, m.len())?;
+    while !m.is_empty() {
+        nupur::build::push(popped, m.pop()?)?;
     }
-    held.get_mut(..k).unwrap_or_default().reverse();
-    let values = nupur::build::ary_from(ruby, held.get(..k).unwrap_or_default())?;
+    let values = nupur::build::ary(ruby, popped.len())?;
+    for i in (0..popped.len()).rev() {
+        nupur::build::push(values, popped.entry(i))?;
+    }
     Ok(nupur::build::ary_from(ruby, &[values.as_value(), stops.as_value()])?.as_value())
 }
 

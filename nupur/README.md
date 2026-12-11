@@ -59,10 +59,12 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   hidden object (no class): the `nupur_sys` wrapper checks it itself, inside
   the protection, and answers `Refused`, so neither a caller nor another
   path to the call (the machine's) can leave the check out.
-- **An object hidden from Ruby is shown once.** `nupur_sys::hidden::Hidden`
-  is made by hiding an object nothing else holds, is not `Copy`, and is
-  consumed by `reveal`; a hidden Hash is the one `rb_hash_bulk_insert` may
-  fill without checks.
+- **An object hidden from Ruby is shown once, as what it was.**
+  `nupur_sys::hidden::Hidden` is made by hiding an object nothing else
+  holds, keeps the class it took, is not `Copy`, and is consumed by
+  `reveal`, which gives that class back; `rb_obj_reveal` is private to
+  `nupur_sys`, so nothing else shows an object. A hidden Hash is the one
+  `rb_hash_bulk_insert` may fill without checks.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.

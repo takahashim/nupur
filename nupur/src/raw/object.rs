@@ -31,7 +31,7 @@ pub(crate) fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(
     .map_err(|why| refusal(obj, why))
 }
 
-/// Show a hidden object as an instance of `class` (`rb_obj_reveal`),
+/// Show a hidden object again, with the class it had (`rb_obj_reveal`),
 /// answering it as its kind. Raises `NoMemoryError`: the class is written
 /// with a write barrier, which may grow the remembered set (found by the C
 /// API raise survey, takahashim.github.io/ruby-c-apis - Ruby's header says
@@ -39,9 +39,8 @@ pub(crate) fn ivar_set(obj: Value, id: crate::rb::OwnedId, v: Value) -> Result<(
 pub(crate) fn reveal<K: nupur_sys::hidden::Hideable>(
     hidden: nupur_sys::hidden::Hidden<K>,
     gvl: &nupur_sys::value::Ruby,
-    class: RClass,
 ) -> Result<K, Error> {
-    hidden.reveal(gvl, class.proof()).map_err(error_of)
+    hidden.reveal(gvl).map_err(error_of)
 }
 
 /// `rb_gc_register_mark_object`: raises `NoMemoryError` when the root table
