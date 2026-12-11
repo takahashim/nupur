@@ -49,6 +49,7 @@ bundle exec rake nupur:spec
 bundle exec rake nupur:spec:compact   # the specs with every movable object moved around each example
 bundle exec rake nupur:spec:stress    # GC.stress: slow (tens of minutes), by hand
 bundle exec rake coverage            # which lines the specs reach (needs llvm-tools)
+# weekly CI (verify.yml `gc-check`): the specs on a Ruby built with -DRGENGC_CHECK_MODE=2
 bundle exec rake no_unwind
 bundle exec rake oom                # build with alloc-inject, fail each allocation in turn
 bundle exec rake miri               # nightly + miri: Ruby-free unsafe under Miri
