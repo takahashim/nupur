@@ -13,7 +13,7 @@
 //! `unsafe` of the caller's own. The C argument array is a [`CArgv`], which
 //! only Ruby makes.
 //!
-//! `f` takes `&Ruby` first or not, then for a method its receiver, then its
+//! `f` takes `&Ruby` first, then for a method its receiver, then its
 //! arguments - each read by [`TryConvert`], which is a `Value`
 //! as it is or a receiver type checking its class, never a conversion that
 //! runs Ruby - and returns anything [`ReturnValue`].
@@ -196,7 +196,7 @@ impl Func {
 }
 
 macro_rules! arity {
-    ($n:literal, $new:ident, $method:ident, $ruby_method:ident, $function:ident, $ruby_function:ident;
+    ($n:literal, $new:ident, $method:ident, $function:ident;
      $($a:ident : $t:ident),*) => {
         impl Func {
             #[doc(hidden)]
@@ -213,24 +213,6 @@ macro_rules! arity {
         }
 
         impl<F, S, $($t,)* R> $method<S, $($t,)* R> for F
-        where
-            F: Fn(S $(, $t)*) -> R,
-            S: TryConvert,
-            $($t: TryConvert,)*
-            R: ReturnValue,
-        {
-            #[inline]
-            fn invoke(self, ruby: &Ruby, s: Value $(, $a: Value)*) -> Result<Value, Error> {
-                (self)(S::try_convert(ruby, s)? $(, $t::try_convert(ruby, $a)?)*).into_return(ruby)
-            }
-        }
-
-        #[doc(hidden)]
-        pub trait $ruby_method<S, $($t,)* R> {
-            fn invoke(self, ruby: &Ruby, s: Value $(, $a: Value)*) -> Result<Value, Error>;
-        }
-
-        impl<F, S, $($t,)* R> $ruby_method<S, $($t,)* R> for F
         where
             F: for<'r> Fn(&'r Ruby, S $(, $t)*) -> R,
             S: TryConvert,
@@ -250,23 +232,6 @@ macro_rules! arity {
 
         impl<F, $($t,)* R> $function<$($t,)* R> for F
         where
-            F: Fn($($t),*) -> R,
-            $($t: TryConvert,)*
-            R: ReturnValue,
-        {
-            #[inline]
-            fn invoke(self, ruby: &Ruby, _: Value $(, $a: Value)*) -> Result<Value, Error> {
-                (self)($($t::try_convert(ruby, $a)?),*).into_return(ruby)
-            }
-        }
-
-        #[doc(hidden)]
-        pub trait $ruby_function<$($t,)* R> {
-            fn invoke(self, ruby: &Ruby, s: Value $(, $a: Value)*) -> Result<Value, Error>;
-        }
-
-        impl<F, $($t,)* R> $ruby_function<$($t,)* R> for F
-        where
             F: for<'r> Fn(&'r Ruby $(, $t)*) -> R,
             $($t: TryConvert,)*
             R: ReturnValue,
@@ -280,37 +245,19 @@ macro_rules! arity {
     (@v $a:ident) => { Value };
 }
 
-arity!(0, new0, Method0, RubyMethod0, Function0, RubyFunction0;);
-arity!(1, new1, Method1, RubyMethod1, Function1, RubyFunction1; a0: A0);
-arity!(2, new2, Method2, RubyMethod2, Function2, RubyFunction2; a0: A0, a1: A1);
-arity!(3, new3, Method3, RubyMethod3, Function3, RubyFunction3; a0: A0, a1: A1, a2: A2);
-arity!(4, new4, Method4, RubyMethod4, Function4, RubyFunction4; a0: A0, a1: A1, a2: A2, a3: A3);
+arity!(0, new0, Method0, Function0;);
+arity!(1, new1, Method1, Function1; a0: A0);
+arity!(2, new2, Method2, Function2; a0: A0, a1: A1);
+arity!(3, new3, Method3, Function3; a0: A0, a1: A1, a2: A2);
+arity!(4, new4, Method4, Function4; a0: A0, a1: A1, a2: A2, a3: A3);
 
-/// Arity -1, with a receiver: `f(S, &[Value])`.
+/// Arity -1, with a receiver: `f(&Ruby, S, &[Value])`.
 #[doc(hidden)]
 pub trait MethodCAry<S, R> {
     fn invoke(self, ruby: &Ruby, s: Value, args: &[Value]) -> Result<Value, Error>;
 }
 
 impl<F, S, R> MethodCAry<S, R> for F
-where
-    F: for<'a> Fn(S, &'a [Value]) -> R,
-    S: TryConvert,
-    R: ReturnValue,
-{
-    #[inline]
-    fn invoke(self, ruby: &Ruby, s: Value, args: &[Value]) -> Result<Value, Error> {
-        (self)(S::try_convert(ruby, s)?, args).into_return(ruby)
-    }
-}
-
-/// Arity -1, with `&Ruby` and a receiver: `f(&Ruby, S, &[Value])`.
-#[doc(hidden)]
-pub trait RubyMethodCAry<S, R> {
-    fn invoke(self, ruby: &Ruby, s: Value, args: &[Value]) -> Result<Value, Error>;
-}
-
-impl<F, S, R> RubyMethodCAry<S, R> for F
 where
     F: for<'r, 'a> Fn(&'r Ruby, S, &'a [Value]) -> R,
     S: TryConvert,
@@ -322,30 +269,13 @@ where
     }
 }
 
-/// Arity -1, no receiver: `f(&[Value])`.
+/// Arity -1, no receiver: `f(&Ruby, &[Value])`.
 #[doc(hidden)]
 pub trait FunctionCAry<R> {
     fn invoke(self, ruby: &Ruby, s: Value, args: &[Value]) -> Result<Value, Error>;
 }
 
 impl<F, R> FunctionCAry<R> for F
-where
-    F: for<'a> Fn(&'a [Value]) -> R,
-    R: ReturnValue,
-{
-    #[inline]
-    fn invoke(self, ruby: &Ruby, _: Value, args: &[Value]) -> Result<Value, Error> {
-        (self)(args).into_return(ruby)
-    }
-}
-
-/// Arity -1, with `&Ruby` and no receiver: `f(&Ruby, &[Value])`.
-#[doc(hidden)]
-pub trait RubyFunctionCAry<R> {
-    fn invoke(self, ruby: &Ruby, s: Value, args: &[Value]) -> Result<Value, Error>;
-}
-
-impl<F, R> RubyFunctionCAry<R> for F
 where
     F: for<'r, 'a> Fn(&'r Ruby, &'a [Value]) -> R,
     R: ReturnValue,
@@ -360,37 +290,37 @@ where
 /// for `define_method`.
 #[macro_export]
 macro_rules! method {
-    ($f:expr, -1) => { $crate::__trampoline!(cary $f, MethodCAry, RubyMethodCAry) };
-    ($f:expr, 0) => { $crate::__trampoline!(method $f, new0, Method0, RubyMethod0;) };
-    ($f:expr, 1) => { $crate::__trampoline!(method $f, new1, Method1, RubyMethod1; a0) };
-    ($f:expr, 2) => { $crate::__trampoline!(method $f, new2, Method2, RubyMethod2; a0, a1) };
-    ($f:expr, 3) => { $crate::__trampoline!(method $f, new3, Method3, RubyMethod3; a0, a1, a2) };
-    ($f:expr, 4) => { $crate::__trampoline!(method $f, new4, Method4, RubyMethod4; a0, a1, a2, a3) };
+    ($f:expr, -1) => { $crate::__trampoline!(cary $f, MethodCAry) };
+    ($f:expr, 0) => { $crate::__trampoline!(method $f, new0, Method0;) };
+    ($f:expr, 1) => { $crate::__trampoline!(method $f, new1, Method1; a0) };
+    ($f:expr, 2) => { $crate::__trampoline!(method $f, new2, Method2; a0, a1) };
+    ($f:expr, 3) => { $crate::__trampoline!(method $f, new3, Method3; a0, a1, a2) };
+    ($f:expr, 4) => { $crate::__trampoline!(method $f, new4, Method4; a0, a1, a2, a3) };
 }
 
 /// `function!(f, n)`: `f`, which takes no receiver, as a Ruby method of
 /// arity `n` - a singleton method, say.
 #[macro_export]
 macro_rules! function {
-    ($f:expr, -1) => { $crate::__trampoline!(cary $f, FunctionCAry, RubyFunctionCAry) };
-    ($f:expr, 0) => { $crate::__trampoline!(function $f, new0, Function0, RubyFunction0;) };
-    ($f:expr, 1) => { $crate::__trampoline!(function $f, new1, Function1, RubyFunction1; a0) };
-    ($f:expr, 2) => { $crate::__trampoline!(function $f, new2, Function2, RubyFunction2; a0, a1) };
-    ($f:expr, 3) => { $crate::__trampoline!(function $f, new3, Function3, RubyFunction3; a0, a1, a2) };
-    ($f:expr, 4) => { $crate::__trampoline!(function $f, new4, Function4, RubyFunction4; a0, a1, a2, a3) };
+    ($f:expr, -1) => { $crate::__trampoline!(cary $f, FunctionCAry) };
+    ($f:expr, 0) => { $crate::__trampoline!(function $f, new0, Function0;) };
+    ($f:expr, 1) => { $crate::__trampoline!(function $f, new1, Function1; a0) };
+    ($f:expr, 2) => { $crate::__trampoline!(function $f, new2, Function2; a0, a1) };
+    ($f:expr, 3) => { $crate::__trampoline!(function $f, new3, Function3; a0, a1, a2) };
+    ($f:expr, 4) => { $crate::__trampoline!(function $f, new4, Function4; a0, a1, a2, a3) };
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __trampoline {
-    (cary $f:expr, $plain:ident, $ruby:ident) => {{
+    (cary $f:expr, $trait:ident) => {{
         extern "C" fn anon(
             argc: ::core::ffi::c_int,
             argv: $crate::rb::method::CArgv,
             rb_self: $crate::rb::Value,
         ) -> $crate::rb::Value {
             #[allow(unused_imports)]
-            use $crate::rb::method::{$plain as _, $ruby as _};
+            use $crate::rb::method::$trait as _;
             /* Bound OUTSIDE the `unsafe` block: inside it, an unsafe
              * operation written in `$f` would need no `unsafe` of its own,
              * and the caller's `forbid(unsafe_code)` sees none in an
@@ -404,13 +334,13 @@ macro_rules! __trampoline {
         }
         $crate::rb::method::Func::cary(anon)
     }};
-    ($kind:ident $f:expr, $new:ident, $plain:ident, $ruby:ident; $($a:ident),*) => {{
+    ($kind:ident $f:expr, $new:ident, $trait:ident; $($a:ident),*) => {{
         extern "C" fn anon(
             rb_self: $crate::rb::Value
             $(, $a: $crate::rb::Value)*
         ) -> $crate::rb::Value {
             #[allow(unused_imports)]
-            use $crate::rb::method::{$plain as _, $ruby as _};
+            use $crate::rb::method::$trait as _;
             /* Bound outside the `unsafe` block, as the `cary` arm's. */
             let f = $f;
             // SAFETY: Ruby is calling this trampoline.

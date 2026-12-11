@@ -47,7 +47,9 @@ mod entry {
 #[rustfmt::skip] // keeps each marker on the line reported
 mod handles {
     struct P;
-    impl crate::typed::Payload for P {}
+    impl crate::typed::Payload for P {
+        type Access = crate::typed::Shared;
+    }
     static T: crate::typed::TypedType<P> = crate::typed::TypedType::base(c"lint_probe");
 
     fn forgotten(v: crate::rb::Value) -> Result<(), crate::rb::Error> {

@@ -23,8 +23,6 @@ mod lint_probe;
 
 mod oom;
 
-use core::cell::Cell;
-
 use nupur::args::{integer_arg, string_arg, Kwargs, Shape};
 use nupur::encoding::Unconvertible;
 use nupur::rb::{
@@ -32,17 +30,20 @@ use nupur::rb::{
     Symbol, Value,
 };
 use nupur::string::{ReadError, Transcode};
-use nupur::typed::{Birth, EmbeddedType, Payload, TypedType};
+use nupur::typed::{Birth, EmbeddedType, Exclusive, Payload, Shared, TypedType};
 use nupur::{function, method};
 
 /* ---- a wrapped object with a slot ---- */
 
 /// A payload with a counter, and one slot: the value it was made with.
 struct Holder {
-    bumps: Cell<i64>,
+    bumps: i64,
 }
 
-impl Payload for Holder {}
+/* Changed through `with_mut`: Exclusive access, so no `Cell` is needed. */
+impl Payload for Holder {
+    type Access = Exclusive;
+}
 
 static HOLDER: TypedType<Holder, 1> = TypedType::base(c"NupurTest::Holder");
 static HOLDER_CLASS: RbConst<DataClass> = RbConst::new();
@@ -50,16 +51,7 @@ static HOLDER_CLASS: RbConst<DataClass> = RbConst::new();
 /// `Holder.new(v)`: an object keeping `v` in its slot.
 fn holder_new(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     let class = HOLDER_CLASS.defined(ruby)?;
-    let made = HOLDER.wrap(
-        ruby,
-        Birth::new(
-            class,
-            Holder {
-                bumps: Cell::new(0),
-            },
-            [v],
-        ),
-    )?;
+    let made = HOLDER.wrap(ruby, Birth::new(class, Holder { bumps: 0 }, [v]))?;
     Ok(made.value())
 }
 
@@ -71,9 +63,10 @@ fn holder_held(_: &Ruby, this: Value) -> Result<Value, Error> {
 /// `#bump`: one more on the counter, read through the handle; the count.
 fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     let h = HOLDER.check(this)?;
-    let d = h.data();
-    d.bumps.set(d.bumps.get() + 1);
-    Ok(d.bumps.get())
+    Ok(h.with_mut(|d| {
+        d.bumps += 1;
+        d.bumps
+    }))
 }
 
 /// `#report(bytes)`: report `bytes` held outside Ruby's heap, through the
@@ -93,7 +86,9 @@ struct Placed {
     _word: u64,
 }
 
-impl Payload for Placed {}
+impl Payload for Placed {
+    type Access = Shared;
+}
 
 /// The addresses the last drops of a `Placed` ran at, a ring: written in the
 /// collector, so atomics, which neither allocate nor panic.
@@ -145,7 +140,9 @@ fn placed_dropped_at(_: &Ruby, addr: Value) -> Result<bool, Error> {
 /// A payload with nothing of its own, keeping one hidden table.
 struct Tabled;
 
-impl Payload for Tabled {}
+impl Payload for Tabled {
+    type Access = Shared;
+}
 
 static TABLED: TypedType<Tabled, 0, 1> = TypedType::base(c"NupurTest::Tabled");
 static TABLED_CLASS: RbConst<DataClass> = RbConst::new();
@@ -190,7 +187,9 @@ struct Point {
     y: i64,
 }
 
-impl Payload for Point {}
+impl Payload for Point {
+    type Access = Shared;
+}
 
 static POINT: EmbeddedType<Point, 1> = EmbeddedType::base(c"NupurTest::Point");
 static POINT_CLASS: RbConst<DataClass> = RbConst::new();
@@ -884,7 +883,9 @@ struct Revealed {
     n: i64,
 }
 
-impl Payload for Revealed {}
+impl Payload for Revealed {
+    type Access = Shared;
+}
 
 static REVEALED: TypedType<Revealed, 1> = TypedType::base(c"NupurTest::Revealed");
 static REVEALED_CLASS: RbConst<DataClass> = RbConst::new();
