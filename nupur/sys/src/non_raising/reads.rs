@@ -42,7 +42,7 @@ pub fn string_len(s: Str) -> usize {
 /// A String's buffer and length in bytes (`RSTRING_PTR`, `RSTRING_LEN`).
 /// The pointer is good only while nothing can move, grow or free the buffer.
 #[inline(always)]
-pub fn string_parts(s: Str) -> (*const core::ffi::c_char, usize) {
+pub(crate) fn string_parts(s: Str) -> (*const core::ffi::c_char, usize) {
     // SAFETY: a String, by its kind.
     unsafe { (rstring_ptr(s.0), rstring_len(s.0)) }
 }

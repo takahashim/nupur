@@ -413,7 +413,9 @@ pub(crate) unsafe fn raise_not_exception() -> ! {
     // message a C string with no conversion in it.
     unsafe {
         rb_sys::rb_raise(
-            crate::non_raising::rb_eTypeError(Ruby::lent()).as_value().as_raw(),
+            crate::non_raising::rb_eTypeError(Ruby::lent())
+                .as_value()
+                .as_raw(),
             c"an entry raised a value that is not an exception".as_ptr(),
         )
     }

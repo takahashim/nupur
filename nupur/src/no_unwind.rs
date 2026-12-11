@@ -14,7 +14,4 @@ nupur_sys::no_unwind_sites! {
     /// `string::utf8_str_filled`'s guard, which empties a String a panic left
     /// unfilled - while that panic unwinds.
     DropUnfilled => "nupur_unwinds_drop_unfilled",
-    /// `RString::with_locked_bytes`'s guard, which unlocks the String - while
-    /// a panic unwinds, too.
-    DropUnlock => "nupur_unwinds_drop_unlock",
 }

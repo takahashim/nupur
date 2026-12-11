@@ -55,6 +55,7 @@ pub use rb_sys::{
     size_t, ssize_t, st_retval, RUBY_API_VERSION_MAJOR, RUBY_API_VERSION_MINOR,
 };
 
+pub mod bytes;
 pub mod c_args;
 pub mod data_type;
 pub mod entry;

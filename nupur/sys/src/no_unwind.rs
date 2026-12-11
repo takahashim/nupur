@@ -99,6 +99,9 @@ no_unwind_sites! {
     /// [`crate::typed::Obj`]'s `Drop`, which hands its value to
     /// `keep_alive`.
     DropObj => "nupur_unwinds_drop_obj",
+    /// [`crate::non_raising::LockedStr::lend`]'s guard, which unlocks the
+    /// String - while a panic unwinds, too.
+    DropUnlock => "nupur_unwinds_drop_unlock",
     /// A method's trampoline ([`crate::entry`]).
     Method => "nupur_unwinds_method",
     /// The extension's `Init_` ([`crate::entry::run_init`]).

@@ -278,22 +278,6 @@ impl RString {
     pub fn is_empty(self) -> bool {
         self.len() == 0
     }
-
-    /// The bytes, borrowed from the String.
-    ///
-    /// # Safety
-    /// The slice is good only while nothing can move, grow, shrink or free
-    /// the String's buffer: no Ruby code and no allocation may run while it
-    /// is held.
-    #[inline]
-    pub(crate) unsafe fn as_slice(&self) -> &[u8] {
-        let (p, n) = non_raising::string_parts(self.0);
-        if n == 0 || p.is_null() {
-            return &[];
-        }
-        // SAFETY: a live String, by type; the caller's contract.
-        unsafe { core::slice::from_raw_parts(p as *const u8, n) }
-    }
 }
 
 impl RArray {

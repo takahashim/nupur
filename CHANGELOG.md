@@ -97,6 +97,10 @@ Breaking - what an extension must change:
 - `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
   `Typed::external` answers an `External<'_>` by value, and
   `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
+- `nupur_sys::bytes` lends a String's bytes, the one place a slice of one
+  is made: to a `Send` closure, of a frozen String, or of a locked one
+  (`LockedStr::lend`, which unlocks it after, a panic included).
+  `non_raising::str_unlocktmp` and `string_parts` are no longer public.
 - `nupur_sys::entry` owns the functions Ruby calls in: a method's
   trampoline is its own, generic over the body (`Fixed<K>`, `Argv`), made
   by `MethodFn::fixed0`..`fixed4` / `argv::<M>()`, and `run_init` runs the
