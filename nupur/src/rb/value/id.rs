@@ -90,7 +90,7 @@ impl HiddenName for HiddenId {
 impl HiddenName for OwnedId {
     #[inline]
     fn hidden(self) -> HiddenId {
-        self.0
+        HiddenId(Id::from_raw(self.0.id()))
     }
 }
 
@@ -109,7 +109,7 @@ const OWNED_MAX: usize = 64;
 /// [`HiddenId`] of the same spelling it was given with the prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct OwnedId(HiddenId);
+pub struct OwnedId(nupur_sys::kind::OwnedIvar);
 
 impl OwnedId {
     /// The extension's own hidden name `name`: `ArgumentError` for one past
@@ -138,12 +138,18 @@ impl OwnedId {
                 "a hidden ivar's name holds a NUL byte",
             ));
         };
-        HiddenId::intern(ruby, spelled).map(OwnedId)
+        let hidden = HiddenId::intern(ruby, spelled)?;
+        // SAFETY: `HiddenId::intern` refuses a name that starts with `@`,
+        // and `spelled` begins with `OWNED_PREFIX`, which no name Ruby keeps
+        // its own state under has.
+        let ivar = unsafe { nupur_sys::kind::OwnedIvar::new_unchecked(hidden.as_raw()) };
+        Ok(OwnedId(ivar))
     }
 
+    /// The name, as `rb_ivar_set` takes it.
     #[inline]
-    pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
-        self.0.as_raw()
+    pub(crate) const fn as_ivar(self) -> nupur_sys::kind::OwnedIvar {
+        self.0
     }
 }
 

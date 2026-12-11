@@ -49,6 +49,11 @@ Breaking - what an extension must change:
   `rb_keyword_given_p`, `rb_ext_ractor_safe` and `rb_gc_adjust_memory_usage`
   are safe fns over the GVL's token, and `protect::forget_errinfo` is safe
   and takes it (`forget_errinfo(&ruby)`).
+- `nupur_sys::raising::rb_ivar_set` is a safe fn: it takes an `OwnedIvar` (a
+  name without `@`, behind the extension's prefix, which `OwnedId` makes) and
+  answers `Refused::NotShareable` for a value not marked shareable set on an
+  object Ractors share; the walk that marks it stays Nupur's
+  (`rb::object::ivar_set`).
 - New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
   `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
   call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a

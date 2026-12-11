@@ -29,12 +29,13 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
 use crate::data_type::DataType;
+use crate::kind::OwnedIvar;
 use crate::non_raising::{
-    Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
+    marked_shareable_p, Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
 };
 use crate::protect::Protected;
 use crate::size_t;
-use crate::state::{classed, plain_key, unfrozen, Refused};
+use crate::state::{classed, plain_key, shared, unfrozen, Refused};
 use crate::value::{Id, Value};
 use rb_sys::VALUE;
 use rb_sys::{rb_data_type_t, rb_enumerator_size_func};

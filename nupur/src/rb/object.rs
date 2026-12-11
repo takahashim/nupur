@@ -38,9 +38,9 @@ pub fn ivar_set(obj: Value, id: OwnedId, v: impl ReprValue) -> Result<(), Error>
     if is_shared(obj) && !is_shareable(v)? {
         return Err(not_shareable());
     }
-    // SAFETY: a shared `obj` keeps only a shareable `v` (checked above), and
-    // `id` is the extension's own.
-    unsafe { crate::raw::ivar_set(obj, id, v) }
+    /* The walk above marked `v` where it is shareable, which is what the
+     * wrapper holds a shared `obj` to. */
+    crate::raw::ivar_set(obj, id, v)
 }
 
 /// Whether every Ractor may reach `obj`: marked shareable, or a class or a
