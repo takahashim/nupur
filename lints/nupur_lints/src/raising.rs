@@ -111,8 +111,13 @@ const PROTECT: &[&str] = &[
 const RAISING_WRAPPERS: &str = "nupur_sys::raising::";
 
 /// What else in `nupur_sys` takes the protection's token and makes the raising
-/// calls itself: a hidden object's operations (`Hidden`).
-const RAISING_HELPERS: &str = "nupur_sys::hidden::";
+/// calls itself: a hidden object's operations (`Hidden`), a String made
+/// unwritten (`UnfilledStr`), the machine's stack (`ValueStack`).
+const RAISING_HELPERS: &[&str] = &[
+    "nupur_sys::hidden::",
+    "nupur_sys::unfilled::",
+    "nupur_sys::value_stack::",
+];
 
 /// The module of those wrappers, and the self-test's stand-in: each one there
 /// must wrap a call that can raise.
@@ -127,6 +132,7 @@ const RAW: &[&str] = &["nupur::raw", "nupur::lint_probe::raw"];
 const CALL: &[&str] = &[
     "nupur::raw::protect::call",
     "nupur::raw::protect::call_allocating",
+    "nupur::raw::protect::call_with",
     "nupur::lint_probe::raw::call",
     "nupur::lint_probe::raw::call_protected",
 ];
@@ -228,7 +234,8 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 
 /// A `call` whose closure calls nothing of Ruby's C that can raise.
 fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    let ExprKind::Call(f, [_, arg]) = expr.kind else {
+    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`. */
+    let ExprKind::Call(f, [.., arg]) = expr.kind else {
         return;
     };
     if !is_call(cx, f) {
@@ -243,7 +250,7 @@ fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>)
             Some(path)
                 if rb_sys_function(&path).is_some_and(may_raise)
                     || path.starts_with(RAISING_WRAPPERS)
-                    || path.starts_with(RAISING_HELPERS) =>
+                    || RAISING_HELPERS.iter().any(|h| path.starts_with(h)) =>
             {
                 ControlFlow::Break(())
             }

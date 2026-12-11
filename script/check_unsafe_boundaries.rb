@@ -52,23 +52,21 @@ UNSAFE_ISLANDS = {
   "nupur/gvl.rs" => 9,
   "nupur/raw/data.rs" => 2,
   "nupur/raw/exception.rs" => 2,
-  "nupur/raw/iterate.rs" => 13,
   "nupur/raw/machine.rs" => 8,
   "nupur/raw/mod.rs" => 1,
-  "nupur/raw/object.rs" => 4,
+  "nupur/raw/object.rs" => 1,
   "nupur/raw/protect.rs" => 6,
-  "nupur/raw/string.rs" => 4,
+  "nupur/raw/string.rs" => 2,
   "nupur/raw/values.rs" => 4,
   "nupur/rb/global.rs" => 2,
-  "nupur/rb/method.rs" => 32,
+  "nupur/rb/method.rs" => 29,
   "nupur/rb/object.rs" => 1,
-  "nupur/rb/value.rs" => 11,
+  "nupur/rb/value.rs" => 12,
   "nupur/rb/value/id.rs" => 1,
   "nupur/slots.rs" => 5,
-  "nupur/string/make.rs" => 6,
   "nupur/string/read/copy.rs" => 2,
   "nupur/string/read/lend.rs" => 5,
-  "nupur/sys/c_args.rs" => 11,
+  "nupur/sys/c_args.rs" => 13,
   "nupur/sys/data_type.rs" => 9,
   "nupur/sys/hidden.rs" => 7,
   "nupur/sys/kind.rs" => 5,
@@ -82,12 +80,13 @@ UNSAFE_ISLANDS = {
   "nupur/sys/non_raising/precondition.rs" => 7,
   "nupur/sys/non_raising/process.rs" => 3,
   "nupur/sys/non_raising/reads.rs" => 16,
-  "nupur/sys/protect.rs" => 22,
-  "nupur/sys/raising/contract.rs" => 11,
-  "nupur/sys/raising/guarded.rs" => 11,
-  "nupur/sys/raising/mod.rs" => 20,
+  "nupur/sys/protect.rs" => 23,
+  "nupur/sys/raising/contract.rs" => 8,
+  "nupur/sys/raising/guarded.rs" => 15,
+  "nupur/sys/raising/mod.rs" => 14,
   "nupur/sys/raising/runs_ruby.rs" => 19,
-  "nupur/sys/raising/total.rs" => 13,
+  "nupur/sys/raising/total.rs" => 18,
+  "nupur/sys/unfilled.rs" => 5,
   "nupur/sys/value.rs" => 11,
   "nupur/sys/value_stack.rs" => 4,
   "nupur/typed/body.rs" => 8,
@@ -106,10 +105,11 @@ FORBID_FILES = %w[
   nupur/cname.rs nupur/describe.rs nupur/encoding.rs
   nupur/hash.rs nupur/heap.rs nupur/machine.rs
   nupur/msg.rs nupur/raw/check.rs nupur/raw/define.rs
-  nupur/rb/call.rs nupur/rb/class.rs nupur/rb/convert.rs
-  nupur/rb/error.rs nupur/rb/kept.rs nupur/rb/value/ancestry.rs
-  nupur/rb/value/hash_key.rs nupur/rb/value/range.rs nupur/stack.rs
-  nupur/string/read/transcode.rs nupur/sys/int.rs nupur/table.rs
+  nupur/raw/iterate.rs nupur/rb/call.rs nupur/rb/class.rs
+  nupur/rb/convert.rs nupur/rb/error.rs nupur/rb/kept.rs
+  nupur/rb/value/ancestry.rs nupur/rb/value/hash_key.rs nupur/rb/value/range.rs
+  nupur/stack.rs nupur/string/make.rs nupur/string/read/transcode.rs
+  nupur/sys/int.rs nupur/table.rs
 ].freeze
 
 UNSAFE_USE = /\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)/

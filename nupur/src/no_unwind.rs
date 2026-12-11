@@ -16,8 +16,6 @@ nupur_sys::no_unwind_sites! {
     GcFreeEmbedded => "nupur_unwinds_gc_free_embedded",
     /// `typed`'s memsize callback.
     GcMemsize => "nupur_unwinds_gc_memsize",
-    /// `raw::hash_foreach`'s `rb_hash_foreach` callback.
-    HashEach => "nupur_unwinds_hash_each",
     /// `gvl::without_gvl`'s body, run with the GVL released.
     GvlBody => "nupur_unwinds_gvl_body",
     /// `gvl::without_gvl_cancellable`'s unblock function, which Ruby calls

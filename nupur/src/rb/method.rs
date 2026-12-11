@@ -57,6 +57,10 @@ pub struct Func(pub(crate) nupur_sys::c_args::MethodFn);
 #[repr(transparent)]
 pub struct CArgv(*const Value);
 
+// SAFETY: `repr(transparent)` over `*const Value`, and `Value` is a
+// `ValueWord`.
+unsafe impl nupur_sys::c_args::ArgvWord for CArgv {}
+
 /// Run a method's body: its `Ok` value is the method's result, its `Err` is
 /// raised, a panic is the internal error (`rb::error::INTERNAL_ERROR`). The raise happens here, after
 /// `f` has returned - every destructor of the method's frames has run - and
@@ -178,32 +182,19 @@ pub unsafe fn finish_cary(
 }
 
 impl Func {
-    /// # Safety
-    /// `f` is a trampoline Ruby may call with `arity` arguments as that
-    /// arity's C signature.
-    unsafe fn of<F: Copy>(f: F, arity: c_int) -> Func {
-        const { assert!(core::mem::size_of::<F>() == core::mem::size_of::<fn()>()) };
-        // SAFETY: a function pointer, cast to the generic type Ruby's
-        // `rb_define_method` takes, which calls it with `arity`'s signature.
-        Func(unsafe { nupur_sys::c_args::MethodFn::new(core::mem::transmute_copy(&f), arity) })
-    }
-
     #[doc(hidden)]
     pub fn cary(f: extern "C" fn(c_int, CArgv, Value) -> Value) -> Func {
-        // SAFETY: arity -1's signature: `(int argc, VALUE *argv, VALUE self)`.
-        unsafe { Func::of(f, -1) }
+        Func(nupur_sys::c_args::MethodFn::argv(f))
     }
 }
 
 macro_rules! arity {
-    ($n:literal, $new:ident, $method:ident, $function:ident;
+    ($n:literal, $new:ident, $fixed:ident, $method:ident, $function:ident;
      $($a:ident : $t:ident),*) => {
         impl Func {
             #[doc(hidden)]
             pub fn $new(f: extern "C" fn(Value $(, arity!(@v $a))*) -> Value) -> Func {
-                // SAFETY: the signature of arity `$n`: the receiver, then `$n`
-                // arguments, each a `VALUE` (`Value` is transparent over one).
-                unsafe { Func::of(f, $n) }
+                Func(nupur_sys::c_args::MethodFn::$fixed(f))
             }
         }
 
@@ -245,11 +236,11 @@ macro_rules! arity {
     (@v $a:ident) => { Value };
 }
 
-arity!(0, new0, Method0, Function0;);
-arity!(1, new1, Method1, Function1; a0: A0);
-arity!(2, new2, Method2, Function2; a0: A0, a1: A1);
-arity!(3, new3, Method3, Function3; a0: A0, a1: A1, a2: A2);
-arity!(4, new4, Method4, Function4; a0: A0, a1: A1, a2: A2, a3: A3);
+arity!(0, new0, fixed0, Method0, Function0;);
+arity!(1, new1, fixed1, Method1, Function1; a0: A0);
+arity!(2, new2, fixed2, Method2, Function2; a0: A0, a1: A1);
+arity!(3, new3, fixed3, Method3, Function3; a0: A0, a1: A1, a2: A2);
+arity!(4, new4, fixed4, Method4, Function4; a0: A0, a1: A1, a2: A2, a3: A3);
 
 /// Arity -1, with a receiver: `f(&Ruby, S, &[Value])`.
 #[doc(hidden)]

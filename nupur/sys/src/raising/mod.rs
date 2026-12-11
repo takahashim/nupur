@@ -27,7 +27,7 @@
 #![allow(clippy::missing_safety_doc)]
 use core::ffi::{c_int, c_void};
 
-use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CValues, MethodFn};
+use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CText, CValues, MethodFn};
 use crate::data_type::DataType;
 use crate::kind::OwnedIvar;
 use crate::non_raising::{
@@ -206,48 +206,6 @@ impl IntoC<rb_enumerator_size_func> for EnumeratorSize {
                 unsafe extern "C" fn(VALUE, VALUE, VALUE) -> VALUE,
             >(f)
         })
-    }
-}
-
-/// `rb_hash_foreach`'s callback: a pair of the Hash's, and the walk's own
-/// data, which C declares a `VALUE` (an integer, not a pointer: the two are
-/// not call-compatible by their width alone). `Value` is
-/// `repr(transparent)` over `VALUE`, so this is the function C calls; the
-/// callback makes its pointer of `arg` with [`callback_data`].
-pub type HashEach = unsafe extern "C" fn(key: Value, val: Value, arg: CallbackData) -> c_int;
-
-/// A callback's own data as C passes it back, the integer a pointer was
-/// made into by the wrapper that took it (a `*mut c_void`, exposed).
-pub type CallbackData = VALUE;
-
-/// The pointer a callback's own data was made of.
-///
-/// # Safety
-/// `arg` is what `rb_hash_foreach` passed back: the pointer given to the
-/// wrapper, whose provenance that pointer exposed.
-#[inline(always)]
-pub unsafe fn callback_data<T>(arg: CallbackData) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(crate::int::word(arg))
-}
-
-impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashEach {
-    #[inline(always)]
-    fn into_c(self) -> Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int> {
-        // SAFETY: the same function pointer, as C declares it (see `HashEach`).
-        Some(unsafe {
-            core::mem::transmute::<HashEach, unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>(
-                self,
-            )
-        })
-    }
-}
-
-/// A callback's own data, as C's `VALUE`-wide argument carries it
-/// (`rb_hash_foreach`'s `arg`).
-impl IntoC<VALUE> for *mut c_void {
-    #[inline(always)]
-    fn into_c(self) -> VALUE {
-        crate::int::address(self.expose_provenance())
     }
 }
 

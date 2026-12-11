@@ -178,3 +178,108 @@ pub fn rb_str_encode(_: &Protected, s: Str, to: Enc, ecflags: core::ffi::c_int) 
         ))
     }
 }
+
+/// `rb_utf8_str_new` of `text`, inside the protection, its coderange marked
+/// `VALID` (`7BIT` when all ASCII): text a `&str` lent is UTF-8 by its type,
+/// so Ruby never scans it to find out. Marked as it is made, while only
+/// this call holds the String.
+#[inline(always)]
+pub fn rb_utf8_str_new_text(inside: &Protected, text: CText<'_>) -> Str {
+    let s = rb_utf8_str_new(inside, text.bytes());
+    // SAFETY: the String made just now, which nothing else holds; its bytes
+    // are `text`'s, UTF-8 by `CText`'s making (all ASCII when it says so).
+    unsafe { crate::non_raising::str_mark_coderange(s, text.ascii()) };
+    s
+}
+
+/// A panic caught in [`rb_hash_foreach`]'s visit, for the caller to resume
+/// once the C frames are gone.
+pub type Panic = Box<dyn core::any::Any + Send + 'static>;
+
+/// What [`rb_hash_foreach`] hands each pair to: answers whether to go on.
+/// Any `FnMut(Value, Value) -> bool` is one; a type of its own makes its
+/// `pair` the one function the walk's callback calls, with nothing between.
+pub trait HashVisit {
+    fn pair(&mut self, key: Value, val: Value) -> bool;
+}
+
+impl<F: FnMut(Value, Value) -> bool> HashVisit for F {
+    #[inline(always)]
+    fn pair(&mut self, key: Value, val: Value) -> bool {
+        self(key, val)
+    }
+}
+
+/// What `rb_hash_foreach`'s callback is handed as its own data: the visit
+/// and where a panic of it goes, lent for the walk.
+struct Walk<'a> {
+    visit: &'a mut dyn HashVisit,
+    panicked: &'a mut Option<Panic>,
+}
+
+/// `rb_hash_foreach`, inside the protection: `visit` handed each pair of
+/// `hash` in turn, answering whether to go on. Raises `RuntimeError` when
+/// the Hash is changed in a way the walk cannot survive (a key added, the
+/// table rehashed) - from the C, after `visit` returned.
+///
+/// The C calls one callback, this module's, which is handed `visit` and
+/// nothing else, so the callback and its data cannot be mismatched. `visit`
+/// runs inside the C's frames, where nothing may unwind: a panic of it is
+/// caught there and stops the walk, and is put in `panicked` (when that is
+/// empty; a later one is leaked, never dropped there) for the caller to
+/// resume once the call is over. The C runs no Ruby; what `visit` runs is
+/// the caller's own.
+#[inline(always)]
+pub fn rb_hash_foreach(
+    _: &Protected,
+    hash: Hsh,
+    visit: &mut dyn HashVisit,
+    panicked: &mut Option<Panic>,
+) {
+    let mut walk = Walk { visit, panicked };
+    let arg: *mut Walk<'_> = &mut walk;
+    // SAFETY: a Hash, by its kind; the callback is `each`, and its data the
+    // `Walk` on this frame, live for the call, made an integer as C's
+    // `VALUE`-wide argument carries it; the token is the protection and the
+    // GVL.
+    unsafe {
+        rb_sys::rb_hash_foreach(
+            hash.into_c(),
+            Some(each),
+            crate::int::address(arg.expose_provenance()),
+        )
+    };
+}
+
+/// [`rb_hash_foreach`]'s callback: a pair handed to the walk's visit, under
+/// `catch_unwind`, which the compiler sees here whole.
+unsafe extern "C" fn each(key: VALUE, val: VALUE, arg: VALUE) -> c_int {
+    use crate::st_retval::{ST_CONTINUE, ST_STOP};
+    crate::no_unwind::must_not_unwind::<crate::no_unwind::HashEach, _>(|| {
+        // SAFETY: `arg` is what `rb_hash_foreach` above passed: the exposed
+        // pointer to its `Walk`, live and borrowed by nothing else for the
+        // walk.
+        let walk = unsafe {
+            &mut *core::ptr::with_exposed_provenance_mut::<Walk<'_>>(crate::int::word(arg))
+        };
+        // SAFETY: the Hash's key and value, live while it is walked.
+        let (k, v) = unsafe { (Value::from_raw(key), Value::from_raw(val)) };
+        let visit = &mut walk.visit;
+        let go = match std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| visit.pair(k, v)))
+        {
+            Ok(go) => go,
+            Err(payload) => {
+                /* Kept, or leaked: dropping a payload runs its code. And
+                 * `replace`, forgotten, not `=`, which would drop the old
+                 * value (the compiler cannot see it is `None`). */
+                if walk.panicked.is_none() {
+                    core::mem::forget(walk.panicked.replace(payload));
+                } else {
+                    core::mem::forget(payload);
+                }
+                false
+            }
+        };
+        (if go { ST_CONTINUE } else { ST_STOP }) as c_int
+    })
+}

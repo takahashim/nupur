@@ -125,7 +125,7 @@ pub fn class_inherited_p_of_modules(sub: Nsp, sup: Nsp) -> bool {
         reason = "rb_str_set_len raises for a frozen, locked or buffer-sharing String or a length past its room; the contract is a String just made, unfrozen, unlocked and unshared, and 0 is within any room"
     )
 )]
-pub unsafe fn str_empty_unfrozen(str: Str) {
+pub(crate) unsafe fn str_empty_unfrozen(str: Str) {
     // SAFETY: the contract.
     unsafe { rb_sys::rb_str_set_len(str.as_value().as_raw(), 0) }
 }

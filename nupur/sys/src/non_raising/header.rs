@@ -14,7 +14,7 @@ use super::*;
 /// is hidden. An immediate has no header to take the class from: it is left
 /// as it is.
 #[inline(always)]
-pub unsafe fn rb_obj_hide(obj: Value) {
+pub(crate) unsafe fn rb_obj_hide(obj: Value) {
     if special_const_p(obj) {
         return;
     }
@@ -104,7 +104,7 @@ pub fn marked_shareable_p(v: Value) -> bool {
 /// functions take the mark on trust: a wrong one breaks an invariant they
 /// rely on.
 #[inline]
-pub unsafe fn str_mark_coderange(v: Str, ascii: bool) {
+pub(crate) unsafe fn str_mark_coderange(v: Str, ascii: bool) {
     let v = v.as_value();
     use rb_sys::ruby_coderange_type as cr;
     let mark = if ascii {

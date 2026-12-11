@@ -65,6 +65,9 @@ that breaks one does not compile. `src/lib.rs` states each in full.
   `reveal`, which gives that class back; `rb_obj_reveal` is private to
   `nupur_sys`, so nothing else shows an object. A hidden Hash is the one
   `rb_hash_bulk_insert` may fill without checks.
+  A String made with its bytes unwritten is a `nupur_sys::unfilled::UnfilledStr`:
+  hidden from its making, written front to back by `push`, and shown only
+  once every byte is.
 - **The GC sees every Ruby value a wrapped object keeps.** The GC cannot
   see into a wrapped object's Rust data, so a value the object keeps alive
   (a node keeps its document, say) must be reported by its mark callback.
