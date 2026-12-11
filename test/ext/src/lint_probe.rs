@@ -38,6 +38,14 @@ fn bindings(_v: Value) {
     let _map: HashMap<u32, Value> = HashMap::new(); //~ ruby_value_on_heap
 }
 
+fn machine_boxed(ruby: &nupur::rb::Ruby) {
+    let _m = Box::new(nupur::machine::Machine::new(ruby)); //~ ruby_value_on_heap
+}
+
+fn machines_kept(ruby: &nupur::rb::Ruby) {
+    let _ms = vec![nupur::machine::Machine::new(ruby)]; //~ ruby_value_on_heap
+}
+
 thread_local! {
     static LIST: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) }; //~ ruby_value_on_heap
     static ONE: Cell<Option<RString>> = const { Cell::new(None) }; //~ ruby_value_on_heap
