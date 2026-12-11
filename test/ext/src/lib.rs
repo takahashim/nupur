@@ -866,6 +866,28 @@ fn knows_utf8(_: &Ruby, s: Value) -> Result<bool, Error> {
     string_arg(s)?.scanned_utf8()
 }
 
+/// `s`'s encoding's name, through `Encoding::of` and `name`.
+fn encoding_of(ruby: &Ruby, s: Value) -> Result<Value, Error> {
+    let name = nupur::encoding::Encoding::of(string_arg(s)?).name();
+    Ok(nupur::string::utf8_str(ruby, &String::from_utf8_lossy(name))?.as_value())
+}
+
+/// The name of the encoding Ruby knows by `name` (`Encoding::find`), or nil.
+fn find_encoding(ruby: &Ruby, name: Value) -> Result<Value, Error> {
+    let bytes = nupur::string::read_bytes(string_arg(name)?)?;
+    match nupur::encoding::Encoding::find(ruby, &bytes)? {
+        Some(e) => Ok(nupur::string::utf8_str(ruby, &String::from_utf8_lossy(e.name()))?.as_value()),
+        None => Ok(ruby.qnil()),
+    }
+}
+
+/// The name of `v` taken as an encoding (`encoding::to_encoding`): an
+/// Encoding or a name.
+fn encoding_named(ruby: &Ruby, v: Value) -> Result<Value, Error> {
+    let e = nupur::encoding::to_encoding(ruby, v)?;
+    Ok(nupur::string::utf8_str(ruby, &String::from_utf8_lossy(e.name()))?.as_value())
+}
+
 /// `v`'s kind, through `Value::kind`, as a Symbol.
 fn kind_of(ruby: &Ruby, v: Value) -> Result<Value, Error> {
     use nupur::rb::Kind;
@@ -1387,6 +1409,9 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("empty_array", function!(empty_array, 1))?;
     m.define_module_function("knows_utf8", function!(knows_utf8, 1))?;
     m.define_module_function("kind_of", function!(kind_of, 1))?;
+    m.define_module_function("encoding_of", function!(encoding_of, 1))?;
+    m.define_module_function("find_encoding", function!(find_encoding, 1))?;
+    m.define_module_function("encoding_named", function!(encoding_named, 1))?;
     m.define_module_function("ary_bulk", function!(ary_bulk, -1))?;
     m.define_module_function("responds_to_s", function!(responds_to_s, 1))?;
     m.define_module_function("object_const_defined", function!(object_const_defined, 1))?;
