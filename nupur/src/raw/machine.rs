@@ -300,7 +300,8 @@ fn run_in(
                         if nopen == 0 || top != fl {
                             return Err(Halt::Refused("closes no open Hash"));
                         }
-                        c::rb_obj_reveal(inside, at(top, fl - 1)?, hash_class);
+                        c::rb_obj_reveal(inside, at(top, fl - 1)?, hash_class)
+                            .map_err(|_| Halt::Refused("closes no open Hash"))?;
                         nopen -= 1;
                         None
                     }
