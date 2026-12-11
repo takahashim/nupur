@@ -78,6 +78,11 @@ pub unsafe fn rtypeddata_get_data(v: Value) -> *mut c_void {
 /// or a String whose class is String itself. Any other key - a subclass's
 /// instance, an object - has its `#hash` and `#eql?` called when it is
 /// stored or looked up: the caller's Ruby. Reads the header; runs no Ruby.
+///
+/// It speaks for the key alone: a Hash that already holds a key of another
+/// kind compares a plain key with it by calling `eql?` where their hashes
+/// collide (`rb_any_cmp`), and a program may have redefined `eql?` of
+/// String or Integer.
 #[inline(always)]
 pub fn plain_key_p(k: Value) -> bool {
     if symbol_p(k) || fixnum_p(k) {

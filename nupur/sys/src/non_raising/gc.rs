@@ -35,14 +35,16 @@ pub unsafe fn gc_mark_in_dmark(root: Root) {
 /// # Safety
 ///
 /// Called from a `dfree` callback, which the GC runs on a Ruby thread
-/// holding the GVL.
+/// holding the GVL, with `n` not negative: a negative `n` would report
+/// bytes, not give them back, and a report can start a GC from the callback.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(ffi_without_gvl_proof, reason = "the dfree contract is the proof")
 )]
 pub unsafe fn gc_give_back_in_dfree(n: ssize_t) {
-    // SAFETY: the contract; a counter adjustment that only subtracts.
+    // SAFETY: the contract; with `n` not negative, a counter adjustment that
+    // only subtracts.
     unsafe { rb_sys::rb_gc_adjust_memory_usage(n.saturating_neg()) }
 }
 
