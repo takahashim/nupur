@@ -4,11 +4,14 @@
 //! list it and no Ruby code can find it; `rb_obj_reveal` gives a class back.
 //! A hidden object has no class, so Ruby code handed one would crash, and
 //! one shown twice, or one that Ruby code already holds, has its class
-//! overwritten. [`Hidden`] makes that order a type: it is made by hiding an
-//! object nothing else holds, lends only what a hidden object may be asked,
-//! and is consumed by [`reveal`](Hidden::reveal), which answers the object
-//! as its kind again. It is not `Copy`, and its object cannot be had in the
-//! meantime.
+//! overwritten, and one shown with a class of another kind's - a Hash as
+//! a String - is read by that class's methods as what it is not. [`Hidden`]
+//! makes that order a type: it is made by hiding an object nothing else
+//! holds, keeps the class it took, lends only what a hidden object may be
+//! asked, and is consumed by [`reveal`](Hidden::reveal), which gives that
+//! class back and answers the object as its kind again. It is not `Copy`,
+//! and its object cannot be had in the meantime. No other code of the crate
+//! or its users shows a hidden object: `rb_obj_reveal` is called only here.
 //!
 //! A hidden Hash is also what `rb_hash_bulk_insert` needs: one no Ruby code
 //! can have frozen or be walking ([`Hidden::bulk_insert`]).
@@ -56,11 +59,15 @@ impl Hideable for Value {
     }
 }
 
-/// An object `rb_obj_hide` has taken the class of: held only here, until
-/// [`reveal`](Self::reveal) shows it. Dropped unrevealed it stays hidden, for
-/// the GC to free. It owns nothing a `longjmp` would skip, so a protected
-/// call may answer one.
-pub struct Hidden<K: Hideable>(K);
+/// An object `rb_obj_hide` has taken the class of: held only here, with
+/// that class, until [`reveal`](Self::reveal) gives it back. Dropped
+/// unrevealed it stays hidden, for the GC to free. It owns nothing a
+/// `longjmp` would skip, so a protected call may answer one.
+pub struct Hidden<K: Hideable> {
+    object: K,
+    /// The class taken: `None` for an immediate, which has none.
+    class: Option<Cls>,
+}
 
 impl<K: Hideable> Plain for Hidden<K> {}
 
@@ -96,9 +103,11 @@ impl<K: Hideable> Hidden<K> {
     /// to take and is left as it is.)
     #[inline(always)]
     pub unsafe fn hide(object: K) -> Hidden<K> {
+        /* Read before it is taken: the class it is shown with again. */
+        let class = crate::non_raising::header_klass(object.value()).and_then(Cls::new);
         // SAFETY: the caller's contract.
         unsafe { crate::non_raising::rb_obj_hide(object.value()) };
-        Hidden(object)
+        Hidden { object, class }
     }
 
     /// The object, for a table that is never shown: kept where only its
@@ -109,23 +118,20 @@ impl<K: Hideable> Hidden<K> {
     /// The object is handed to no Ruby code, ever: it has no class.
     #[inline(always)]
     pub unsafe fn into_kept(self) -> K {
-        self.0
+        self.object
     }
 
-    /// Show the object as an instance of `class`, and answer it as its kind.
-    /// A failure (out of memory: the class is written with a write barrier)
-    /// leaves it hidden, for the GC.
+    /// Show the object again, with the class [`hide`](Self::hide) took, and
+    /// answer it as its kind. A failure (out of memory: the class is written
+    /// with a write barrier) leaves it hidden, for the GC.
     #[inline]
-    pub fn reveal(self, gvl: &Ruby, class: Cls) -> Result<K, Caught> {
-        let (object, kind) = (self.0.value(), self.0);
+    pub fn reveal(self, gvl: &Ruby) -> Result<K, Caught> {
+        let Hidden { object, class } = self;
         protect::call(gvl, move |inside| {
             protect::injected_raise(inside);
-            /* Hidden by `hide`, and shown once (`reveal` takes `self`): were
-             * it shown already, the wrapper leaves it as it is, which is
-             * what showing it asks. */
-            let _ = raising::rb_obj_reveal(inside, object, class);
+            show(inside, object.value(), class);
         })?;
-        Ok(kind)
+        Ok(object)
     }
 }
 
@@ -145,7 +151,7 @@ impl Hidden<Hsh> {
     #[inline(always)]
     pub fn bulk_insert(&self, inside: &Protected, pairs: CPairs<'_>) -> Result<(), Refused> {
         // SAFETY: a hidden Hash: nothing can have frozen it or be walking it.
-        unsafe { raising::rb_hash_bulk_insert(inside, pairs, self.0) }
+        unsafe { raising::rb_hash_bulk_insert(inside, pairs, self.object) }
     }
 
     /// A hidden Hash holding `pairs`, made in one protected call: made,
@@ -167,19 +173,20 @@ impl Hidden<Hsh> {
         self,
         gvl: &Ruby,
         pairs: CPairs<'_>,
-        class: Cls,
     ) -> Result<Result<Hsh, Refused>, Caught> {
-        let hash = self.0;
+        let Hidden {
+            object: hash,
+            class,
+        } = self;
         protect::call(gvl, move |inside| {
             protect::injected_raise(inside);
-            // SAFETY: hidden by `Hidden`, and shown once: this takes `self`.
-            unsafe {
-                let filled = raising::rb_hash_bulk_insert(inside, pairs, hash);
-                if filled.is_ok() {
-                    let _ = raising::rb_obj_reveal(inside, hash.as_value(), class);
-                }
-                filled
+            // SAFETY: a hidden Hash (`Hidden`): nothing can have frozen it
+            // or be walking it.
+            let filled = unsafe { raising::rb_hash_bulk_insert(inside, pairs, hash) };
+            if filled.is_ok() {
+                show(inside, hash.as_value(), class);
             }
+            filled
         })
         .map(|filled| filled.map(|()| hash))
     }
@@ -187,12 +194,25 @@ impl Hidden<Hsh> {
     /// How many keys it holds.
     #[inline(always)]
     pub fn len(&self) -> usize {
-        crate::non_raising::hash_len(self.0)
+        crate::non_raising::hash_len(self.object)
     }
 
     /// Whether it holds no key.
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+/// `rb_obj_reveal` of `object`, hidden by [`Hidden::hide`], with the class
+/// it took: the one way to show an object again, so an object is shown only
+/// once and only as what it was.
+#[inline(always)]
+fn show(inside: &Protected, object: Value, class: Option<Cls>) {
+    if let Some(class) = class {
+        // SAFETY: hidden by `hide` (its contract: nothing else refers to it)
+        // and shown once, as its `Hidden` is consumed; with the class it
+        // had.
+        unsafe { raising::rb_obj_reveal(inside, object, class) };
     }
 }

@@ -79,3 +79,31 @@ pub unsafe fn rb_utf8_str_new_unwritten(_: &Protected, len: usize) -> Option<Str
     // GVL.
     Some(unsafe { FromC::from_c(rb_sys::rb_utf8_str_new(core::ptr::null(), len.get())) })
 }
+
+/// `rb_obj_reveal`, inside the protection: `obj` shown as an instance of
+/// `klass`. Crate-private: [`Hidden`](crate::hidden::Hidden), which keeps
+/// the class it took, is the one caller, and the one way to show an object.
+///
+/// # Safety
+///
+/// `obj` was hidden by `rb_obj_hide` and nothing else refers to it; it is
+/// shown once, and `klass` is the class it had.
+#[inline(always)]
+pub(crate) unsafe fn rb_obj_reveal(_: &Protected, obj: Value, klass: Cls) {
+    // SAFETY: the caller's; the token is the protection and the GVL.
+    unsafe { rb_sys::rb_obj_reveal(obj.into_c(), klass.into_c()) };
+}
+
+/// `rb_ary_resize`, inside the protection: `ary` `len` long, the slots
+/// added `nil`. Crate-private: a [`ValueStack`](crate::value_stack::ValueStack)'s.
+///
+/// # Safety
+///
+/// `ary` is not frozen (the C words its `FrozenError` with `inspect`, the
+/// caller's Ruby), and `len` is within `ARY_MAX_SIZE` (past it, `IndexError`):
+/// `NoMemoryError` is then all it raises.
+#[inline(always)]
+pub(crate) unsafe fn rb_ary_resize(_: &Protected, ary: Ary, len: core::ffi::c_long) {
+    // SAFETY: the caller's; the token is the protection and the GVL.
+    unsafe { rb_sys::rb_ary_resize(ary.into_c(), len) };
+}

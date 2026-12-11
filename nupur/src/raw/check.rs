@@ -15,9 +15,6 @@ pub(crate) fn refusal(v: Value, why: nupur_sys::state::Refused) -> Error {
     match why {
         Refused::Frozen => Error::frozen(v),
         Refused::NotPlainKey => crate::rb::value::not_plain_key(),
-        Refused::NotHidden => {
-            crate::rb::error::internal_error("an object shown that was not hidden")
-        }
         Refused::NotShareable => crate::rb::object::not_shareable(),
         Refused::NoClass => {
             crate::rb::error::internal_error("a hidden object reached a call that needs its class")

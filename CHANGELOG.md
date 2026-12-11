@@ -4,9 +4,6 @@
 
 Breaking - what an extension must change:
 
-- `nupur_sys::raising::rb_obj_reveal` is safe: it takes a `Value` that is
-  hidden and answers `Result<(), Refused>` (`Refused::NotHidden` for one with
-  its class). `Refused` has a new variant, `NotHidden`.
 - `Payload` names how it is read: `type Access = Shared;` (`data()` lends
   `&T`, which must be `Sync`, as before; the only access a shareable type
   may have) or `type Access = Exclusive;` (read and changed through
@@ -32,7 +29,11 @@ Breaking - what an extension must change:
 - `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
   `is` then `known` pays the type test once. Its caller states what it
   established, as `from_known` does.
-- `nupur_sys`: `rb_obj_reveal` takes the class as a `Cls`; `rb_range_values`
+- `nupur_sys::hidden::Hidden` keeps the class it took and gives it back:
+  `reveal(gvl)` and `bulk_insert_then_reveal(gvl, pairs)` take no class, so
+  a hidden object is shown only as what it was. `raising::rb_obj_reveal` is
+  no longer public: `Hidden` is the one way to show an object.
+- `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
   handles are.
@@ -149,15 +150,17 @@ Added:
   protected call, into the caller's array on the stack - for a parser that
   makes its strings a container at a time.
 - The `machine` feature, and under it `machine::Machine`: a program of
-  `machine::Op`s - Strings, Symbols, numbers, Arrays and Hashes made of the
-  values beneath them - run in one protected call over a stack the machine
-  keeps on the caller's stack, each step checked against it as it runs. A
-  Hash still being filled stays hidden from Ruby until closed; a unique
+  `machine::Op`s - Strings, Symbols, Arrays and Hashes made of the values
+  beneath them - run in one protected call, each step checked against the
+  stack as it runs. The stack is a small buffer on the caller's stack, then
+  a hidden Ruby Array of the machine's, grown as needed (to
+  `machine::STACK_MAX`), so a container's values are all on it before the
+  step that makes it, and an Array or a Hash is made at once; a unique
   Hash whose key repeats stops the run there (`Stopped::Duplicate`).
   `machine::Program` gathers a run's steps, and the values that need no
   making (`nil`, a Fixnum, a key made before), which are no step: the
   machine pushes them by a copy. Neither the program's buffers nor the
-  machine's stack is cleared as it is made.
+  machine's small buffer is cleared as it is made.
   **Unstable**: one extension uses it, so it may change in any release, or
   be removed. It is off unless the extension turns the feature on.
 - `hash::foreach_seq`: several Hashes walked in turn, each as

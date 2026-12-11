@@ -54,6 +54,15 @@ pub fn array_len(a: Ary) -> usize {
     unsafe { rarray_len(a.0) }
 }
 
+/// An Array's buffer (`RARRAY_CONST_PTR`): good only while nothing can
+/// move it - a change of the Array's length or room, or a GC that moves an
+/// Array no stack holds.
+#[inline(always)]
+pub fn array_ptr(a: Ary) -> *const Value {
+    // SAFETY: an Array, by its kind; `Value` is laid out as `VALUE`.
+    unsafe { get_default().rarray_const_ptr(a.0.as_raw()).cast() }
+}
+
 /// `RARRAY_AREF` after a length check: element `i`, or `None` past the end.
 /// Inline, where `rb_ary_entry` would be a call into Ruby for each element;
 /// the pointer is read and used at once, with nothing between that could

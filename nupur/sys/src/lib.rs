@@ -66,6 +66,7 @@ pub mod protect;
 pub mod raising;
 pub mod state;
 pub mod value;
+pub mod value_stack;
 
 /* `rake dylint`'s self-test: what the lints must report here. */
 #[cfg(nupur_sys_lint_probe)]

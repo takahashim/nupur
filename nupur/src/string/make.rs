@@ -150,7 +150,7 @@ impl<'a> UnfilledStr<'a> {
             ));
         };
         /* Whole: `Drop` must not empty it now, shown or kept hidden. */
-        crate::raw::reveal(hidden, ruby.sys(), ruby.class_string())?;
+        crate::raw::reveal(hidden, ruby.sys())?;
         Ok(str)
     }
 }

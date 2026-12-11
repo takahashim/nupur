@@ -192,10 +192,9 @@ impl HiddenHash {
     pub(crate) fn show_with(self, ruby: &Ruby, pairs: &[Value]) -> Result<RHash, Error> {
         pairs_even(pairs)?;
         let p = c_pairs(pairs, "too many keys and values for one Hash")?;
-        let class = ruby.class_hash().proof();
         let shown = self
             .0
-            .bulk_insert_then_reveal(ruby.sys(), p, class)
+            .bulk_insert_then_reveal(ruby.sys(), p)
             .map_err(error_of)?
             .map_err(|why| refusal(ruby.qnil(), why))?;
         Ok(RHash::from_proof(shown))

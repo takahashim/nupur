@@ -742,7 +742,7 @@ RSpec.describe "nupur" do
 
     it "builds values from a machine program, a run in one call" do
       values, stops = NupurTest.machine_run([[
-        ["str", "a"], ["int", 2**62], ["float", 1.0e300], ["array", 3],
+        ["str", "a"], ["value", 2**62], ["value", 1.0e300], ["array", 3],
         ["interned", "k"], ["value", 1], ["symbol", "s"], ["value", nil], ["hash", 2, true],
         ["value", :x], ["freeze"]
       ]])
@@ -753,15 +753,27 @@ RSpec.describe "nupur" do
       expect(frozen.first).to be_frozen
     end
 
-    it "extends an Array, and a Hash kept hidden until it is closed, across runs" do
-      values, stops = NupurTest.machine_run([
-        [["value", 1], ["array", 1], ["value", 2], ["value", 3], ["array_extend", 2]],
-        [["str", "a"], ["value", 1], ["hash_open", 1, true]],
-        [["str", "b"], ["value", 2], ["hash_extend", 1, true]],
-        [["hash_close"]]
-      ])
-      expect(values).to eq([[1, 2, 3], { "a" => 1, "b" => 2 }])
-      expect(stops).to eq([nil, nil, nil, nil])
+    it "grows its stack past the native buffer, the values kept across runs" do
+      runs = Array.new(5) { |r| Array.new(16) { |i| ["put", r * 16 + i] } }
+      pairs = [[["str", "k"], ["put", 1], ["symbol", "s"]], [["put", 2], ["hash", 2, true]]]
+      values, stops = NupurTest.machine_run(runs + [[["array", 80]]] + pairs)
+      expect(values).to eq([(0...80).to_a, { "k" => 1, s: 2 }])
+      expect(stops).to eq([nil] * 8)
+      values, = NupurTest.machine_run(runs + [[["value", :top]]])
+      expect(values.size).to eq(81)
+      expect(values.last).to eq(:top)
+    end
+
+    it "keeps the values it made alive through collections, on the buffer and on the Array" do
+      runs = Array.new(6) { |r| Array.new(16) { |i| ["str", "s#{r * 16 + i}"] } }
+      values = begin
+        GC.stress = true
+        NupurTest.machine_run(runs + [[["array", 96]]]).first
+      ensure
+        GC.stress = false
+      end
+      GC.start
+      expect(values).to eq([Array.new(96) { |i| "s#{i}" }])
     end
 
     it "stops at a duplicate key when asked, and keeps the last value otherwise" do
@@ -775,15 +787,10 @@ RSpec.describe "nupur" do
 
     it "refuses a step that takes what the stack does not hold, the steps before it done" do
       expect { NupurTest.machine_run([[["value", 1], ["array", 2]]]) }.to raise_error(ArgumentError, /does not hold/)
-      expect { NupurTest.machine_run([[["value", 1], ["hash_extend", 0, false]]]) }.to raise_error(ArgumentError, /no open Hash/)
-      expect { NupurTest.machine_run([[["str", "a"], ["value", 1], ["hash_open", 1, false]]]) }
-        .to raise_error(ArgumentError, /still open/)
+      expect { NupurTest.machine_run([[["value", 1], ["hash", 1, false]]]) }.to raise_error(ArgumentError, /does not hold/)
+      expect { NupurTest.machine_run([[["freeze"]]]) }.to raise_error(ArgumentError, /freezes no value/)
       expect { NupurTest.machine_run([[["value", Object.new], ["value", 1], ["hash", 1, false]]]) }
         .to raise_error(TypeError, /Symbol or a String/)
-      expect { NupurTest.machine_run([[["value", 1], ["value", 2], ["array_extend", 1]]]) }
-        .to raise_error(TypeError, /not an Array/)
-      expect { NupurTest.machine_run([Array.new(16) { ["value", 1] }, [["value", 1]]]) }
-        .to raise_error(ArgumentError, /past the stack/)
     end
 
     it "pushes a program's values in order with its steps, each by no step of its own" do
@@ -802,10 +809,8 @@ RSpec.describe "nupur" do
       ]])
       expect(values).to eq([{ a: 2 }])
       expect(stops).to eq([0])
-      expect { NupurTest.machine_run([Array.new(16) { ["put", 1] }, [["put", 1], ["array", 1]]]) }
-        .to raise_error(ArgumentError, /past the stack/)
-      expect { NupurTest.machine_run([Array.new(16) { ["put", 1] }, [["put", 1]]]) }
-        .to raise_error(ArgumentError, /past the stack/)
+      values, = NupurTest.machine_run([Array.new(16) { ["put", 1] }, [["put", 1], ["array", 17]]])
+      expect(values).to eq([[1] * 17])
       expect { NupurTest.machine_run([Array.new(17) { ["put", 1] }]) }
         .to raise_error(ArgumentError, /past 16 values/)
     end

@@ -49,10 +49,11 @@ SCENARIOS = {
      NupurTest.hash_filled(["a", 1, :b, 2, "c", 3], 2) { |_| nil },
      NupurTest.hash_whole(["a", 1, :b, 2]),
      NupurTest.strs_made(["x", "yz", "w"]),
-     NupurTest.machine_run([[["str", "a"], ["int", 2**62], ["float", 1.0e300], ["array", 3],
-                             ["interned", "k"], ["symbol", "s"], ["str", "v"], ["put", 1], ["hash_open", 2, true]],
-                            [["put", :b], ["put", 2], ["str", "c"], ["value", 3], ["hash_extend", 2, true]],
-                            [["hash_close"], ["freeze"]]]),
+     NupurTest.machine_run([[["str", "a"], ["value", 2**62], ["value", 1.0e300], ["array", 3],
+                             ["interned", "k"], ["symbol", "s"], ["str", "v"], ["put", 1]],
+                            [["put", :b], ["put", 2], ["str", "c"], ["value", 3], ["hash", 4, true], ["freeze"]]] +
+                           # Past the native buffer: the stack's Array made, then grown.
+                           Array.new(10) { |r| Array.new(16) { |i| ["str", "s#{r}-#{i}"] } } + [[["array", 160]]]),
      NupurTest.int_of(7), NupurTest.int_of(2**62), NupurTest.decimal_of(2**100),
      NupurTest.int_from_decimal("9" * 30), NupurTest.float_of_bits(0x3ff0000000000000),
      NupurTest.float_of_bits(0x7fefffffffffffff), NupurTest.symbol_name(:abc), NupurTest.booleans,
