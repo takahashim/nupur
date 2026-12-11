@@ -70,3 +70,20 @@ namespace :rust do
     sh "cargo", "+#{nightly}", "test", "--doc", "-p", "nupur_sys", "-p", "nupur"
   end
 end
+
+# The layer's code with `unsafe` that runs without a Ruby, under Miri's
+# interpreter, which reports undefined behaviour a run on hardware passes
+# over: the checked copy (`utf8_copy`), and a machine's stack
+# (`nupur_sys::value_stack`), whose tests put a heap buffer in the Array's
+# place. Needs nightly with the `miri` component; a few seconds once built.
+MIRI_TESTS = [%w[nupur utf8_copy], %w[nupur_sys value_stack]].freeze
+
+desc "Run the Ruby-free code that holds unsafe under Miri (nightly)"
+task :miri do
+  env = { "MIRIFLAGS" => [ENV.fetch("MIRIFLAGS", nil), "-Zmiri-strict-provenance"].compact.join(" ") }
+  Dir.chdir(ROOT) do
+    MIRI_TESTS.each do |krate, filter|
+      sh env, "cargo", "+nightly", "miri", "test", "-p", krate, "--lib", filter
+    end
+  end
+end

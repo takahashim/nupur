@@ -77,7 +77,7 @@ UNSAFE_ISLANDS = {
   "nupur/sys/typed.rs" => 21,
   "nupur/sys/unfilled.rs" => 5,
   "nupur/sys/value.rs" => 11,
-  "nupur/sys/value_stack.rs" => 9,
+  "nupur/sys/value_stack.rs" => 14,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 

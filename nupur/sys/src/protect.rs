@@ -59,6 +59,15 @@ pub struct Protected {
 }
 
 impl Protected {
+    /// A token with no protection and no Ruby, for a test of code that
+    /// takes one and, in the test, calls no C (`value_stack`'s under Miri).
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Protected {
+        Protected {
+            _not_send: PhantomData,
+        }
+    }
+
     /// The GVL's token, which the protection implies (`rb_protect` runs only
     /// under it), lent for the borrow of this one.
     #[inline(always)]

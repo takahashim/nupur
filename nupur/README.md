@@ -289,6 +289,7 @@ bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake unsafe:boundaries
 bundle exec rake oom
+bundle exec rake miri    # nightly, with the miri component
 ```
 
 `rake nupur:spec` builds the test extension (the repository's `test/ext`, a few methods over
@@ -308,6 +309,11 @@ links it, so a dev build first checks that it links every site the layer
 declares. `rake unsafe:boundaries` holds each file's count of `unsafe` and its
 `#![forbid(unsafe_code)]` to the tables in `script/check_unsafe_boundaries.rb`
 (`rake unsafe:fix` rewrites them). CI runs both on Linux.
+
+`rake miri` runs the code with `unsafe` that needs no Ruby under Miri, which
+reports undefined behaviour a run on hardware passes over: the checked
+UTF-8 copy, and a machine's stack (`nupur_sys::value_stack`), whose tests
+put a heap buffer that moves on every growth in place of the Array.
 
 `rake oom` is the layer's OOM sweep. It builds the test extension with
 `alloc-inject` in a build directory of its own and fails each allocating C
