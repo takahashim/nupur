@@ -288,32 +288,3 @@ impl Id {
         self.0
     }
 }
-
-/// The name of an instance variable the extension owns: no `@` - so Ruby's
-/// Ractor checks on an ivar, which apply to `@` names alone, are not what
-/// guards it - and behind a prefix no name Ruby keeps its own state under
-/// (an encoding, an exception's message) has, so setting one never
-/// overwrites Ruby's own. What an ivar is set with
-/// ([`crate::raising::rb_ivar_set`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(transparent)]
-pub struct OwnedIvar(Id);
-
-impl OwnedIvar {
-    /// `id` as an owned ivar name.
-    ///
-    /// # Safety
-    ///
-    /// `id` is a name without `@`, behind a prefix no name Ruby keeps its own
-    /// state under has.
-    #[inline(always)]
-    pub const unsafe fn new_unchecked(id: Id) -> OwnedIvar {
-        OwnedIvar(id)
-    }
-
-    /// The name, as an `Id`.
-    #[inline(always)]
-    pub const fn id(self) -> Id {
-        self.0
-    }
-}

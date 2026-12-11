@@ -62,6 +62,12 @@ Breaking - what an extension must change:
   `mark` and `give_back` are safe; a non-embeddable type's data is freed by
   the callback. `non_raising::gc_mark_in_dmark`, `gc_give_back_in_dfree`
   and `xfree_in_dfree` are gone.
+- `nupur_sys::ivar` holds the hidden ivar names, checked as they are
+  interned: `HiddenIvar::intern` refuses a name that starts with `@`,
+  `OwnedIvar::intern` puts the extension's prefix in front (`BadName`).
+  `non_raising::attr_get_hidden` takes a `HiddenIvar` and is safe;
+  `kind::OwnedIvar` moved to `ivar::OwnedIvar`, and its `new_unchecked`
+  is gone.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
