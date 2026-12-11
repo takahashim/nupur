@@ -29,6 +29,49 @@ pub(crate) fn intern_cstr(ruby: &Ruby, name: &core::ffi::CStr) -> Result<Id, Err
     intern(ruby, name)
 }
 
+/// `name` as a `&str`: `ArgumentError` for one that is not UTF-8.
+#[inline]
+fn utf8_name(name: &core::ffi::CStr) -> Result<&str, Error> {
+    name.to_str()
+        .map_err(|_| crate::rb::error::arg_error("a name that is not UTF-8"))
+}
+
+/// The `ArgumentError` of a name `nupur_sys::kind` refused as an ivar's.
+fn bad_name(why: nupur_sys::ivar::BadName) -> Error {
+    crate::rb::error::arg_error(match why {
+        nupur_sys::ivar::BadName::Public => "a hidden ivar's name does not start with @",
+        nupur_sys::ivar::BadName::TooLong => "a hidden ivar's own name is at most 64 bytes",
+    })
+}
+
+/// A hidden ivar's name (`HiddenIvar::intern`): `ArgumentError` for one
+/// that starts with `@` or is not UTF-8, `NoMemoryError` as [`intern`].
+#[inline]
+pub(crate) fn intern_hidden(
+    ruby: &Ruby,
+    name: &core::ffi::CStr,
+) -> Result<nupur_sys::ivar::HiddenIvar, Error> {
+    let name = utf8_name(name)?;
+    call_allocating(ruby.sys(), |inside| {
+        nupur_sys::ivar::HiddenIvar::intern(inside, name)
+    })?
+    .map_err(bad_name)
+}
+
+/// The extension's own ivar name (`OwnedIvar::intern`): `ArgumentError`
+/// for one past 64 bytes or not UTF-8, `NoMemoryError` as [`intern`].
+#[inline]
+pub(crate) fn intern_owned(
+    ruby: &Ruby,
+    name: &core::ffi::CStr,
+) -> Result<nupur_sys::ivar::OwnedIvar, Error> {
+    let name = utf8_name(name)?;
+    call_allocating(ruby.sys(), |inside| {
+        nupur_sys::ivar::OwnedIvar::intern(inside, name)
+    })?
+    .map_err(bad_name)
+}
+
 /// The Symbol of the UTF-8 `name`: [`intern`] and `rb_id2sym`, which raises
 /// `NoMemoryError` when a dynamic Symbol is made.
 #[inline]

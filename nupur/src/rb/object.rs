@@ -18,9 +18,10 @@ use super::value::{AsSys, HiddenName, OwnedId, ReprValue, Value};
 /// answered as nil, as an ivar never set is.
 #[inline]
 pub fn ivar_get(obj: Value, id: impl HiddenName) -> Value {
-    let id = id.hidden();
-    // SAFETY: a live object, and a `HiddenId` is never an `@` name.
-    Value::from_sys(unsafe { nupur_sys::non_raising::attr_get_hidden(obj.as_sys(), id.as_raw()) })
+    Value::from_sys(nupur_sys::non_raising::attr_get_hidden(
+        obj.as_sys(),
+        id.hidden().as_ivar(),
+    ))
 }
 
 /// Set the hidden ivar `id` (a name without `@`, so Ruby code cannot see it)

@@ -45,24 +45,18 @@ impl Id {
 /// with one of these the read raises nothing in any Ractor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct HiddenId(Id);
+pub struct HiddenId(nupur_sys::ivar::HiddenIvar);
 
 impl HiddenId {
     /// The hidden name `name` (`rb_intern`): `ArgumentError` for one that
-    /// starts with `@`, and `NoMemoryError` as [`Id::intern`].
+    /// starts with `@` or is not UTF-8, and `NoMemoryError` as [`Id::intern`].
     pub fn intern(ruby: &Ruby, name: &core::ffi::CStr) -> Result<HiddenId, Error> {
-        if name.to_bytes().first() == Some(&b'@') {
-            return Err(Error::new(
-                crate::rb::Builtin::ArgumentError,
-                "a hidden ivar's name does not start with @",
-            ));
-        }
-        Id::intern(ruby, name).map(HiddenId)
+        crate::raw::intern_hidden(ruby, name).map(HiddenId)
     }
 
     #[inline]
-    pub(crate) const fn as_raw(self) -> nupur_sys::value::Id {
-        self.0.as_raw()
+    pub(crate) const fn as_ivar(self) -> nupur_sys::ivar::HiddenIvar {
+        self.0
     }
 }
 
@@ -90,16 +84,9 @@ impl HiddenName for HiddenId {
 impl HiddenName for OwnedId {
     #[inline]
     fn hidden(self) -> HiddenId {
-        HiddenId(Id::from_raw(self.0.id()))
+        HiddenId(self.0.hidden())
     }
 }
-
-/// What every [`OwnedId`] starts with, so none is a name Ruby keeps its own
-/// state under (`encoding`, `mesg`, `bt`, `__members__`: plain identifiers).
-const OWNED_PREFIX: &[u8] = b"nupur: ";
-
-/// The longest name [`OwnedId::intern`] takes.
-const OWNED_MAX: usize = 64;
 
 /// The name of a hidden instance variable the extension owns: the name it
 /// is given, behind a prefix no name Ruby keeps its own state under has, so
@@ -109,46 +96,18 @@ const OWNED_MAX: usize = 64;
 /// [`HiddenId`] of the same spelling it was given with the prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
-pub struct OwnedId(nupur_sys::kind::OwnedIvar);
+pub struct OwnedId(nupur_sys::ivar::OwnedIvar);
 
 impl OwnedId {
     /// The extension's own hidden name `name`: `ArgumentError` for one past
     /// 64 bytes or not UTF-8, and `NoMemoryError` as [`Id::intern`].
     pub fn intern(ruby: &Ruby, name: &core::ffi::CStr) -> Result<OwnedId, Error> {
-        let name = name.to_bytes();
-        let mut buf = [0u8; OWNED_PREFIX.len() + OWNED_MAX + 1];
-        let end = OWNED_PREFIX.len() + name.len();
-        let spelled = buf.get_mut(..end).filter(|_| name.len() <= OWNED_MAX);
-        let Some(spelled) = spelled else {
-            return Err(Error::new(
-                crate::rb::Builtin::ArgumentError,
-                "a hidden ivar's own name is at most 64 bytes",
-            ));
-        };
-        let (prefix, rest) = spelled.split_at_mut(OWNED_PREFIX.len());
-        prefix.copy_from_slice(OWNED_PREFIX);
-        rest.copy_from_slice(name);
-        /* The buffer is zeroed past `end`: the NUL that ends the name. */
-        let spelled = buf
-            .get(..=end)
-            .and_then(|b| core::ffi::CStr::from_bytes_with_nul(b).ok());
-        let Some(spelled) = spelled else {
-            return Err(Error::new(
-                crate::rb::Builtin::ArgumentError,
-                "a hidden ivar's name holds a NUL byte",
-            ));
-        };
-        let hidden = HiddenId::intern(ruby, spelled)?;
-        // SAFETY: `HiddenId::intern` refuses a name that starts with `@`,
-        // and `spelled` begins with `OWNED_PREFIX`, which no name Ruby keeps
-        // its own state under has.
-        let ivar = unsafe { nupur_sys::kind::OwnedIvar::new_unchecked(hidden.as_raw()) };
-        Ok(OwnedId(ivar))
+        crate::raw::intern_owned(ruby, name).map(OwnedId)
     }
 
     /// The name, as `rb_ivar_set` takes it.
     #[inline]
-    pub(crate) const fn as_ivar(self) -> nupur_sys::kind::OwnedIvar {
+    pub(crate) const fn as_ivar(self) -> nupur_sys::ivar::OwnedIvar {
         self.0
     }
 }

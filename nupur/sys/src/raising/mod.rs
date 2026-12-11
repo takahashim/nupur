@@ -29,7 +29,7 @@ use core::ffi::{c_int, c_void};
 
 use crate::c_args::{AsciiName, CArgs, CBytes, CPairs, CText, CValues, MethodFn};
 use crate::data_type::DataType;
-use crate::kind::OwnedIvar;
+use crate::ivar::OwnedIvar;
 use crate::non_raising::{
     marked_shareable_p, Ary, Big, Cls, Enc, Exc, Flo, Hsh, Int, LockedStr, Mdl, Nsp, Rng, Str, Sym,
 };

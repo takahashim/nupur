@@ -44,25 +44,23 @@ pub fn str_unlocktmp(locked: LockedStr) {
     }
 }
 
-/// `rb_attr_get` of a hidden ivar: one whose name has no `@`. A hidden
-/// object is answered as `nil`, as an ivar never set is: Ruby keeps objects
-/// of its own under such names (a Struct class's `__members__`, an Array
-/// with no class), and one handed on would crash whoever reads its class.
-///
-/// # Safety
-///
-/// `id` is a name without `@` (`rb_is_instance_id` is false for it).
+/// `rb_attr_get` of a hidden ivar: one whose name has no `@` (a
+/// [`HiddenIvar`](crate::ivar::HiddenIvar)). A hidden object is answered as
+/// `nil`, as an ivar never set is: Ruby keeps objects of its own under such
+/// names (a Struct class's `__members__`, an Array with no class), and one
+/// handed on would crash whoever reads its class.
 #[inline(always)]
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     allow(
         raising_call_outside_protect,
-        reason = "rb_attr_get raises only RactorIsolationError, and only for an @ name (rb_is_instance_id) of a class, a module or a shareable object read from another Ractor; the contract is a name without @"
+        reason = "rb_attr_get raises only RactorIsolationError, and only for an @ name (rb_is_instance_id) of a class, a module or a shareable object read from another Ractor; a HiddenIvar is a name without @"
     )
 )]
-pub unsafe fn attr_get_hidden(obj: Value, id: crate::value::Id) -> Value {
-    // SAFETY: the contract; the ivar's value, live while `obj` is, or `nil`.
-    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), id.as_raw())) };
+pub fn attr_get_hidden(obj: Value, name: crate::ivar::HiddenIvar) -> Value {
+    // SAFETY: a name without `@`, by its kind, so `rb_attr_get` raises
+    // nothing; the ivar's value, live while `obj` is, or `nil`.
+    let v = unsafe { Value::from_raw(rb_sys::rb_attr_get(obj.as_raw(), name.id().as_raw())) };
     if hidden_p(v) {
         return obj.ruby().qnil();
     }
