@@ -24,7 +24,10 @@ The README names where each is enforced; these are the rules alone.
 - **A Ruby value a wrapped object keeps is a slot**, never in the Rust data
   or anywhere the GC's stack scan cannot see it.
 - **A C integer is converted only in `nupur_sys::int`**, whose conversions
-  Verus proves: a `long` is 32 bits on Windows.
+  Verus proves: a `long` is 32 bits on Windows. Outside it, no integer `as`
+  cast at the Ruby boundary and no C `long` named (`c_integer_outside_int`);
+  a checked `try_from` that refuses what does not fit is not a conversion
+  this rule counts.
 - `unwrap`, `expect` and `panic!` are clippy warnings, and every lint of
   `nupur_lints` is held: a sanctioned exception is an `allow` with its
   reason at the site.
