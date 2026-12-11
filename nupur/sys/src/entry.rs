@@ -29,6 +29,72 @@ pub enum Leave {
     Resume(PendingExit),
 }
 
+/// What a method's body came back with ([`land`]).
+pub enum Landed<T, E> {
+    Ok(T),
+    Err(E),
+    /// It panicked: the payload.
+    Panicked(crate::raising::Panic),
+}
+
+/// Run a method's body, its panic caught, and take its result apart where
+/// it lands: the value it answers leaves by value, its error is moved out,
+/// and the memory it landed in is cleared. Ruby's GC scans the machine
+/// stack word by word, and the next call made from where this one was has
+/// this frame's memory for its own: a result left in it - one the caller
+/// has dropped since - would stay marked, all it holds with it, through
+/// every GC of that next call, until its own result is written over it.
+#[inline(always)]
+pub fn land<T: Copy, E>(f: impl FnOnce() -> Result<T, E>) -> Landed<T, E> {
+    let mut err = core::mem::MaybeUninit::<E>::uninit();
+    let ran = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        let mut landed = core::mem::MaybeUninit::new(f());
+        // SAFETY: written on the line above, and read this once: what it
+        // held is `v`'s or `err`'s from here.
+        let v = match unsafe { landed.assume_init_read() } {
+            Ok(v) => Some(v),
+            Err(e) => {
+                err.write(e);
+                None
+            }
+        };
+        clear_landed(&mut landed, v.is_some());
+        v
+    }));
+    match ran {
+        Ok(Some(v)) => Landed::Ok(v),
+        // SAFETY: the body answered an error, which the closure wrote to
+        // `err`; read once.
+        Ok(None) => Landed::Err(unsafe { err.assume_init_read() }),
+        Err(payload) => Landed::Panicked(payload),
+    }
+}
+
+/// Clear the memory a result landed in, which has been read out of it, by
+/// a store the compiler must make though nothing reads it after.
+///
+/// Never inlined: handed to a call, the result's memory stays one piece of
+/// the frame, the one the body wrote its result to. Inlined, the compiler
+/// takes it apart into words of its own, and what is cleared is those -
+/// not where the result landed.
+#[inline(never)]
+fn clear_landed<T: Copy, E>(landed: &mut core::mem::MaybeUninit<Result<T, E>>, ok: bool) {
+    if ok {
+        // SAFETY: an `Ok`, whose value is `Copy`: read out, it is still a
+        // whole, valid result, and only the value's own bytes are cleared.
+        if let Ok(v) = unsafe { landed.assume_init_mut() } {
+            let v = core::ptr::from_mut(v).cast::<core::mem::MaybeUninit<T>>();
+            // SAFETY: the value's own memory, aligned for it.
+            unsafe { core::ptr::write_volatile(v, core::mem::MaybeUninit::zeroed()) };
+            return;
+        }
+    }
+    // SAFETY: `landed`'s own memory, aligned and whole; it is
+    // `MaybeUninit`, and the error it held was moved out, so nothing in it
+    // is dropped or read after.
+    unsafe { core::ptr::write_volatile(landed, core::mem::MaybeUninit::zeroed()) };
+}
+
 /// A method of fixed arity `K`: its body, run by this module's trampoline
 /// with the GVL's token, the receiver and the `K` arguments Ruby passed.
 ///

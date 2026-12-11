@@ -107,6 +107,9 @@ Breaking - what an extension must change:
 - `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
   module), as `set` always did; `Opaque` is `Send` and `Sync` as
   `nupur_sys::rooted::Rooted`, which roots the value, is.
+- `nupur_sys::entry::land` runs a method's body, catches its panic and
+  clears the memory its result landed in (`Landed`): the trampoline's half
+  that nupur kept is `nupur_sys`'s.
 - `nupur_sys::value_stack::Stack<N>` is a machine's whole stack - its
   small buffer, then its Array - and `Frame` a run over it, which lends the
   values on top only as a slice. `ValueStack` and `CValues` /

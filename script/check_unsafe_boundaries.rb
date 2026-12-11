@@ -50,12 +50,12 @@ end
 # duplicate silently.
 UNSAFE_ISLANDS = {
   "nupur/raw/mod.rs" => 3,
-  "nupur/rb/method.rs" => 10,
+  "nupur/rb/method.rs" => 3,
   "nupur/slots.rs" => 2,
   "nupur/sys/bytes.rs" => 5,
   "nupur/sys/c_args.rs" => 4,
   "nupur/sys/data_type.rs" => 16,
-  "nupur/sys/entry.rs" => 16,
+  "nupur/sys/entry.rs" => 21,
   "nupur/sys/hidden.rs" => 10,
   "nupur/sys/kind.rs" => 7,
   "nupur/sys/no_unwind.rs" => 2,
