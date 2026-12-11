@@ -14,7 +14,6 @@ use super::*;
 safe_raising! {
     fn rb_big2ll(arg1: Big) -> core::ffi::c_longlong;
     fn rb_big2ull(arg1: Big) -> core::ffi::c_ulonglong;
-    fn rb_ary_new_capa(capa: core::ffi::c_long) -> Ary;
     fn rb_enc_from_encoding(enc: Enc) -> Value;
     fn rb_autoload_p(space: Nsp, name: Id) -> Value;
     fn rb_const_defined_at(space: Nsp, name: Id) -> core::ffi::c_int;
@@ -32,10 +31,23 @@ safe_raising! {
     fn rb_ull2inum(num: core::ffi::c_ulonglong) -> Int;
 }
 
-/// The most room `rb_hash_new_capa` is asked for: a capacity is a hint, and
-/// a count past this makes the table's size arithmetic wrap in some Rubies
-/// (3.3's `st.c`) or the process run out of memory.
-const HASH_CAPA_MAX: core::ffi::c_long = 1 << 24;
+/// The most room a Hash or an Array is asked for up front: a capacity is a
+/// hint, and one past this makes a Hash's table arithmetic wrap in some
+/// Rubies (3.3's `st.c`), or an Array's buffer (8 bytes an element) more than
+/// the process can give - a count taken from untrusted input is `NoMemoryError`
+/// or an `ArgumentError` (past `ARY_MAX_SIZE`) where the hint could have been
+/// smaller. Both grow as they are filled.
+const CAPA_MAX: core::ffi::c_long = 1 << 24;
+
+/// `rb_ary_new_capa`, inside the protection: an Array with room for about
+/// `capa` elements, `capa` held to 2^24 (and 0 from below: a negative one
+/// is the C's `ArgumentError`).
+#[inline(always)]
+pub fn rb_ary_new_capa(_: &Protected, capa: core::ffi::c_long) -> Ary {
+    // SAFETY: a count within what the C allocates for; the token is the
+    // protection and the GVL.
+    unsafe { FromC::from_c(rb_sys::rb_ary_new_capa(capa.clamp(0, CAPA_MAX))) }
+}
 
 /// `rb_hash_new_capa`, inside the protection: a Hash with room for about
 /// `capa` entries, `capa` held to 2^24 (and 0 from below).
@@ -43,7 +55,7 @@ const HASH_CAPA_MAX: core::ffi::c_long = 1 << 24;
 pub fn rb_hash_new_capa(_: &Protected, capa: core::ffi::c_long) -> Hsh {
     // SAFETY: a count within what the C sizes a table for; the token is the
     // protection and the GVL.
-    unsafe { FromC::from_c(rb_sys::rb_hash_new_capa(capa.clamp(0, HASH_CAPA_MAX))) }
+    unsafe { FromC::from_c(rb_sys::rb_hash_new_capa(capa.clamp(0, CAPA_MAX))) }
 }
 
 /// `rb_ary_new_from_values`, inside the protection.

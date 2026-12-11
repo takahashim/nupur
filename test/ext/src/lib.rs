@@ -69,6 +69,14 @@ fn holder_bump(_: &Ruby, this: Value) -> Result<i64, Error> {
     }))
 }
 
+/// `NupurTest.empty_array(capa)`: an empty Array asked to hold `capa`
+/// elements up front - a hint, which a count from untrusted input must not
+/// turn into an allocation of that size.
+fn empty_array(ruby: &Ruby, capa: Value) -> Result<Value, Error> {
+    let capa = usize::try_from(integer_arg(capa)?.to_u64()?).unwrap_or(usize::MAX);
+    Ok(nupur::build::ary(ruby, capa)?.as_value())
+}
+
 /// `#report(bytes)`: report `bytes` held outside Ruby's heap, through the
 /// object's `External`.
 fn holder_report(ruby: &Ruby, this: Value, bytes: Value) -> Result<Value, Error> {
@@ -1391,6 +1399,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     m.define_module_function("uint_of", function!(uint_of, 1))?;
     m.define_module_function("lent_sum", function!(lent_sum, 1))?;
     m.define_module_function("locked_len", function!(locked_len, 1))?;
+    m.define_module_function("empty_array", function!(empty_array, 1))?;
     m.define_module_function("knows_utf8", function!(knows_utf8, 1))?;
     m.define_module_function("kind_of", function!(kind_of, 1))?;
     m.define_module_function("ary_bulk", function!(ary_bulk, -1))?;
