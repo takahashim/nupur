@@ -33,12 +33,17 @@ pub(crate) fn pending_exit() -> Option<Error> {
 /// [`keeping_errinfo`]). `F: Copy` and `T: Plain` are that call's: the
 /// thunk's frame owns nothing a skipped destructor would leak. `f` is lent
 /// the `&Protected` that `nupur_sys::raising`'s wrappers take.
+///
+/// That call's contract - `f`'s body makes nothing with a destructor that a
+/// raise would skip - is `rake dylint`'s to hold: `drop_in_protected_call`
+/// reports a closure passed here, or to the wrappers below, that makes one.
 #[inline]
 pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Copy>(
     gvl: &nupur_sys::value::Ruby,
     f: F,
 ) -> Result<T, Error> {
-    match nupur_sys::protect::call(gvl, f) {
+    // SAFETY: `f` makes nothing with a destructor (the lint, above).
+    match unsafe { nupur_sys::protect::call(gvl, f) } {
         Ok(out) => Ok(out),
         Err(caught) => Err(error_of(caught)),
     }
@@ -57,7 +62,8 @@ pub(super) fn call_with<
     state: &mut S,
     f: F,
 ) -> Result<T, Error> {
-    nupur_sys::protect::call_with(gvl, state, f).map_err(error_of)
+    // SAFETY: as `call`'s.
+    unsafe { nupur_sys::protect::call_with(gvl, state, f) }.map_err(error_of)
 }
 
 /// [`call`] for a C call that allocates, and so can raise `NoMemoryError`:

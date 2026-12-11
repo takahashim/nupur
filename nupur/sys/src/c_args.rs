@@ -196,6 +196,12 @@ impl<'a> AsciiName<'a> {
     pub(crate) fn ptr(self) -> *const core::ffi::c_char {
         self.0.as_ptr()
     }
+
+    /// The name's bytes, without the NUL.
+    #[inline(always)]
+    pub(crate) fn bytes(self) -> &'a [u8] {
+        self.0.to_bytes()
+    }
 }
 
 /// A method's function and its arity, as `rb_define_method` takes them: a

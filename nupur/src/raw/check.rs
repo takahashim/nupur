@@ -19,6 +19,9 @@ pub(crate) fn refusal(v: Value, why: nupur_sys::state::Refused) -> Error {
         Refused::NoClass => {
             crate::rb::error::internal_error("a hidden object reached a call that needs its class")
         }
+        Refused::AlreadyDefined => crate::rb::error::type_error(
+            "a class of wrapped objects is made by the extension, not taken over: the name is already defined",
+        ),
     }
 }
 

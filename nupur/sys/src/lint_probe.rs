@@ -89,5 +89,5 @@ struct Kept {
 /// or an exit in it would be lost before Nupur made it an `Error`.
 #[rustfmt::skip] // keeps the marker on the line reported
 fn discarded(ruby: &crate::value::Ruby) -> Option<()> {
-    crate::protect::call(ruby, |_| ()).ok() //~ discarded_ruby_error
+    unsafe { crate::protect::call(ruby, |_| ()) }.ok() //~ discarded_ruby_error
 }

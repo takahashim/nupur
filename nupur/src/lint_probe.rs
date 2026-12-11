@@ -100,6 +100,23 @@ mod raw {
     fn protecting_a_raise(ruby: &crate::rb::Ruby) {
         let _ = call_protected(ruby.sys(), nupur_sys::raising::rb_hash_new);
     }
+
+    /* What a raise would longjmp over undropped. */
+    fn owning_across_a_raise(ruby: &crate::rb::Ruby) {
+        let _ = call_protected(ruby.sys(), |inside| {
+            let name = String::from("x"); //~ drop_in_protected_call
+            nupur_sys::raising::rb_hash_new(inside);
+            name.len()
+        });
+    }
+
+    /* Reading what the caller owns: passes. */
+    fn reading_across_a_raise(ruby: &crate::rb::Ruby, name: &String) {
+        let _ = call_protected(ruby.sys(), |inside| {
+            nupur_sys::raising::rb_hash_new(inside);
+            name.len()
+        });
+    }
 }
 
 /// Stands in for the layer's Ruby-free module, `utf8_copy`:

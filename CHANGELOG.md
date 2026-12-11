@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
+  refuses a name bound already, as `rb_define_class_under` would otherwise
+  answer the class there (`String` under `Object`) for wrapped objects.
 - `Payload` names how it is read: `type Access = Shared;` (`data()` lends
   `&T`, which must be `Sync`, as before; the only access a shareable type
   may have) or `type Access = Exclusive;` (read and changed through
@@ -131,13 +134,15 @@ Breaking - what an extension must change:
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
   handles are.
-- `nupur_sys::protect::call` and `keeping_errinfo` are safe and take the
-  GVL's token (`&Ruby`): `call(&ruby, |p| ...)`. The GVL was the last
-  contract of `call` a lint alone held.
+- `nupur_sys::protect::call` and `call_with` take the GVL's token
+  (`&Ruby`): `call(&ruby, |p| ...)`, and `keeping_errinfo` is safe. `call`
+  stays `unsafe` for the one contract no type holds: its closure owns
+  nothing a raise would `longjmp` over undropped. The new lint
+  `drop_in_protected_call` holds the closures Nupur passes it.
 - `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
   `Caught::Jump`, `pending_exit` and `resume`, in place of a `c_int`. A
   protected call may answer with any `Plain` type: a `Copy` one, or a
-  `LockedStr`.
+  `LockedStr`. `Plain` is sealed.
 - `nupur_sys`: `rb_str_locktmp` answers a `LockedStr`, which `str_unlocktmp`
   takes - safe, and once - in place of `str_unlocktmp_of_locked`.
   `rb_class_new_instance_kw` takes a `Cls`, a positional value and a `Hsh`

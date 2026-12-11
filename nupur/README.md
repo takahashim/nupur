@@ -124,6 +124,12 @@ itself:
   or deadlocks. `guard_across_ruby` reports a `RefCell` borrow, a `Mutex` or
   `RwLock` guard, or a type the extension names (`guard_types` in
   `dylint.toml`), live at one.
+- **That a raise skips no destructor.** A raise inside a protected call
+  `longjmp`s out of its closure, so a value with a destructor made there
+  is never dropped: undefined behaviour, not a leak alone. No type can
+  refuse one, so `nupur_sys::protect::call` is `unsafe`, and
+  `drop_in_protected_call` reports such a value made in a closure the
+  layer passes to it.
 - **That `nupur_sys`'s own code keeps the layer's rules.** It is the one
   crate that can name rb-sys, so inside it the raise, GVL and integer rules
   are lints (`raising_call_outside_protect`, `ffi_without_gvl_proof`,
