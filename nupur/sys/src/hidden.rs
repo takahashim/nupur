@@ -120,9 +120,10 @@ impl<K: Hideable> Hidden<K> {
         let (object, kind) = (self.0.value(), self.0);
         protect::call(gvl, move |inside| {
             protect::injected_raise(inside);
-            // SAFETY: the object was hidden by `hide` (its contract), and is
-            // shown once: `reveal` takes `self`.
-            unsafe { raising::rb_obj_reveal(inside, object, class) };
+            /* Hidden by `hide`, and shown once (`reveal` takes `self`): were
+             * it shown already, the wrapper leaves it as it is, which is
+             * what showing it asks. */
+            let _ = raising::rb_obj_reveal(inside, object, class);
         })?;
         Ok(kind)
     }
@@ -175,7 +176,7 @@ impl Hidden<Hsh> {
             unsafe {
                 let filled = raising::rb_hash_bulk_insert(inside, pairs, hash);
                 if filled.is_ok() {
-                    raising::rb_obj_reveal(inside, hash.as_value(), class);
+                    let _ = raising::rb_obj_reveal(inside, hash.as_value(), class);
                 }
                 filled
             }

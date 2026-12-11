@@ -174,3 +174,16 @@ pub fn rb_check_typeddata(
     // protection and the GVL.
     Ok(unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) })
 }
+
+/// `rb_obj_reveal`, inside the protection: a hidden `obj` (`rb_obj_hide`'s)
+/// shown as an instance of `klass`. [`Refused::NotHidden`], and nothing
+/// written, for an object that has its class already - showing it would
+/// replace that class.
+#[inline(always)]
+pub fn rb_obj_reveal(_: &Protected, obj: Value, klass: Cls) -> Result<(), Refused> {
+    hidden(obj)?;
+    // SAFETY: a hidden object, so one with no class to overwrite and one
+    // nothing else holds; a class; the token is the protection and the GVL.
+    unsafe { rb_sys::rb_obj_reveal(obj.into_c(), klass.into_c()) };
+    Ok(())
+}

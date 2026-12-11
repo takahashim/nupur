@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys::raising::rb_obj_reveal` is safe: it takes a `Value` that is
+  hidden and answers `Result<(), Refused>` (`Refused::NotHidden` for one with
+  its class). `Refused` has a new variant, `NotHidden`.
 - `Payload` names how it is read: `type Access = Shared;` (`data()` lends
   `&T`, which must be `Sync`, as before; the only access a shareable type
   may have) or `type Access = Exclusive;` (read and changed through
