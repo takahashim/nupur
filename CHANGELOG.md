@@ -4,6 +4,9 @@
 
 Breaking - what an extension must change:
 
+- `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
+  refuses a name bound already, as `rb_define_class_under` would otherwise
+  answer the class there (`String` under `Object`) for wrapped objects.
 - `Payload` names how it is read: `type Access = Shared;` (`data()` lends
   `&T`, which must be `Sync`, as before; the only access a shareable type
   may have) or `type Access = Exclusive;` (read and changed through

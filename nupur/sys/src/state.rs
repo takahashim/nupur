@@ -24,6 +24,11 @@ pub enum Refused {
     /// marked shareable - may not keep: it is not marked shareable, and
     /// would reach every Ractor that reads it.
     NotShareable,
+    /// The name is bound already: a definition that would take over what
+    /// it names - `rb_define_class_under` answers the class there when its
+    /// superclass matches, a builtin's (`String`) included - rather than
+    /// make it.
+    AlreadyDefined,
 }
 
 /// `Ok` for an object that may be changed, `Frozen` for one that may not.

@@ -151,6 +151,11 @@ impl DataCls {
     /// Raises as the definition does (a constant bound to a class of
     /// another superclass is a `TypeError`), and runs the `inherited` hook
     /// already defined: the caller's Ruby.
+    ///
+    /// A `name` bound in `outer` already is [`Refused::AlreadyDefined`],
+    /// with nothing defined: the C would answer the class there when its
+    /// superclass matches - `String` under `Object`, say - and an object
+    /// made as one would be read by its methods as what it is not.
     #[cfg_attr(
         dylint_lib = "nupur_lints",
         expect(
@@ -168,6 +173,14 @@ impl DataCls {
             Some(d) => d.0,
             None => crate::non_raising::rb_cObject(inside.ruby()),
         };
+        /* Asked as the C asks before it defines (`rb_const_defined_at`),
+         * so a class made by someone else is never taken over. */
+        let bytes = crate::c_args::CBytes::new(name.bytes()).ok_or(Refused::AlreadyDefined)?;
+        let utf8 = crate::non_raising::utf8_encoding(inside.ruby());
+        let id = raising::rb_intern3(inside, bytes, utf8);
+        if raising::rb_const_defined_at(inside, outer, id) != 0 {
+            return Err(Refused::AlreadyDefined);
+        }
         let class = raising::rb_define_class_under(inside, outer, name, sup)?;
         raising::rb_undef_alloc_func(inside, class);
         Ok(DataCls(class))

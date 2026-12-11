@@ -21,7 +21,9 @@ pub enum Step {
 /// Hashes, which pays that call for each. `f` is told where each Hash
 /// begins and ends and given its pairs; `Ok(false)` stops the walk there (at
 /// a `Begin`, before that Hash), and the first `Err` stops it and is
-/// returned. `Ok(n)`: the first `n` Hashes were walked whole.
+/// returned. `Ok(n)`: the first `n` Hashes were walked whole and `f`
+/// answered `Ok(true)` at each one's `End` - a Hash whose pair or `End`
+/// answered `false` is walked but not counted.
 ///
 /// A begin or an end is visited between the Hashes' walks, so `f` may do
 /// there what it does between [`hash_foreach`] calls, Ruby code included -

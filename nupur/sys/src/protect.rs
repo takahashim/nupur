@@ -385,7 +385,9 @@ pub fn forget_errinfo(_: &Ruby) {
 /// the extension asks once as it loads: `exc`, an exception object, raised
 /// under `call`, must come back as itself. `false` is a Ruby whose
 /// numbering this was not written for: the exit it left pending, and `$!`,
-/// are forgotten, as nobody resumes this check's own raise.
+/// are forgotten, as nobody resumes this check's own raise. With an exit
+/// pending already, nothing is asked and the answer is `false`: the exit is
+/// someone else's, and is left pending for its owner to resume.
 #[cfg_attr(
     dylint_lib = "nupur_lints",
     expect(
@@ -396,6 +398,11 @@ pub fn forget_errinfo(_: &Ruby) {
 pub fn raise_round_trips(gvl: &Ruby, exc: Value) -> bool {
     let exception = crate::non_raising::rb_eException(gvl).as_cls().namespace();
     if !crate::non_raising::obj_is_kind_of_module(exc, exception) {
+        return false;
+    }
+    /* `call` would answer that exit without running, and the reset below
+     * would lose it. */
+    if pending_exit().is_some() {
         return false;
     }
     // SAFETY: an exception object, checked above, with a class.
