@@ -46,7 +46,7 @@ pub(crate) fn hash_foreach(
         visit,
         latch: crate::caught::PanicLatch::new(),
     };
-    let (h, arg) = (h.as_sys(), (&mut walk as *mut Walk<'_>).cast::<c_void>());
+    let (h, arg) = (h.proof(), (&mut walk as *mut Walk<'_>).cast::<c_void>());
     let walked = call(gvl, |inside| unsafe {
         nupur_sys::raising::rb_hash_foreach(inside, h, each, arg);
     });
@@ -145,7 +145,7 @@ pub(crate) fn hashes_foreach<F: FnMut(crate::hash::Step) -> bool>(
             // SAFETY: `i < n`, the length of `hashes`, lent for the call.
             let h = unsafe { *base.add(i) };
             // SAFETY: a live Hash; `each` is given the `Walk`, as above.
-            unsafe { nupur_sys::raising::rb_hash_foreach(inside, h.as_sys(), each, w.cast()) };
+            unsafe { nupur_sys::raising::rb_hash_foreach(inside, h.proof(), each, w.cast()) };
             // SAFETY: as above; the walk is over.
             let (walk, visit) = unsafe { (&mut *w, &mut *(*w).visit.cast::<F>()) };
             if walk.stopped || !walk.latch.guard(false, || visit(Step::End(i))) {

@@ -74,13 +74,15 @@ pub(crate) fn gc_register_mark_object(v: Value) -> Result<(), Error> {
     )
 )]
 pub(crate) unsafe fn mark_shareable(v: Value) -> Result<(), Error> {
+    let handle = v;
     let gvl_of = v.as_sys();
     let gvl = gvl_of.ruby();
     let v = v.as_sys();
     call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_ractor_make_shareable(inside, v)
-    })
+    })?
     .map(|_| ())
+    .map_err(|why| refusal(handle, why))
 }
 
 /// Whether `v`, an object not marked shareable, is shareable between

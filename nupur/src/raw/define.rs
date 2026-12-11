@@ -78,7 +78,8 @@ pub(crate) fn define_module(ruby: &Ruby, name: &core::ffi::CStr) -> Result<RModu
     let name = ascii_name(name)?;
     let v = call_allocating(gvl, |inside| {
         nupur_sys::raising::rb_define_module(inside, name)
-    })?;
+    })?
+    .map_err(|why| refusal(ruby.class_object().as_value(), why))?;
     Ok(RModule::from_proof(v))
 }
 

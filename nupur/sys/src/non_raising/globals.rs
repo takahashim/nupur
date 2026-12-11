@@ -24,11 +24,14 @@ globals! {
     rb_cEncoding,
     rb_cFloat,
     rb_cHash,
+    rb_cFalseClass,
     rb_cInteger,
+    rb_cNilClass,
     rb_cObject,
     rb_cRange,
     rb_cString,
     rb_cSymbol,
+    rb_cTrueClass,
 }
 
 macro_rules! exception_globals {

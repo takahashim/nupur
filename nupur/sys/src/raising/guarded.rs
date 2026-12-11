@@ -157,3 +157,20 @@ pub fn rb_ivar_set(
         ))
     })
 }
+
+/// `rb_check_typeddata`, inside the protection: the data pointer of `obj`,
+/// a TypedData object of `data_type`; a value of another type raises
+/// `TypeError`. [`Refused::NoClass`], and nothing read, for a hidden `obj`:
+/// the C reads its class to word the `TypeError`.
+#[inline(always)]
+pub fn rb_check_typeddata(
+    _: &Protected,
+    obj: Value,
+    data_type: &DataType,
+) -> Result<*mut c_void, Refused> {
+    classed(obj)?;
+    // SAFETY: a `Value` is an object (never `Qundef`, which only the C
+    // makes) with a class, and a type's own table; the token is the
+    // protection and the GVL.
+    Ok(unsafe { rb_sys::rb_check_typeddata(obj.into_c(), data_type.into_c()) })
+}

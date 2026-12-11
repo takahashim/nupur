@@ -6,8 +6,8 @@
 use super::*;
 
 raising! {
-    fn rb_data_typed_object_zalloc(klass: Value, size: size_t, type_: &'static DataType) -> Value;
-    fn rb_hash_foreach(hash: Value, each: HashEach, arg: *mut c_void);
+    fn rb_data_typed_object_zalloc(klass: Cls, size: size_t, type_: &'static DataType) -> Value;
+    fn rb_hash_foreach(hash: Hsh, each: HashEach, arg: *mut c_void);
     fn rb_obj_classname(obj: Value) -> *const core::ffi::c_char;
     fn rb_obj_reveal(obj: Value, klass: Cls) -> Value;
 }
