@@ -14,7 +14,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::rb::{Error, RHash, ReprValue, Ruby, Value};
+use crate::rb::{Error, RHash, Ruby, Value};
 
 /// A Hash keyed by small non-negative integers ([module docs](self)).
 #[derive(Clone, Copy)]
@@ -26,14 +26,6 @@ impl IntTable {
     /// Ruby code - a hidden object has no class - only to an owner's slot.
     pub fn new_hidden(ruby: &Ruby) -> Result<IntTable, Error> {
         crate::raw::hidden_hash_new(ruby).map(IntTable)
-    }
-
-    /// The table as a value. The layer's alone: a hidden object has no
-    /// class, so the table is kept only in a table slot, never handed out as
-    /// a `Value` Ruby code could be given.
-    #[inline]
-    pub(crate) fn as_value(self) -> Value {
-        self.0.as_value()
     }
 
     /// The value at `n`, or `None` - also for an `n` past a Fixnum, which

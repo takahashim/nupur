@@ -39,7 +39,7 @@ unsafe impl<B: Body, const N: usize, const M: usize> nupur_sys::data_type::GcHoo
                 core::ptr::addr_of!((*e).tables).read(),
             )
         };
-        for r in roots.into_iter().chain(tables) {
+        for r in roots.into_iter().chain(tables.map(|t| t.erase())) {
             marking.mark(r);
         }
     }

@@ -133,7 +133,7 @@ pub(super) unsafe fn wrap_built<B, const N: usize, const M: usize>(
     ty: &'static DataType,
     body: B,
     roots: [nupur_sys::value::Root; N],
-    tables: [nupur_sys::value::Root; M],
+    tables: [nupur_sys::value::Root<nupur_sys::kind::Hsh>; M],
 ) -> Result<nupur_sys::value::Value, Error> {
     const { assert!(core::mem::size_of::<Envelope<B, N, M>>() != 0) };
     const { assert!(core::mem::align_of::<Envelope<B, N, M>>() <= MALLOC_ALIGN) };

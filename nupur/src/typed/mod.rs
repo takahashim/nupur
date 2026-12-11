@@ -114,7 +114,7 @@ struct Envelope<B, const N: usize, const M: usize> {
     /// Written once, by [`wrap_built`], and never again.
     roots: [Slot; N],
     /// The hidden tables the object keeps, marked as the roots are.
-    tables: [Slot; M],
+    tables: [nupur_sys::value::Root<nupur_sys::kind::Hsh>; M],
     body: B,
 }
 
@@ -253,7 +253,7 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
                 &self.raw,
                 B::of(data),
                 roots.map(|v| Slot::of(v.as_value().as_sys())),
-                tables.map(|t| Slot::of(t.as_value().as_sys())),
+                tables.map(|t| nupur_sys::value::Root::of(t.0.proof())),
             )
         }?;
         Ok(Value::from_sys(obj))
@@ -588,6 +588,8 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Typed<T, N, M> {
         const { assert!(I < M, "no such table") };
         // SAFETY: a table slot holds the live hidden Hash the object was
         // made with and marks.
-        IntTable(unsafe { RHash::from_known(Value::from_sys(self.envelope().tables[I].value())) })
+        IntTable(RHash::from_proof(unsafe {
+            self.envelope().tables[I].value()
+        }))
     }
 }

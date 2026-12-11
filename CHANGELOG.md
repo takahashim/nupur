@@ -73,6 +73,11 @@ Breaking - what an extension must change:
   unblock request sets, runs the body under its own function, and answers a
   `Released` (`Ran`, `Panicked` with the payload, or `NotRun` with the body
   back). The `GvlBody` and `GvlUnblock` sites are `nupur_sys`'s.
+- `nupur_sys::kind`: a kind's `new_unchecked` is no longer public. `tagged`
+  reads a value's tag once and answers a `Tagged` whose arms are the kinds
+  it proves; `Ruby::fixnum` and `posfixnum` answer an `Int`, `flonum` a
+  `Flo`. A `Root` is typed by what it keeps (`Root<Hsh>`), read back as
+  that, and `erase`d to a plain one for the mark.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
