@@ -41,6 +41,12 @@ Breaking - what an extension must change:
   a `Hidden` Hash. `rb_utf8_str_new_unwritten` is no longer public either:
   `nupur_sys::unfilled::UnfilledStr` makes the String hidden, is written by
   `push` and is shown by `finish` only once every byte is written.
+- `nupur_sys::raising::rb_hash_foreach` is safe: it takes a
+  `&mut dyn HashVisit` (any `FnMut(Value, Value) -> bool` is one) and an
+  `&mut Option<Panic>`, and calls its own callback, which catches a panic
+  of the visit and puts it there. `HashEach`, `CallbackData` and
+  `callback_data` are gone. `protect::call_with` lends the closure a
+  `&mut` of the caller's state.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

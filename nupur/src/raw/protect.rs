@@ -76,6 +76,22 @@ pub(super) fn call<T: nupur_sys::protect::Plain, F: FnOnce(&Protected) -> T + Co
     }
 }
 
+/// [`call`], with `state` lent to `f` as well (`nupur_sys::protect::call_with`):
+/// what this frame owns and the call changes, which the thunk's frame
+/// holds only a borrow of.
+#[inline]
+pub(super) fn call_with<
+    S: ?Sized,
+    T: nupur_sys::protect::Plain,
+    F: FnOnce(&Protected, &mut S) -> T + Copy,
+>(
+    gvl: &nupur_sys::value::Ruby,
+    state: &mut S,
+    f: F,
+) -> Result<T, Error> {
+    nupur_sys::protect::call_with(gvl, state, f).map_err(error_of)
+}
+
 /// [`call`] for a C call that allocates, and so can raise `NoMemoryError`:
 /// an OOM sweep's raise hook may make it raise before the C call
 /// (`injected_raise`), so the path that handles that `Err` is run. A call

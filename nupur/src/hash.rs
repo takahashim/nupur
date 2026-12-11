@@ -60,13 +60,16 @@ pub fn hash_foreach(
     mut f: impl FnMut(Value, Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut failed: Option<Error> = None;
-    crate::raw::hash_foreach(h, &mut |k, v| match f(k, v) {
-        Ok(()) => true,
-        Err(e) => {
-            failed = Some(e);
-            false
-        }
-    })?;
+    crate::raw::hash_foreach(
+        h,
+        &mut |k, v| match f(Value::from_sys(k), Value::from_sys(v)) {
+            Ok(()) => true,
+            Err(e) => {
+                failed = Some(e);
+                false
+            }
+        },
+    )?;
     /* Asked first, so a walk that did not fail moves no `Error`. */
     if failed.is_none() {
         return Ok(());

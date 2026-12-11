@@ -210,8 +210,8 @@ pub unsafe fn resume(exit: PendingExit) -> ! {
 /// `catch_unwind` here (a raise crossing one is undefined behaviour); a panic
 /// in the thunk would abort at its `extern "C"` boundary, and the closures
 /// Nupur passes hold no Rust that panics. The one C call that calls back into
-/// Rust, `rb_hash_foreach`, latches its callback's panic inside the callback,
-/// and the callback raises nothing.
+/// Rust, `rb_hash_foreach`, catches its visit's panic inside its callback
+/// (`raising::rb_hash_foreach`), and the callback raises nothing.
 ///
 /// The GVL is the token's (`&Ruby`): a thread that has none cannot call.
 #[inline]
@@ -251,6 +251,24 @@ pub fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Resu
         // SAFETY: a protected call just returned, under the caller's GVL.
         (Some(state), _) => Err(unsafe { caught(PendingExit(state)) }),
     }
+}
+
+/// [`call`], with `state` lent to `f` as well: what the caller's frame owns
+/// and the call changes - a walk's visitor, its panic latch. The thunk's
+/// frame holds only the borrow, which owns nothing, so a raise that leaves
+/// it skips no destructor: `state` is dropped by its owner, after the call.
+#[inline]
+pub fn call_with<S: ?Sized, T: Plain, F: FnOnce(&Protected, &mut S) -> T + Copy>(
+    gvl: &Ruby,
+    state: &mut S,
+    f: F,
+) -> Result<T, Caught> {
+    let state: *mut S = state;
+    call(gvl, move |inside| {
+        // SAFETY: the `&mut S` lent for this call, and `f` runs once
+        // (`FnOnce`, in one thunk): the one reference made of it.
+        f(inside, unsafe { &mut *state })
+    })
 }
 
 /// Run `f`, protected calls whose error the caller handles rather than

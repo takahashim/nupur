@@ -1,6 +1,5 @@
-//! The calls whose precondition only the caller can state - a callback and
-//! the data it is handed, a class and size fit for a data type - so each is
-//! an `unsafe fn` with its contract. The list to shrink: a contract that a
+//! The calls whose precondition only the caller can state - a class and size
+//! fit for a data type - so each is an `unsafe fn` with its contract. The list to shrink: a contract that a
 //! type or a check can take over moves out of here. The crate-private ones
 //! are each called by the one type that holds their contract (`Hidden`,
 //! `UnfilledStr`, `ValueStack`).
@@ -9,7 +8,6 @@ use super::*;
 
 raising! {
     fn rb_data_typed_object_zalloc(klass: Cls, size: size_t, type_: &'static DataType) -> Value;
-    fn rb_hash_foreach(hash: Hsh, each: HashEach, arg: *mut c_void);
 }
 
 /// `rb_hash_bulk_insert`, inside the protection. Crate-private: a Hash

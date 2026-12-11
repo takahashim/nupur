@@ -79,6 +79,8 @@ macro_rules! no_unwind_sites {
 no_unwind_sites! {
     /// [`crate::protect::call`]'s `rb_protect` thunk.
     ProtectThunk => "nupur_unwinds_protect_thunk",
+    /// [`crate::raising::rb_hash_foreach`]'s callback.
+    HashEach => "nupur_unwinds_hash_each",
     /// The check's own control (`self_test`): a body that CAN unwind, so a
     /// check build that still works leaves exactly this symbol undefined.
     SelfTest => "nupur_unwinds_self_test",

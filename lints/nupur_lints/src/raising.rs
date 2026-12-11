@@ -132,6 +132,7 @@ const RAW: &[&str] = &["nupur::raw", "nupur::lint_probe::raw"];
 const CALL: &[&str] = &[
     "nupur::raw::protect::call",
     "nupur::raw::protect::call_allocating",
+    "nupur::raw::protect::call_with",
     "nupur::lint_probe::raw::call",
     "nupur::lint_probe::raw::call_protected",
 ];
@@ -233,7 +234,8 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
 
 /// A `call` whose closure calls nothing of Ruby's C that can raise.
 fn check_protected_closure<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    let ExprKind::Call(f, [_, arg]) = expr.kind else {
+    /* The closure is the last argument: `call(gvl, f)`, `call_with(gvl, state, f)`. */
+    let ExprKind::Call(f, [.., arg]) = expr.kind else {
         return;
     };
     if !is_call(cx, f) {
