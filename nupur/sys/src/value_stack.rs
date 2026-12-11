@@ -34,14 +34,47 @@ const SMALL: usize = 64;
 /// [`raising::rb_ary_new_capa`]: crate::raising::rb_ary_new_capa
 pub const MAX: usize = 1 << 24;
 
-/// The Array, and its buffer and length as last read.
-struct ValueStack {
-    ary: Ary,
-    base: *mut Value,
-    cap: usize,
+mod spill {
+    use super::*;
+
+    /// Where a [`Stack`] keeps its values past its own buffer: the Array
+    /// ([`ValueStack`]), or a test's buffer on the heap, so that Miri runs
+    /// the stack without a Ruby. Unnameable outside this module.
+    pub trait Spill: Sized {
+        /// At least `need` slots, every one holding a value.
+        fn new(inside: &Protected, need: usize) -> Self;
+        /// Room for at least `need` slots, the slots held keeping their
+        /// values; `false`, and nothing changed, past [`MAX`]. The buffer
+        /// may move: `parts` is to be read again.
+        fn grow(&mut self, inside: &Protected, need: usize) -> bool;
+        /// The slots, and how many there are: each holds a value, and may
+        /// be read and written until `grow`.
+        fn parts(&self) -> (*mut Value, usize);
+        /// Slot `i`, if there is one.
+        fn get(&self, i: usize) -> Option<Value>;
+        /// Store `nil` in the slots below `upto`.
+        fn forget(&mut self, upto: usize, nil: Value);
+    }
+
+    /// The Array, and its buffer and length as last read.
+    pub struct ValueStack {
+        pub(super) ary: Ary,
+        pub(super) base: *mut Value,
+        pub(super) cap: usize,
+    }
 }
 
+use spill::{Spill, ValueStack};
+
 impl ValueStack {
+    fn reread(&mut self) {
+        /* The stack's own, written through by its owner: unprotected. */
+        self.base = crate::non_raising::array_ptr(self.ary).cast_mut();
+        self.cap = crate::non_raising::array_len(self.ary);
+    }
+}
+
+impl Spill for ValueStack {
     /// A stack of at least `need` slots (16 at the fewest, [`MAX`]
     /// at the most), every one `nil`. Raises `NoMemoryError`.
     fn new(inside: &Protected, need: usize) -> ValueStack {
@@ -79,22 +112,12 @@ impl ValueStack {
         s
     }
 
-    fn reread(&mut self) {
-        /* The stack's own, written through by its owner: unprotected. */
-        self.base = crate::non_raising::array_ptr(self.ary).cast_mut();
-        self.cap = crate::non_raising::array_len(self.ary);
-    }
-
-    /// The slots, and how many there are. Slot `i < cap` may be read and
-    /// written until [`grow`](Self::grow).
     #[inline(always)]
     fn parts(&self) -> (*mut Value, usize) {
         (self.base, self.cap)
     }
 
-    /// Room for at least `need` slots, the slots held keeping their values;
-    /// `false`, and nothing changed, past [`MAX`]. Raises `NoMemoryError`.
-    /// The buffer moves: [`parts`](Self::parts) is to be read again.
+    /// Raises `NoMemoryError`.
     fn grow(&mut self, inside: &Protected, need: usize) -> bool {
         if need <= self.cap {
             return true;
@@ -110,15 +133,14 @@ impl ValueStack {
         true
     }
 
-    /// Slot `i`, if `i < cap`: the value last stored there.
     #[inline(always)]
     fn get(&self, i: usize) -> Option<Value> {
         // SAFETY: `i < cap`, a slot of the buffer.
         (i < self.cap).then(|| unsafe { self.base.add(i).read() })
     }
 
-    /// Store `nil` in the slots below `upto`, so what they held is not kept
-    /// alive through a stale reference to the Array.
+    /// So what the slots held is not kept alive through a stale reference
+    /// to the Array.
     fn forget(&mut self, upto: usize, nil: Value) {
         let n = upto.min(self.cap);
         for i in 0..n {
@@ -134,24 +156,24 @@ impl ValueStack {
 /// Array of its own ([`MAX`] at the most). Its owner keeps it on the native
 /// stack, where the GC's scan finds the values in its buffer and pins the
 /// Array, whose buffer a [`Frame`] writes through.
-pub struct Stack<const N: usize> {
+pub struct Stack<const N: usize, B: Spill = ValueStack> {
     small: [MaybeUninit<Value>; N],
     /// The slots of `small` written: every one below it.
     init: usize,
-    big: Option<ValueStack>,
+    big: Option<B>,
     top: usize,
     /// The most values held since the stack was last empty, for
     /// [`truncate`](Self::truncate) to forget.
     high: usize,
 }
 
-impl<const N: usize> Default for Stack<N> {
+impl<const N: usize, B: Spill> Default for Stack<N, B> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<const N: usize> Stack<N> {
+impl<const N: usize, B: Spill> Stack<N, B> {
     #[inline(always)]
     pub const fn new() -> Self {
         Stack {
@@ -208,9 +230,10 @@ impl<const N: usize> Stack<N> {
 
     /// The stack, held for a run of C calls: [`Frame::finish`] leaves the
     /// top where the run did. A run cut short by a raise leaves it where it
-    /// was, every slot below it still one written.
+    /// was, every slot below it still one written, and the next
+    /// [`truncate`](Self::truncate) to nothing forgets every slot.
     #[inline(always)]
-    pub fn frame(&mut self) -> Frame<'_> {
+    pub fn frame(&mut self) -> Frame<'_, B> {
         let Stack {
             small,
             init,
@@ -230,7 +253,11 @@ impl<const N: usize> Stack<N> {
             None => (small.as_mut_ptr().cast::<Value>(), N, (*init).min(N)),
         };
         let held = (*top).min(held);
+        /* Until `finish`, every slot is taken as written: a run a raise
+         * cuts short leaves no word of how high it went. */
+        let high_before = core::mem::replace(high, usize::MAX);
         Frame {
+            high_before,
             init,
             big,
             top_out: top,
@@ -238,6 +265,7 @@ impl<const N: usize> Stack<N> {
             base,
             cap,
             top: held,
+            peak: held,
             _buf: PhantomData,
         }
     }
@@ -247,16 +275,21 @@ impl<const N: usize> Stack<N> {
 /// pushes values and lends those on top, as the C array a call takes, until
 /// [`finish`](Self::finish). Its buffer moves only as it makes room, which
 /// takes it whole (`&mut`), so no slice it lent is out then.
-pub struct Frame<'s> {
+pub struct Frame<'s, B: Spill = ValueStack> {
     init: &'s mut usize,
-    big: &'s mut Option<ValueStack>,
+    big: &'s mut Option<B>,
     top_out: &'s mut usize,
     high: &'s mut usize,
+    /// The stack's `high` before the frame.
+    high_before: usize,
     base: *mut Value,
     /// The slots of the buffer.
     cap: usize,
     /// The values held: every slot below it holds one.
     top: usize,
+    /// The most it held before a [`cut`](Self::cut): the slots a run wrote,
+    /// for [`Stack::truncate`] to forget.
+    peak: usize,
     _buf: PhantomData<&'s mut [Value]>,
 }
 
@@ -264,7 +297,7 @@ pub struct Frame<'s> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Past;
 
-impl Frame<'_> {
+impl<B: Spill> Frame<'_, B> {
     /// How many values it holds.
     #[inline(always)]
     pub fn len(&self) -> usize {
@@ -301,10 +334,9 @@ impl Frame<'_> {
                 if need > MAX {
                     return Err(Past);
                 }
-                let st = self.big.insert(ValueStack::new(
-                    inside,
-                    need.max(self.cap.saturating_mul(2)),
-                ));
+                let st = self
+                    .big
+                    .insert(B::new(inside, need.max(self.cap.saturating_mul(2))));
                 let (base, cap) = st.parts();
                 // SAFETY: the `top <= cap` values of the small buffer, every
                 // one written, into the Array's, unprotected (plain stores);
@@ -374,6 +406,7 @@ impl Frame<'_> {
     pub fn cut(&mut self, n: usize) -> bool {
         match self.top.checked_sub(n) {
             Some(from) => {
+                self.peak = self.peak.max(self.top);
                 self.top = from;
                 true
             }
@@ -388,7 +421,238 @@ impl Frame<'_> {
             *self.init = (*self.init).max(self.top);
         }
         *self.top_out = self.top;
-        *self.high = (*self.high).max(self.top);
+        *self.high = self.high_before.max(self.peak).max(self.top);
         self.top
+    }
+}
+
+/// The stack's own logic - its small buffer, the spill past it, a frame's
+/// pushes, copies and loans, and what is readable after - run without a
+/// Ruby, so that Miri checks its pointers: a heap buffer stands in for the
+/// Array, and moves on every growth as the Array's may. Run under Miri by
+/// `rake miri`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Array's stand-in: a heap buffer, every slot holding a value,
+    /// replaced by a new one on every growth.
+    struct HeapSpill {
+        buf: *mut [Value],
+    }
+
+    impl HeapSpill {
+        fn alloc(n: usize, fill: &[Value]) -> *mut [Value] {
+            let mut v = vec![word(0); n];
+            v[..fill.len()].copy_from_slice(fill);
+            Box::into_raw(v.into_boxed_slice())
+        }
+
+        fn slots(&self) -> &[Value] {
+            // SAFETY: the buffer `alloc` made, owned here.
+            unsafe { &*self.buf }
+        }
+    }
+
+    impl Drop for HeapSpill {
+        fn drop(&mut self) {
+            // SAFETY: the buffer `alloc` made, freed once.
+            drop(unsafe { Box::from_raw(self.buf) });
+        }
+    }
+
+    impl Spill for HeapSpill {
+        fn new(_: &Protected, need: usize) -> Self {
+            HeapSpill {
+                buf: HeapSpill::alloc(need.clamp(FIRST, MAX), &[]),
+            }
+        }
+
+        fn grow(&mut self, _: &Protected, need: usize) -> bool {
+            let cap = self.slots().len();
+            if need <= cap {
+                return true;
+            }
+            if need > MAX {
+                return false;
+            }
+            let to = need.max(cap.saturating_mul(2)).min(MAX);
+            let moved = HeapSpill::alloc(to, self.slots());
+            // SAFETY: the old buffer, freed once; replaced at once.
+            drop(unsafe { Box::from_raw(self.buf) });
+            self.buf = moved;
+            true
+        }
+
+        fn parts(&self) -> (*mut Value, usize) {
+            (self.buf.cast::<Value>(), self.slots().len())
+        }
+
+        fn get(&self, i: usize) -> Option<Value> {
+            self.slots().get(i).copied()
+        }
+
+        fn forget(&mut self, upto: usize, nil: Value) {
+            let (base, cap) = self.parts();
+            for i in 0..upto.min(cap) {
+                // SAFETY: `i < cap`, a slot of the buffer.
+                unsafe { base.add(i).write(nil) };
+            }
+        }
+    }
+
+    /// A value of its own word, never read as an object: a Fixnum's bits.
+    fn word(n: usize) -> Value {
+        // SAFETY: a Fixnum's bits, which no test reads as an object.
+        unsafe { Value::from_raw((n << 1 | 1) as rb_sys::VALUE) }
+    }
+
+    fn words(vs: &[Value]) -> Vec<rb_sys::VALUE> {
+        vs.iter().map(|v| v.as_raw()).collect()
+    }
+
+    type Small = Stack<4, HeapSpill>;
+
+    /// Every value of `st` matches `model`, and nothing past it is held.
+    fn check(st: &Small, model: &[Value]) {
+        assert_eq!(st.len(), model.len());
+        for (i, m) in model.iter().enumerate() {
+            assert_eq!(st.get(i).map(|v| v.as_raw()), Some(m.as_raw()), "slot {i}");
+        }
+        assert!(st.get(model.len()).is_none());
+    }
+
+    #[test]
+    fn a_frame_on_the_small_buffer_lends_what_it_pushed() {
+        let inside = Protected::for_test();
+        let mut st = Small::new();
+        assert!(st.get(0).is_none());
+        let mut f = st.frame();
+        assert!(f.top_values(1).is_none() && f.last().is_none());
+        f.push(&inside, word(1)).unwrap();
+        f.give(&inside, &[word(2), word(3)]).unwrap();
+        assert_eq!(words(f.top_values(2).unwrap()), words(&[word(2), word(3)]));
+        assert!(f.top_values(4).is_none());
+        assert!(f.cut(2));
+        assert!(!f.cut(2), "more than it holds");
+        assert_eq!(f.last().map(|v| v.as_raw()), Some(word(1).as_raw()));
+        assert_eq!(f.finish(), 1);
+        check(&st, &[word(1)]);
+    }
+
+    #[test]
+    fn a_spill_keeps_every_value_as_the_buffer_moves() {
+        let inside = Protected::for_test();
+        let mut st = Small::new();
+        let mut model = Vec::new();
+        let mut f = st.frame();
+        for n in 0..100 {
+            f.push(&inside, word(n)).unwrap();
+            model.push(word(n));
+            assert_eq!(words(f.top_values(model.len()).unwrap()), words(&model));
+        }
+        f.finish();
+        check(&st, &model);
+    }
+
+    #[test]
+    fn a_copy_of_each_length_crosses_into_the_spill() {
+        let inside = Protected::for_test();
+        for start in 0..4 {
+            for k in 0..9 {
+                let mut st = Small::new();
+                let src: Vec<Value> = (0..start + k).map(word).collect();
+                let mut f = st.frame();
+                f.give(&inside, &src[..start]).unwrap();
+                f.give(&inside, &src[start..]).unwrap();
+                assert_eq!(words(f.top_values(src.len()).unwrap()), words(&src));
+                f.finish();
+                check(&st, &src);
+            }
+        }
+    }
+
+    #[test]
+    fn frames_in_turn_see_what_the_last_left_and_truncate_forgets() {
+        let inside = Protected::for_test();
+        let mut st = Small::new();
+        let mut model: Vec<Value> = Vec::new();
+        /* A small step generator: the same run every time. */
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move |m: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % m) as usize
+        };
+        let mut n = 0;
+        for _ in 0..12 {
+            let mut f = st.frame();
+            assert_eq!(f.len(), model.len());
+            for _ in 0..25 {
+                match next(4) {
+                    0 => {
+                        n += 1;
+                        f.push(&inside, word(n)).unwrap();
+                        model.push(word(n));
+                    }
+                    1 => {
+                        let k = next(6);
+                        let src: Vec<Value> = (0..k).map(|i| word(n + 1 + i)).collect();
+                        n += k;
+                        f.give(&inside, &src).unwrap();
+                        model.extend_from_slice(&src);
+                    }
+                    2 => {
+                        let k = next(5);
+                        match f.top_values(k) {
+                            Some(top) => {
+                                assert_eq!(words(top), words(&model[model.len() - k..]));
+                                assert!(f.cut(k));
+                                model.truncate(model.len() - k);
+                            }
+                            None => assert!(k > model.len()),
+                        }
+                    }
+                    _ => {
+                        let last = f.last().map(|v| v.as_raw());
+                        assert_eq!(last, model.last().map(|v| v.as_raw()));
+                    }
+                }
+            }
+            f.finish();
+            check(&st, &model);
+        }
+        let nil = word(0);
+        st.truncate(0, nil);
+        check(&st, &[]);
+        if let Some(big) = &st.big {
+            assert!(big.slots().iter().all(|v| v.as_raw() == nil.as_raw()));
+        }
+    }
+
+    /// A frame dropped unfinished - as a raise's `longjmp` leaves one -
+    /// leaves the top where it was, and every slot to be forgotten.
+    #[test]
+    fn an_unfinished_frame_leaves_every_slot_to_forget() {
+        let inside = Protected::for_test();
+        let mut st = Small::new();
+        let model: Vec<Value> = (0..3).map(word).collect();
+        let mut f = st.frame();
+        f.give(&inside, &model).unwrap();
+        f.finish();
+        {
+            let mut f = st.frame();
+            for n in 10..40 {
+                f.push(&inside, word(n)).unwrap();
+            }
+            assert!(f.cut(30));
+        }
+        check(&st, &model);
+        let nil = word(0);
+        st.truncate(0, nil);
+        if let Some(big) = &st.big {
+            assert!(big.slots().iter().all(|v| v.as_raw() == nil.as_raw()));
+        }
     }
 }

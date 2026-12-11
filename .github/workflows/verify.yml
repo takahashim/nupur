@@ -6,10 +6,13 @@ on:
     paths: &verify-paths
       # `rake verus:sync` holds `nupur_sys`'s conversions to the proof, and
       # Miri runs `utf8_copy`, which depends on std and on `heap`'s
-      # fallible allocations alone.
+      # fallible allocations alone, and a machine's stack, whose tests put
+      # a heap buffer in the Array's place.
       - "nupur/sys/src/int.rs"
       - "nupur/src/utf8_copy.rs"
       - "nupur/src/heap.rs"
+      - "nupur/sys/src/value_stack.rs"
+      - "rakelib/soundness.rake"
       - "verus/**"
       - "rakelib/verus.rake"
       - ".github/workflows/verify.yml"
@@ -24,11 +27,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Miri over the one Ruby-free module that holds `unsafe`: its tests run on
-  # Miri's interpreter, which reports undefined behaviour a test on hardware
-  # passes over. The rest of the layer's `unsafe` needs a Ruby.
+  # Miri over the code with `unsafe` that runs without a Ruby (`rake miri`):
+  # its tests run on Miri's interpreter, which reports undefined behaviour a
+  # test on hardware passes over. The rest of the layer's `unsafe` needs a
+  # Ruby.
   miri:
-    name: Miri (utf8_copy)
+    name: Miri (utf8_copy, value_stack)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -48,9 +52,7 @@ jobs:
           cargo +nightly miri setup
 
       - name: Run the tests under Miri
-        env:
-          MIRIFLAGS: "-Zmiri-strict-provenance"
-        run: "cargo +nightly miri test -p nupur --lib utf8_copy"
+        run: bundle exec rake miri
 
   # Verus over verus/int.rs, with canaries that must fail. Verus is a pinned
   # release (rakelib/verus.rake's VERUS_VERSION) and brings the Rust toolchain

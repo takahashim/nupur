@@ -553,6 +553,16 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
         unsafe { crate::non_raising::rtypeddata_get_data(self.v) }.cast()
     }
 
+    /// The envelope, shared, for as long as the handle, which keeps the
+    /// object. The one shared reference made of it: an `Exclusive` payload
+    /// is lent `&mut` only inside `with_mut`'s `Send` closure, which holds
+    /// no handle, so none of these is live then.
+    #[inline(always)]
+    fn env(&self) -> &Separate<T, N, M> {
+        // SAFETY: as above.
+        unsafe { &*self.envelope() }
+    }
+
     /// The payload, for as long as the handle: a [`Shared`] one's, which
     /// nothing changes.
     #[inline(always)]
@@ -560,18 +570,15 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
     where
         T: Sync + Payload<Access = Shared>,
     {
-        // SAFETY: the envelope, held by the handle; a `Shared` payload is
-        // never lent `&mut`.
-        unsafe { &(*self.envelope()).data }
+        /* A `Shared` payload is never lent `&mut`. */
+        &self.env().data
     }
 
     /// `f` given the payload, for the call alone: `f` is `Send`, so it holds
     /// no handle and runs no Ruby.
     #[inline(always)]
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R + Send) -> R {
-        // SAFETY: the envelope; an `Exclusive` payload is lent `&mut` only
-        // inside `with_mut`'s `Send` closure, which cannot be running here.
-        f(unsafe { &(*self.envelope()).data })
+        f(&self.env().data)
     }
 
     /// `f` given the payload to change, for the call alone: an
@@ -591,8 +598,7 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
     /// What the object reports as held outside Ruby's heap.
     #[inline(always)]
     pub fn external(&self) -> &External {
-        // SAFETY: the envelope's counter, an atomic never lent `&mut`.
-        unsafe { &*core::ptr::addr_of!((*self.envelope()).external) }
+        &self.env().external
     }
 
     /// Slot `I`.
@@ -601,7 +607,7 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
         const { assert!(I < N, "no such slot") };
         // SAFETY: a slot of a live object (the handle holds it), which its
         // mark keeps.
-        unsafe { (*core::ptr::addr_of!((*self.envelope()).roots))[I].value() }
+        unsafe { self.env().roots[I].value() }
     }
 
     /// Table slot `I`.
@@ -609,7 +615,7 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
     pub fn table<const I: usize>(&self) -> Table {
         const { assert!(I < M, "no such table") };
         // SAFETY: as `root`.
-        unsafe { (*core::ptr::addr_of!((*self.envelope()).tables))[I].value() }
+        unsafe { self.env().tables[I].value() }
     }
 }
 
@@ -674,8 +680,8 @@ impl<T: Payload, const N: usize, const M: usize> HiddenObj<T, N, M> {
     /// no Ruby code can find.
     #[inline(always)]
     pub fn data(&self) -> &T {
-        // SAFETY: the envelope, held by the handle; nothing else lends it.
-        unsafe { &(*self.fresh.obj.envelope()).data }
+        /* Nothing else lends it: no Ruby code can find the object. */
+        &self.fresh.obj.env().data
     }
 
     /// The object's [`External`].

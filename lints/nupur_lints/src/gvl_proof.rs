@@ -12,7 +12,7 @@
 //! kinds of one - `Str`, `Ary`, `Flo`, `Hsh`, `Int`, `Big`, `Nsp` - and `Ruby`, and `Protected`, inside
 //! which the GVL is held), or such a `self`. So a function whose
 //! body calls `rb_sys::` - or an `unsafe fn` of `nupur_sys`, whose contract
-//! is the GVL (`nupur_sys::protect::resume`) - must take one of them - checked on every function
+//! is the GVL (`nupur_sys::entry::run_init`) - must take one of them - checked on every function
 //! of the crate, private ones included, so a public function cannot lend its
 //! proof to a helper that has none: the helper needs its own. A call inside a
 //! closure counts against the function the closure is in.

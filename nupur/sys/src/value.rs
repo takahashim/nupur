@@ -130,48 +130,47 @@ impl Ruby {
     /// `nil`.
     #[inline(always)]
     pub fn qnil(&self) -> Value {
-        // SAFETY: an immediate, and the token is the GVL.
-        unsafe { Value::from_raw(QNIL) }
+        /* An immediate, which no GC frees or moves: a value anywhere. */
+        Value(QNIL, PhantomData)
     }
 
     /// `true`.
     #[inline(always)]
     pub fn qtrue(&self) -> Value {
-        // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(QTRUE) }
+        /* As `qnil`. */
+        Value(QTRUE, PhantomData)
     }
 
     /// `false`.
     #[inline(always)]
     pub fn qfalse(&self) -> Value {
-        // SAFETY: as `qnil`.
-        unsafe { Value::from_raw(QFALSE) }
+        /* As `qnil`. */
+        Value(QFALSE, PhantomData)
     }
 
     /// The Fixnum `n` is (`LONG2FIX`), or `None` past a Fixnum's range
     /// (`int::fixnum`, crate-private).
     #[inline(always)]
     pub fn fixnum(&self, n: i64) -> Option<crate::kind::Int> {
-        // SAFETY: an immediate Integer, built from its bits.
-        crate::int::fixnum(n)
-            .map(|v| unsafe { crate::kind::Int::new_unchecked(Value::from_raw(v)) })
+        // SAFETY: an immediate Integer, built from its bits (as Verus
+        // proves `int::fixnum`'s); its kind is checked all the same.
+        crate::int::fixnum(n).and_then(|v| crate::kind::Int::new(unsafe { Value::from_raw(v) }))
     }
 
     /// [`Ruby::fixnum`] for an unsigned value.
     #[inline(always)]
     pub fn posfixnum(&self, n: u64) -> Option<crate::kind::Int> {
         // SAFETY: as `fixnum`.
-        crate::int::posfixnum(n)
-            .map(|v| unsafe { crate::kind::Int::new_unchecked(Value::from_raw(v)) })
+        crate::int::posfixnum(n).and_then(|v| crate::kind::Int::new(unsafe { Value::from_raw(v) }))
     }
 
     /// The flonum `f` is, or `None` where Ruby would make a heap Float
     /// (`int::flonum`, crate-private).
     #[inline(always)]
     pub fn flonum(&self, f: f64) -> Option<crate::kind::Flo> {
-        // SAFETY: an immediate Float, built from its bits as Ruby builds it.
-        crate::int::flonum(f)
-            .map(|v| unsafe { crate::kind::Flo::new_unchecked(Value::from_raw(v)) })
+        // SAFETY: an immediate Float, built from its bits as Ruby builds
+        // it; its kind is checked all the same.
+        crate::int::flonum(f).and_then(|v| crate::kind::Flo::new(unsafe { Value::from_raw(v) }))
     }
 
     /// The token, lent for the protection's borrow (`Protected::ruby`).

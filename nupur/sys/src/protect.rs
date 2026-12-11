@@ -59,6 +59,15 @@ pub struct Protected {
 }
 
 impl Protected {
+    /// A token with no protection and no Ruby, for a test of code that
+    /// takes one and, in the test, calls no C (`value_stack`'s under Miri).
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Protected {
+        Protected {
+            _not_send: PhantomData,
+        }
+    }
+
     /// The GVL's token, which the protection implies (`rb_protect` runs only
     /// under it), lent for the borrow of this one.
     #[inline(always)]
@@ -180,21 +189,42 @@ pub fn pending_exit() -> Option<PendingExit> {
     core::num::NonZero::new(PENDING_JUMP.get()).map(PendingExit)
 }
 
-/// Resume the non-local exit `state` stands for, which a protected call
-/// caught: the one way a pending exit leaves the layer.
+/// Leave an entry as `how` says: raise its exception - a value that is not
+/// an exception object raised as a `TypeError` in its place - or resume its
+/// exit. The one way a failure leaves the layer.
 ///
 /// # Safety
 ///
-/// Under the GVL, as a trampoline's last act, with nothing owned on the
-/// frames it leaves: `rb_jump_tag` `longjmp`s.
-#[inline]
-pub(crate) unsafe fn resume(exit: PendingExit) -> ! {
-    // SAFETY: the exit is resumed right here, so nothing is lost.
-    unsafe { reset_pending_exit() };
-    // SAFETY: the state is one `rb_protect` reported (`PendingExit` is made
-    // nowhere else), and not 0; resuming it is the point, and the caller owns
-    // nothing it skips.
-    unsafe { rb_sys::rb_jump_tag(exit.state()) }
+/// Under the GVL, as an entry's last act, with nothing owned on the frames
+/// the `longjmp` leaves.
+#[inline(always)]
+pub(crate) unsafe fn leave_entry(how: crate::entry::Leave) -> ! {
+    match how {
+        crate::entry::Leave::Raise(exc) => {
+            let gvl = Ruby::lent();
+            let exception = crate::non_raising::rb_eException(gvl).as_cls().namespace();
+            if crate::non_raising::obj_is_kind_of_module(exc, exception) {
+                // SAFETY: an exception object; the contract.
+                unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
+            }
+            let type_error = crate::non_raising::rb_eTypeError(gvl).as_value();
+            // SAFETY: the contract, of an exception class, with a message
+            // that is a C string with no conversion in it.
+            unsafe {
+                rb_sys::rb_raise(
+                    type_error.as_raw(),
+                    c"an entry raised a value that is not an exception".as_ptr(),
+                )
+            }
+        }
+        crate::entry::Leave::Resume(exit) => {
+            /* Resumed right here, so nothing is lost. */
+            PENDING_JUMP.set(0);
+            // SAFETY: the state is one `rb_protect` reported (`PendingExit`
+            // is made nowhere else), and not 0; the contract.
+            unsafe { rb_sys::rb_jump_tag(exit.state()) }
+        }
+    }
 }
 
 /// Run `f` - one C call, and the `Copy` values it reads - under a bare
@@ -386,39 +416,6 @@ pub fn raise_round_trips(gvl: &Ruby, exc: Value) -> bool {
         forget_errinfo(gvl);
     }
     ok
-}
-
-/// `rb_exc_raise`: raise `exc`. Raises, by design.
-///
-/// # Safety
-///
-/// Under the GVL, with nothing owned on the frames it leaves; `exc` an
-/// exception object.
-#[inline]
-pub(crate) unsafe fn exc_raise(exc: Value) -> ! {
-    // SAFETY: the contract.
-    unsafe { rb_sys::rb_exc_raise(exc.as_raw()) }
-}
-
-/// Raise a `TypeError` in place of a value an entry was to raise that is
-/// not an exception object.
-///
-/// # Safety
-///
-/// As [`exc_raise`]: under the GVL, with nothing owned on the frames it
-/// leaves.
-#[inline]
-pub(crate) unsafe fn raise_not_exception() -> ! {
-    // SAFETY: the contract; `TypeError` is an exception class, and the
-    // message a C string with no conversion in it.
-    unsafe {
-        rb_sys::rb_raise(
-            crate::non_raising::rb_eTypeError(Ruby::lent())
-                .as_value()
-                .as_raw(),
-            c"an entry raised a value that is not an exception".as_ptr(),
-        )
-    }
 }
 
 /// What a non-zero `rb_protect` state stands for: the exception Ruby left in

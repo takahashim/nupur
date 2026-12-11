@@ -45,6 +45,7 @@ bundle install
 bundle exec rake nupur:spec
 bundle exec rake no_unwind
 bundle exec rake oom                # build with alloc-inject, fail each allocation in turn
+bundle exec rake miri               # nightly + miri: Ruby-free unsafe under Miri
 bundle exec rake unsafe:boundaries
 bundle exec rake rust:compile_fail   # nightly
 cargo test --workspace --all-features

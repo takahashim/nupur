@@ -1,7 +1,8 @@
 //! How a raise becomes an `Err`, and how one is raised again, in Nupur's
 //! types: the protection every wrapper of [`super`] runs its C call under
-//! ([`call`]), the exit a protected call left pending, `$!`, and the calls
-//! that leave on purpose ([`exc_raise`], [`resume`]).
+//! ([`call`]), the exit a protected call left pending, and `$!`. The calls
+//! that leave on purpose are `nupur_sys`'s, at an entry's last act
+//! (`nupur_sys::entry`).
 //!
 //! The protection itself is `nupur_sys::protect`'s - the `rb_protect` thunk,
 //! the pending exit, `$!` - and each function here is its safe face: it holds

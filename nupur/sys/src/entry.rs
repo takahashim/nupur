@@ -123,35 +123,30 @@ fn leave(ruby: &Ruby, out: Result<Value, Leave>) -> VALUE {
 /// Raise `how`'s exception, or resume its exit.
 #[inline(always)]
 fn fail(_: &Ruby, how: Leave) -> ! {
-    match how {
-        Leave::Raise(exc) => {
-            let exception = crate::non_raising::rb_eException(Ruby::lent())
-                .as_cls()
-                .namespace();
-            if crate::non_raising::obj_is_kind_of_module(exc, exception) {
-                // SAFETY: an exception object, under the GVL (the token),
-                // at an entry's last act: nothing is owned on the frames the
-                // `longjmp` leaves.
-                unsafe { crate::protect::exc_raise(exc) }
-            }
-            // SAFETY: as above.
-            unsafe { crate::protect::raise_not_exception() }
-        }
-        // SAFETY: an exit a protected call caught, resumed as an entry's
-        // last act.
-        Leave::Resume(exit) => unsafe { crate::protect::resume(exit) },
-    }
+    // SAFETY: under the GVL (the token), at an entry's last act: nothing is
+    // owned on the frames the `longjmp` leaves.
+    unsafe { crate::protect::leave_entry(how) }
 }
 
-/// The token, for an entry Ruby called: private to this module, whose
-/// functions Ruby alone calls.
+/// Entering a method from Ruby: the token made, a stale exit forgotten (a
+/// method starts: the trampoline resumes every exit before its method
+/// returns, so none is pending here), the receiver and arguments taken.
 ///
 /// # Safety
-/// On a Ruby thread holding the GVL.
+/// Ruby called in, on its thread holding the GVL, passing `recv` and
+/// `args`, live for the call.
 #[inline(always)]
-unsafe fn entry_token() -> Ruby {
-    // SAFETY: the caller's.
-    unsafe { Ruby::assume_gvl() }
+unsafe fn enter<const K: usize>(recv: VALUE, args: [VALUE; K]) -> (Ruby, Value, [Value; K]) {
+    // SAFETY: the caller's; a method starts, so no exit of its is pending.
+    unsafe {
+        let ruby = Ruby::assume_gvl();
+        crate::protect::reset_pending_exit();
+        (
+            ruby,
+            Value::from_raw(recv),
+            args.map(|a| Value::from_raw(a)),
+        )
+    }
 }
 
 macro_rules! fixed {
@@ -160,13 +155,9 @@ macro_rules! fixed {
         extern "C" fn $name<M: Fixed<$n>>(recv: VALUE $(, $a: VALUE)*) -> VALUE {
             crate::no_unwind::must_not_unwind::<crate::no_unwind::Method, _>(|| {
                 // SAFETY: Ruby calls a method's function on its thread, with
-                // the GVL; no Rust code can name this one.
-                let ruby = unsafe { entry_token() };
-                // SAFETY: a method starts here: no exit of its is pending.
-                unsafe { crate::protect::reset_pending_exit() };
-                // SAFETY: the receiver and arguments Ruby passed, live for
-                // the call.
-                let (recv, args) = unsafe { (Value::from_raw(recv), [$(Value::from_raw($a)),*]) };
+                // the GVL, passing its receiver and arguments; no Rust code
+                // can name this one.
+                let (ruby, recv, args) = unsafe { enter(recv, [$($a),*]) };
                 let out = M::call(&ruby, recv, args);
                 leave(&ruby, out)
             })
@@ -186,11 +177,7 @@ fixed! {
 extern "C" fn argv<M: Argv>(argc: c_int, argv: *const VALUE, recv: VALUE) -> VALUE {
     crate::no_unwind::must_not_unwind::<crate::no_unwind::Method, _>(|| {
         // SAFETY: as the fixed arities'.
-        let ruby = unsafe { entry_token() };
-        // SAFETY: as the fixed arities'.
-        unsafe { crate::protect::reset_pending_exit() };
-        // SAFETY: the receiver Ruby passed.
-        let recv = unsafe { Value::from_raw(recv) };
+        let (ruby, recv, []) = unsafe { enter(recv, []) };
         let args: &[Value] = match usize::try_from(argc).ok() {
             Some(n) if n > 0 && !argv.is_null() => {
                 // SAFETY: Ruby passes `argc` live values at `argv` for the
@@ -250,7 +237,7 @@ makers! {
 pub unsafe fn run_init(body: impl FnOnce(&Ruby) -> Result<(), Leave>) {
     crate::no_unwind::must_not_unwind::<crate::no_unwind::Init, _>(|| {
         // SAFETY: the caller's.
-        let ruby = unsafe { entry_token() };
+        let ruby = unsafe { Ruby::assume_gvl() };
         if let Err(how) = body(&ruby) {
             fail(&ruby, how)
         }
