@@ -58,7 +58,7 @@ impl<T: Payload + 'static, const N: usize, const M: usize> TypedType<T, N, M> {
         // SAFETY: the object just made, which nothing but `made` refers to.
         let hidden = unsafe { Hidden::hide(made, klass) };
         written?;
-        fill(hidden.made.data(), hidden.made.external())?;
+        fill(hidden.made.payload_of_hidden(), hidden.made.external())?;
         let shown = hidden.show()?;
         /* Frozen and marked last, once its ivars are written and its class
          * is back: all it reaches was checked shareable, so this runs no

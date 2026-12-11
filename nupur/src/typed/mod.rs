@@ -65,6 +65,13 @@ use nupur_sys::value::Root as Slot;
 /// ([`Typed::external`]), which the layer keeps beside it and gives back
 /// after the `Drop`: no payload holds one.
 pub trait Payload: Sized {
+    /// How the payload is read: [`Shared`], which `data()` lends as `&T`
+    /// for as long as the caller likes (so `T` is `Sync`: no `Cell`, no
+    /// `RefCell`, nothing that mutates through a `&`), or [`Exclusive`],
+    /// which `with` and `with_mut` lend inside a closure that can run no
+    /// Ruby, so nothing is borrowed when Ruby calls back in.
+    type Access: Access;
+
     /// The bytes this object owns, reported to Ruby's GC as its size -
     /// not counting what it reported through its [`External`], which the
     /// layer adds.
@@ -72,6 +79,29 @@ pub trait Payload: Sized {
         core::mem::size_of::<Self>()
     }
 }
+
+mod access {
+    pub trait Sealed {}
+}
+
+/// How a [`Payload`] is read ([`Payload::Access`]): [`Shared`] or
+/// [`Exclusive`], and no other.
+pub trait Access: access::Sealed {}
+
+/// A payload read through `&T` ([`Typed::data`]), which stays borrowed across
+/// a call into Ruby: it must be `Sync`, so it is not changed through a `&`.
+/// Only a type of this access can be shareable between Ractors
+/// ([`TypedType::shareable`]).
+pub struct Shared;
+/// A payload read and changed only inside a closure ([`Typed::with`],
+/// [`Typed::with_mut`]), which holds no Ruby value and no `&Ruby`: nothing of
+/// the payload is borrowed while Ruby runs, so Ruby calling back into the
+/// object finds it whole.
+pub struct Exclusive;
+impl access::Sealed for Shared {}
+impl access::Sealed for Exclusive {}
+impl Access for Shared {}
+impl Access for Exclusive {}
 
 /// What an object's data is: its `N` value slots, its `M` table slots, then
 /// its body (`body::Body`).
@@ -272,9 +302,9 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
 /// so every method (which takes `&'static self`) refuses a `const`:
 ///
 /// ```compile_fail,E0716
-/// use nupur::typed::{Payload, TypedType};
+/// use nupur::typed::{Payload, Shared, TypedType};
 /// struct P;
-/// impl Payload for P {}
+/// impl Payload for P { type Access = Shared; }
 /// const T: TypedType<P> = TypedType::base(c"P");
 /// fn is_one(v: nupur::rb::Value) -> bool {
 ///     T.is(v)
@@ -315,14 +345,14 @@ impl<T: Payload, const N: usize, const M: usize> TypedType<T, N, M> {
     /// code is handed it half-made.
     ///
     /// ```compile_fail,E0080
-    /// use nupur::typed::{Payload, TypedType};
+    /// use nupur::typed::{Payload, Shared, TypedType};
     /// struct P;
-    /// impl Payload for P {}
+    /// impl Payload for P { type Access = Shared; }
     /// static T: TypedType<P, 0, 1> = TypedType::shareable(c"P");
     /// ```
     pub const fn shareable(name: &'static CStr) -> TypedType<T, N, M>
     where
-        T: Sync,
+        T: Sync + Payload<Access = Shared>,
     {
         const { assert!(M == 0, "a shareable type keeps no hidden table") };
         TypedType(DataKind::of(
@@ -461,10 +491,77 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Typed<T, N, M> {
         unsafe { &*(data_pointer(self.value().as_sys()) as *const Envelope<Counted<T>, N, M>) }
     }
 
-    /// The payload, borrowed for as long as the handle is.
+    /// The payload, borrowed for as long as the handle is: for a payload
+    /// of [`Shared`] access, which is `Sync` - Ruby calling back into the
+    /// object reads it as this does, and nothing changes it.
     #[inline]
-    pub fn data(&self) -> &T {
+    pub fn data(&self) -> &T
+    where
+        T: Sync + Payload<Access = Shared>,
+    {
         &self.envelope().body.data
+    }
+
+    /// The payload of an object nothing else refers to (`wrap_hidden`'s,
+    /// while it is hidden): no bound on its access, as nothing can call
+    /// back into it.
+    #[inline]
+    pub(super) fn payload_of_hidden(&self) -> &T {
+        &self.envelope().body.data
+    }
+
+    /// `f` given the payload, borrowed for the call alone. `f` is `Send`, so
+    /// it holds no Ruby value and no `&Ruby` (neither is), and can run no
+    /// Ruby: nothing of the object is borrowed when Ruby runs.
+    ///
+    /// The result holds no borrow of the payload (`R` has no lifetime of it).
+    ///
+    /// ```compile_fail,E0277
+    /// use nupur::rb::{prelude::*, Ruby, Value};
+    /// use nupur::typed::{Exclusive, Payload, Typed};
+    /// struct P(core::cell::Cell<u32>);
+    /// impl Payload for P { type Access = Exclusive; }
+    /// fn f(ruby: &Ruby, t: &Typed<P, 0>, v: Value) {
+    ///     t.with(|_| v.is_nil()); // a Value is not `Send`
+    /// }
+    /// ```
+    #[inline]
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R + Send) -> R {
+        f(&self.envelope().body.data)
+    }
+
+    /// `f` given the payload to change, for the call alone: as
+    /// [`with`](Self::with), `f` runs no Ruby, so nothing else holds the
+    /// payload (a `&T` from `with` ended with its call) and no `&mut` is
+    /// ever live twice. For a payload of [`Exclusive`] access alone: a
+    /// [`Shared`] one is lent as `&T` across Ruby calls, which a `&mut`
+    /// would alias.
+    ///
+    /// ```compile_fail,E0271
+    /// use nupur::typed::{Payload, Shared, Typed};
+    /// struct P;
+    /// impl Payload for P { type Access = Shared; }
+    /// fn f(t: &Typed<P, 0>) {
+    ///     t.with_mut(|_| ()); // a Shared payload is never lent as `&mut`
+    /// }
+    /// ```
+    #[inline]
+    pub fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R + Send) -> R
+    where
+        T: Payload<Access = Exclusive>,
+    {
+        // SAFETY: the type was established when the handle was made
+        // (`envelope`'s); the payload is borrowed only inside `with` and
+        // here, each for a call of a `Send` closure, which holds no handle to
+        // this object (a handle is not `Send`) and runs no Ruby that could
+        // reach it: so no other reference to the payload is live. Only the
+        // payload field is made a reference, not the envelope, which the
+        // object's `External` shares.
+        let data = unsafe {
+            let p = data_pointer(self.value().as_sys()) as *mut Envelope<Counted<T>, N, M>;
+            &mut *core::ptr::addr_of_mut!((*p).body.data)
+        };
+        f(data)
     }
 
     /// What the object reports to the GC as held outside Ruby's heap, which
@@ -478,9 +575,9 @@ impl<T: Payload + 'static, const N: usize, const M: usize> Typed<T, N, M> {
     /// one, and does not compile:
     ///
     /// ```compile_fail,E0080
-    /// use nupur::typed::{Payload, Typed};
+    /// use nupur::typed::{Payload, Shared, Typed};
     /// struct P;
-    /// impl Payload for P {}
+    /// impl Payload for P { type Access = Shared; }
     /// fn slot(t: &Typed<P, 0, 1>) -> nupur::rb::Value {
     ///     t.root::<0>()
     /// }

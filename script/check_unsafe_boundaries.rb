@@ -94,7 +94,7 @@ UNSAFE_ISLANDS = {
   "nupur/typed/data_type.rs" => 7,
   "nupur/typed/embedded.rs" => 2,
   "nupur/typed/hidden.rs" => 3,
-  "nupur/typed/mod.rs" => 8,
+  "nupur/typed/mod.rs" => 9,
   "nupur/utf8_copy.rs" => 1,
 }.freeze
 

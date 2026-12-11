@@ -4,6 +4,19 @@
 
 Breaking - what an extension must change:
 
+- `Payload` names how it is read: `type Access = Shared;` (`data()` lends
+  `&T`, which must be `Sync`, as before; the only access a shareable type
+  may have) or `type Access = Exclusive;` (read and changed through
+  `with` / `with_mut`, whose closure is `Send` and so can run no Ruby: no
+  `Cell`, no `RefCell`, nothing borrowed when Ruby calls back in). `with` is
+  there for both. Add the line to each `impl Payload`.
+- A method takes `&Ruby` first, always: the `f(S, ...)` and `f(S, &[Value])`
+  forms of `method!` / `function!` are gone, with the traits behind them
+  (`_: &Ruby` where it is unused).
+- `nupur_sys::raising`: `rb_funcallv`, `rb_funcallv_public`,
+  `rb_ractor_make_shareable`, `rb_check_typeddata` and `rb_define_module`
+  answer `Result<_, Refused>` (a hidden object, a frozen `Object`);
+  `rb_hash_foreach` takes a `Hsh`, `rb_data_typed_object_zalloc` a `Cls`.
 - `nupur_sys`: the calls that make one kind of object answer it as that
   kind (`rb_hash_new` a `Hsh`, `rb_str_dup` a `Str`, `rb_id2sym` a `Sym`, ...),
   and the class globals (`rb_cString`, ...) answer `Cls`.
