@@ -227,8 +227,7 @@ pub type CallbackData = VALUE;
 /// wrapper, whose provenance that pointer exposed.
 #[inline(always)]
 pub unsafe fn callback_data<T>(arg: CallbackData) -> *mut T {
-    /* `VALUE` is a pointer's width (`uintptr_t`), so this never falls back. */
-    core::ptr::with_exposed_provenance_mut(usize::try_from(arg).unwrap_or(usize::MAX))
+    core::ptr::with_exposed_provenance_mut(crate::int::word(arg))
 }
 
 impl IntoC<Option<unsafe extern "C" fn(VALUE, VALUE, VALUE) -> c_int>> for HashEach {
