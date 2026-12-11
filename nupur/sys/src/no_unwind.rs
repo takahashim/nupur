@@ -79,6 +79,15 @@ macro_rules! no_unwind_sites {
 no_unwind_sites! {
     /// [`crate::protect::call`]'s `rb_protect` thunk.
     ProtectThunk => "nupur_unwinds_protect_thunk",
+    /// A type's mark callback ([`crate::data_type::Callbacks`]).
+    GcMark => "nupur_unwinds_gc_mark",
+    /// A non-embeddable type's free callback: the data's drop, and its
+    /// `xfree`.
+    GcFree => "nupur_unwinds_gc_free",
+    /// An embeddable type's free callback.
+    GcFreeEmbedded => "nupur_unwinds_gc_free_embedded",
+    /// A type's memsize callback.
+    GcMemsize => "nupur_unwinds_gc_memsize",
     /// [`crate::raising::rb_hash_foreach`]'s callback.
     HashEach => "nupur_unwinds_hash_each",
     /// The check's own control (`self_test`): a body that CAN unwind, so a

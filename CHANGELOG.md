@@ -55,6 +55,13 @@ Breaking - what an extension must change:
   (a `&str`'s bytes) and marks its coderange as it is made;
   `non_raising::str_mark_coderange`, `rb_obj_hide` and
   `str_empty_unfrozen` are no longer public.
+- `nupur_sys::data_type`: a type's GC callbacks are `nupur_sys`'s own,
+  over a `GcHooks` (an `unsafe trait`, implemented once for a type's data):
+  `Callbacks::of::<H>(embeddable)` in place of a `Callbacks` of three
+  function pointers. The hooks are lent a `Marking` or a `Freeing`, whose
+  `mark` and `give_back` are safe; a non-embeddable type's data is freed by
+  the callback. `non_raising::gc_mark_in_dmark`, `gc_give_back_in_dfree`
+  and `xfree_in_dfree` are gone.
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other

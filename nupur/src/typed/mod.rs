@@ -43,7 +43,7 @@ pub use embedded::{EmbeddedType, EMBED_ALIGN, EMBED_MAX};
 pub use external::External;
 
 use body::{Body, Counted};
-use callbacks::{free_cb, free_embedded_cb, mark_cb, memsize_cb};
+use callbacks::Hooks;
 use data_type::{data_pointer, is_whole, typed_data, typed_data_known, wrap_built, DataType};
 use nupur_sys::data_type::{Callbacks, DataFlags};
 
@@ -109,7 +109,8 @@ impl Access for Exclusive {}
 /// `repr(C)`, so the slots come first at a fixed offset whatever the body is.
 #[repr(C)]
 struct Envelope<B, const N: usize, const M: usize> {
-    /// The values the object keeps alive, marked pinned by [`mark_cb`].
+    /// The values the object keeps alive, marked pinned by the type's mark callback
+    /// (`callbacks::Hooks`).
     /// Written once, by [`wrap_built`], and never again.
     roots: [Slot; N],
     /// The hidden tables the object keeps, marked as the roots are.
@@ -191,19 +192,7 @@ impl<B: Body, const N: usize, const M: usize> DataKind<B, N, M> {
             raw: DataType::new(
                 name,
                 parent,
-                Callbacks {
-                    mark: mark_cb::<B, N, M>,
-                    free: if embedded {
-                        free_embedded_cb::<B, N, M>
-                    } else {
-                        free_cb::<B, N, M>
-                    },
-                    size: if embedded {
-                        memsize_cb::<B, N, M, true>
-                    } else {
-                        memsize_cb::<B, N, M, false>
-                    },
-                },
+                Callbacks::of::<Hooks<B, N, M>>(embedded),
                 flags,
             ),
             _b: PhantomData,

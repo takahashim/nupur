@@ -6,16 +6,11 @@
 #[cfg(nupur_no_unwind)]
 pub use nupur_sys::no_unwind::self_test;
 pub use nupur_sys::no_unwind::{must_not_unwind, Site};
+/// The GC callbacks' sites, which `nupur_sys` holds: a payload's `Drop`,
+/// run by the free callback, may name the one it runs under.
+pub use nupur_sys::no_unwind::{GcFree, GcFreeEmbedded, GcMark, GcMemsize};
 
 nupur_sys::no_unwind_sites! {
-    /// `typed`'s mark callback.
-    GcMark => "nupur_unwinds_gc_mark",
-    /// `typed`'s free callback: the data's whole drop glue.
-    GcFree => "nupur_unwinds_gc_free",
-    /// `typed`'s free callback for an embedded type.
-    GcFreeEmbedded => "nupur_unwinds_gc_free_embedded",
-    /// `typed`'s memsize callback.
-    GcMemsize => "nupur_unwinds_gc_memsize",
     /// `gvl::without_gvl`'s body, run with the GVL released.
     GvlBody => "nupur_unwinds_gvl_body",
     /// `gvl::without_gvl_cancellable`'s unblock function, which Ruby calls

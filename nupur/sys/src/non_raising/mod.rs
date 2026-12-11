@@ -48,13 +48,12 @@ use core::ffi::{c_int, c_void};
 use rb_sys::stable_api::{get_default, StableApiDefinition};
 
 use crate::data_type::DataType;
-use crate::value::{Root, Ruby, Value, QTRUE};
+use crate::value::{Ruby, Value, QTRUE};
 use crate::{ruby_value_type, size_t, ssize_t};
 use rb_sys::rb_unblock_function_t;
 use rb_sys::VALUE;
 
 mod encoding;
-mod gc;
 mod globals;
 mod gvl;
 mod header;
@@ -64,7 +63,6 @@ mod process;
 mod reads;
 
 pub use encoding::*;
-pub use gc::*;
 pub use globals::*;
 pub use gvl::*;
 pub use header::*;

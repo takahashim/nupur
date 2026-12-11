@@ -6,6 +6,10 @@
 #![allow(unsafe_code)]
 
 use core::ffi::c_void;
+use core::marker::PhantomData;
+use core::ptr::NonNull;
+
+use crate::value::Root;
 
 use rb_sys::{rb_data_type_t, VALUE};
 
@@ -102,17 +106,162 @@ impl DataFlags {
     }
 }
 
-/// The callbacks the GC calls on a type's objects, each by its name: the
-/// mark and the free have one signature, so given by position the two
-/// could change places and still compile.
+/// What a type's GC callbacks do with its objects' data: the callbacks
+/// themselves - the `extern "C"` functions Ruby calls - are this module's
+/// ([`Callbacks::of`]), and hand each hook the data pointer (never null:
+/// they skip an object with none) and the proof of where it runs.
+///
+/// # Safety
+///
+/// Implemented for the data every object of a type made with these hooks
+/// holds, made by `rb_data_typed_object_zalloc` (so a non-embeddable type's
+/// is `xcalloc`'s, which the free callback gives back to `ruby_xfree`
+/// after [`free`](Self::free)): each hook may read `data` as that, and
+/// [`mark`](Self::mark) marks only that object's own slots - live values,
+/// which the mark keeps so.
+pub unsafe trait GcHooks {
+    /// Mark the object's slots, each through `marking`.
+    fn mark(data: NonNull<c_void>, marking: &Marking);
+    /// Drop what the data holds, in place, giving back what it reported
+    /// through `freeing`; its memory is not this hook's to free.
+    fn free(data: NonNull<c_void>, freeing: &Freeing);
+    /// The bytes the object owns beyond what Ruby counts itself
+    /// (`ObjectSpace.memsize_of`); `embeddable` is the type's flag.
+    fn memsize(data: NonNull<c_void>, embeddable: bool) -> usize;
+}
+
+/// The proof that code runs in a type's mark callback, in Ruby's mark
+/// phase, with the GVL: made only by the callback, and lent to
+/// [`GcHooks::mark`].
+pub struct Marking {
+    _not_send: PhantomData<*mut ()>,
+}
+
+impl Marking {
+    /// `rb_gc_mark` of `root`, one of the object's slots (`GcHooks`'
+    /// contract): marked, and pinned.
+    #[inline(always)]
+    #[cfg_attr(
+        dylint_lib = "nupur_lints",
+        allow(
+            raising_call_outside_protect,
+            reason = "rb_gc_mark raises NoMemoryError only when the mark stack cannot grow, a longjmp the callback's frames lose nothing to and every C extension's dmark is exposed to alike"
+        )
+    )]
+    pub fn mark(&self, root: Root) {
+        // SAFETY: in a mark callback (the token), on a slot of the object
+        // (`GcHooks`' contract), which holds a live value or `Qfalse`.
+        unsafe { rb_sys::rb_gc_mark(root.as_raw()) }
+    }
+}
+
+/// The proof that code runs in a type's free callback, on a Ruby thread
+/// with the GVL: made only by the callback, and lent to [`GcHooks::free`].
+pub struct Freeing {
+    _not_send: PhantomData<*mut ()>,
+}
+
+impl Freeing {
+    /// `rb_gc_adjust_memory_usage(-n)`: give back the `n` bytes the object
+    /// had reported, as Ruby's own `xfree` does from there. Only ever a
+    /// subtraction: a report from here could start a GC.
+    #[inline(always)]
+    pub fn give_back(&self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        let n = rb_sys::ssize_t::try_from(n).unwrap_or(rb_sys::ssize_t::MAX);
+        // SAFETY: in a free callback (the token), with the GVL; a counter
+        // adjustment that only subtracts.
+        unsafe { rb_sys::rb_gc_adjust_memory_usage(-n) }
+    }
+}
+
+/// The callbacks the GC calls on a type's objects: this module's own, over
+/// a type's [`GcHooks`].
 #[derive(Clone, Copy)]
 pub struct Callbacks {
-    /// `dmark`: mark what the object keeps.
-    pub mark: unsafe extern "C" fn(*mut c_void),
-    /// `dfree`: release the object's data.
-    pub free: unsafe extern "C" fn(*mut c_void),
-    /// `dsize`: the bytes the object holds, for `ObjectSpace.memsize_of`.
-    pub size: unsafe extern "C" fn(*const c_void) -> rb_sys::size_t,
+    mark: unsafe extern "C" fn(*mut c_void),
+    free: unsafe extern "C" fn(*mut c_void),
+    size: unsafe extern "C" fn(*const c_void) -> rb_sys::size_t,
+}
+
+impl Callbacks {
+    /// The callbacks of `H`, for a type whose data is `embeddable` or not:
+    /// the free callback of a non-embeddable one frees the data, after
+    /// `H::free`.
+    pub const fn of<H: GcHooks>(embeddable: bool) -> Callbacks {
+        Callbacks {
+            mark: mark_cb::<H>,
+            free: if embeddable {
+                free_cb::<H, true>
+            } else {
+                free_cb::<H, false>
+            },
+            size: if embeddable {
+                size_cb::<H, true>
+            } else {
+                size_cb::<H, false>
+            },
+        }
+    }
+}
+
+/* The callbacks Ruby's collector calls. A panic in one has no frame to
+ * raise into, so each runs as a site that must not unwind
+ * (`crate::no_unwind`): the hooks keep their bodies trivial, or catch what
+ * may panic. Each passes over a null data pointer: `rb_data_typed_object_zalloc`
+ * makes the object before a non-embedded type's data, so a failed
+ * allocation leaves an object with none. */
+
+unsafe extern "C" fn mark_cb<H: GcHooks>(ptr: *mut c_void) {
+    crate::no_unwind::must_not_unwind::<crate::no_unwind::GcMark, _>(|| {
+        if let Some(data) = NonNull::new(ptr) {
+            H::mark(
+                data,
+                &Marking {
+                    _not_send: PhantomData,
+                },
+            );
+        }
+    })
+}
+
+unsafe extern "C" fn free_cb<H: GcHooks, const EMBEDDABLE: bool>(ptr: *mut c_void) {
+    let free = || {
+        let Some(data) = NonNull::new(ptr) else {
+            return;
+        };
+        H::free(
+            data,
+            &Freeing {
+                _not_send: PhantomData,
+            },
+        );
+        if !EMBEDDABLE {
+            // SAFETY: the data `rb_data_typed_object_zalloc`'s `xcalloc`
+            // made (`GcHooks`' contract), at its last access: the object is
+            // being collected. An embeddable type's memory is Ruby's.
+            unsafe { rb_sys::ruby_xfree(ptr) }
+        }
+    };
+    if EMBEDDABLE {
+        crate::no_unwind::must_not_unwind::<crate::no_unwind::GcFreeEmbedded, _>(free)
+    } else {
+        crate::no_unwind::must_not_unwind::<crate::no_unwind::GcFree, _>(free)
+    }
+}
+
+unsafe extern "C" fn size_cb<H: GcHooks, const EMBEDDABLE: bool>(
+    ptr: *const c_void,
+) -> rb_sys::size_t {
+    crate::no_unwind::must_not_unwind::<crate::no_unwind::GcMemsize, _>(|| {
+        let bytes = match NonNull::new(ptr.cast_mut()) {
+            Some(data) => H::memsize(data, EMBEDDABLE),
+            None => 0,
+        };
+        rb_sys::size_t::try_from(bytes).unwrap_or(rb_sys::size_t::MAX)
+    })
 }
 
 impl DataType {
@@ -168,7 +317,8 @@ mod tests {
         0
     }
 
-    /// A type of `flags`, with callbacks that do nothing.
+    /// A type of `flags`, with callbacks that do nothing: set by hand (this
+    /// module's own fields), so the test links without Ruby.
     fn a_type(flags: DataFlags) -> DataType {
         DataType::new(c"nupur::test", None, Callbacks { mark, free, size }, flags)
     }
