@@ -42,7 +42,7 @@ use crate::value::{Ruby, Value, QNIL};
 /// fn f(ruby: &nupur_sys::value::Ruby) {
 ///     let kept = core::cell::Cell::new(None);
 ///     let at = &kept;
-///     let _ = nupur_sys::protect::call(ruby, move |p| at.set(Some(p)));
+///     let _ = unsafe { nupur_sys::protect::call(ruby, move |p| at.set(Some(p))) };
 /// }
 /// ```
 ///
@@ -51,7 +51,7 @@ use crate::value::{Ruby, Value, QNIL};
 /// ```compile_fail,E0277
 /// fn sent<T: Send>(_: T) {}
 /// fn f(ruby: &nupur_sys::value::Ruby) {
-///     let _ = nupur_sys::protect::call(ruby, |p| sent(p));
+///     let _ = unsafe { nupur_sys::protect::call(ruby, |p| sent(p)) };
 /// }
 /// ```
 pub struct Protected {
@@ -94,8 +94,14 @@ impl PendingExit {
 /// A value a protected call may answer with: one that owns nothing a
 /// `longjmp` over its frame would skip the destructor of. Every `Copy` type
 /// is, and so is [`LockedStr`](crate::non_raising::LockedStr), which is a
-/// handle with no `Drop`.
-pub trait Plain {}
+/// handle with no `Drop`. Sealed: no other type can claim it.
+pub trait Plain: plain::Sealed {}
+
+pub(crate) mod plain {
+    pub trait Sealed {}
+    impl<T: Copy> Sealed for T {}
+    impl Sealed for crate::non_raising::LockedStr {}
+}
 
 impl<T: Copy> Plain for T {}
 
@@ -233,9 +239,10 @@ pub(crate) unsafe fn leave_entry(how: crate::entry::Leave) -> ! {
 /// [`keeping_errinfo`]). Once an exit is pending, `f` does not run: the call
 /// answers that exit.
 ///
-/// `F: Copy` and `T: Plain` are what keep the thunk's frame free of anything a
-/// skipped destructor would leak: a closure is `Copy` only when everything it
-/// captures is, so it owns nothing, and neither does its result. There is no
+/// `F: Copy` and `T: Plain` keep what the closure captures, and what it
+/// answers, free of anything a skipped destructor would leak: a closure is
+/// `Copy` only when everything it captures is. What its body makes, no type
+/// can bound - hence the contract below. There is no
 /// `catch_unwind` here (a raise crossing one is undefined behaviour); a panic
 /// in the thunk would abort at its `extern "C"` boundary, and the closures
 /// Nupur passes hold no Rust that panics. The one C call that calls back into
@@ -243,8 +250,19 @@ pub(crate) unsafe fn leave_entry(how: crate::entry::Leave) -> ! {
 /// (`raising::rb_hash_foreach`), and the callback raises nothing.
 ///
 /// The GVL is the token's (`&Ruby`): a thread that has none cannot call.
+///
+/// # Safety
+///
+/// `f` owns nothing a `longjmp` would skip: no value with a destructor is
+/// live in its body across a C call that can raise, since a raise leaves
+/// the frame without dropping it - undefined behaviour, not a leak alone.
+/// `rake dylint` holds the closures Nupur passes to it
+/// (`drop_in_protected_call`).
 #[inline]
-pub fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Result<T, Caught> {
+pub unsafe fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(
+    _: &Ruby,
+    f: F,
+) -> Result<T, Caught> {
     struct Slot<F, T> {
         f: F,
         out: Option<T>,
@@ -286,18 +304,27 @@ pub fn call<T: Plain, F: FnOnce(&Protected) -> T + Copy>(_: &Ruby, f: F) -> Resu
 /// and the call changes - a walk's visitor, its panic latch. The thunk's
 /// frame holds only the borrow, which owns nothing, so a raise that leaves
 /// it skips no destructor: `state` is dropped by its owner, after the call.
+///
+/// # Safety
+///
+/// As [`call`]'s: `f` owns nothing a `longjmp` would skip. What it takes
+/// out of `state` it owns.
 #[inline]
-pub fn call_with<S: ?Sized, T: Plain, F: FnOnce(&Protected, &mut S) -> T + Copy>(
+pub unsafe fn call_with<S: ?Sized, T: Plain, F: FnOnce(&Protected, &mut S) -> T + Copy>(
     gvl: &Ruby,
     state: &mut S,
     f: F,
 ) -> Result<T, Caught> {
     let state: *mut S = state;
-    call(gvl, move |inside| {
-        // SAFETY: the `&mut S` lent for this call, and `f` runs once
-        // (`FnOnce`, in one thunk): the one reference made of it.
-        f(inside, unsafe { &mut *state })
-    })
+    // SAFETY: the closure owns only the borrow; what `f` owns is the
+    // caller's contract.
+    unsafe {
+        call(gvl, move |inside| {
+            // SAFETY: the `&mut S` lent for this call, and `f` runs once
+            // (`FnOnce`, in one thunk): the one reference made of it.
+            f(inside, &mut *state)
+        })
+    }
 }
 
 /// Run `f`, protected calls whose error the caller handles rather than
@@ -405,10 +432,13 @@ pub fn raise_round_trips(gvl: &Ruby, exc: Value) -> bool {
     if pending_exit().is_some() {
         return false;
     }
-    // SAFETY: an exception object, checked above, with a class.
-    let outcome = call(gvl, move |inside| unsafe {
-        crate::raising::rb_exc_raise(inside, exc)
-    });
+    // SAFETY: an exception object, checked above, with a class; the
+    // closure owns nothing.
+    let outcome = unsafe {
+        call(gvl, move |inside| -> () {
+            crate::raising::rb_exc_raise(inside, exc)
+        })
+    };
     #[cfg_attr(
         dylint_lib = "nupur_lints",
         allow(

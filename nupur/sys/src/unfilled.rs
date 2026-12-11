@@ -32,6 +32,7 @@ pub struct UnfilledStr {
 }
 
 impl Plain for UnfilledStr {}
+impl crate::protect::plain::Sealed for UnfilledStr {}
 
 /// What [`UnfilledStr::make`] answers in a protected call: the String, or
 /// nothing made for a length a C `long` cannot hold.
@@ -43,6 +44,7 @@ pub enum Made {
 }
 
 impl Plain for Made {}
+impl crate::protect::plain::Sealed for Made {}
 
 impl Made {
     /// As an `Option`.

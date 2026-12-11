@@ -28,6 +28,8 @@
 //!   `long` named, at the Ruby boundary outside `nupur_sys::int`.
 //! - `guard_across_ruby` ([`guards`]): a `RefCell` borrow or a lock held
 //!   across a call that runs the caller's Ruby.
+//! - `drop_in_protected_call` ([`protected`]): a value with a destructor
+//!   made inside a protected call's closure, which a raise `longjmp`s over.
 //! - From [`boundaries`]: `runs_callers_ruby`, `ruby_in_gvl_released_body`
 //!   and `ruby_in_ruby_free_module`.
 //!
@@ -63,6 +65,7 @@ mod gvl_proof;
 mod handles;
 mod no_unwind_site;
 mod paths;
+mod protected;
 mod raising;
 mod value_on_heap;
 
@@ -280,6 +283,21 @@ declare_lint! {
     "a guard held across a call that runs the caller's Ruby"
 }
 
+declare_lint! {
+    /// ### What it does
+    /// Reports a value with a destructor made in the body of a closure passed
+    /// to a protected call (`nupur::raw::protect::call` and its faces,
+    /// `nupur_sys::protect::call`).
+    ///
+    /// ### Why is this bad?
+    /// A raise inside `rb_protect` `longjmp`s out of the closure without
+    /// running its destructors: undefined behaviour, not a leak alone. Make
+    /// the value outside the closure and pass it only what it reads.
+    pub DROP_IN_PROTECTED_CALL,
+    Deny,
+    "a value with a destructor made inside a protected call's closure"
+}
+
 declare_lint_pass!(NupurLints => [
     RUBY_VALUE_ON_HEAP,
     RUBY_IN_RUBY_FREE_MODULE,
@@ -294,6 +312,7 @@ declare_lint_pass!(NupurLints => [
     GVL_TOKEN_OUTSIDE_ENTRY,
     FORGOTTEN_HANDLE,
     GUARD_ACROSS_RUBY,
+    DROP_IN_PROTECTED_CALL,
 ]);
 
 impl<'tcx> LateLintPass<'tcx> for NupurLints {
@@ -334,6 +353,7 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
         entry::check_expr(cx, expr);
         handles::check_expr(cx, expr);
         guards::check_expr(cx, expr);
+        protected::check_expr(cx, expr);
     }
 }
 

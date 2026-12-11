@@ -134,7 +134,7 @@ const RAW: &[&str] = &["nupur::raw", "nupur::lint_probe::raw"];
 
 /// The protected call (and its allocating face, which lets an OOM
 /// sweep inject a raise first), and the self-test's stand-in.
-const CALL: &[&str] = &[
+pub(crate) const CALL: &[&str] = &[
     "nupur::raw::protect::call",
     "nupur::raw::protect::call_allocating",
     "nupur::raw::protect::call_allocating_with",

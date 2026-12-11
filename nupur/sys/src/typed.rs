@@ -456,7 +456,7 @@ impl<T: Payload, const N: usize, const M: usize> TypedKind<T, N, M> {
             data,
         });
         let raw = &self.raw;
-        let made = protect::call_with(gvl, &mut pending, move |inside, pending| {
+        let fill = move |inside: &Protected, pending: &mut Option<Separate<T, N, M>>| {
             let obj = zalloc::<Separate<T, N, M>>(inside, klass, raw)?;
             let p = data_of(obj, raw)?.cast::<Separate<T, N, M>>();
             let envelope = pending.take()?;
@@ -465,7 +465,12 @@ impl<T: Payload, const N: usize, const M: usize> TypedKind<T, N, M> {
             // compiled), zeroed and not yet read by anything.
             unsafe { p.as_ptr().write(envelope) };
             Some(obj)
-        })?;
+        };
+        // SAFETY: the envelope, which has a destructor, is taken out of
+        // `pending` after the last call that can raise (`zalloc`) and
+        // written into the object at once: nothing raises while `fill`
+        // owns it.
+        let made = unsafe { protect::call_with(gvl, &mut pending, fill) }?;
         match made {
             Some(v) => Ok(Fresh {
                 obj: Obj::new(v),
@@ -648,10 +653,13 @@ impl<T: Payload, const N: usize, const M: usize> Fresh<T, N, M> {
     pub fn publish(self, gvl: &Ruby) -> Result<Obj<T, N, M>, Caught> {
         if self.shareable {
             let v = self.obj.v;
-            protect::call(gvl, move |inside| {
-                protect::injected_raise(inside);
-                freeze_and_mark(inside, v);
-            })?;
+            // SAFETY: the closure makes nothing with a destructor.
+            unsafe {
+                protect::call(gvl, move |inside| {
+                    protect::injected_raise(inside);
+                    freeze_and_mark(inside, v);
+                })
+            }?;
         }
         Ok(self.obj)
     }
@@ -817,7 +825,7 @@ impl<T: Payload + Copy, const N: usize> EmbeddedKind<T, N> {
             data,
         };
         let raw = &self.raw;
-        let made = protect::call(gvl, move |inside| {
+        let fill = move |inside: &Protected| {
             let obj = zalloc::<Embedded<T, N>>(inside, klass, raw)?;
             let p = data_of(obj, raw)?.cast::<Embedded<T, N>>();
             // SAFETY: as `TypedKind::make`'s.
@@ -826,7 +834,10 @@ impl<T: Payload + Copy, const N: usize> EmbeddedKind<T, N> {
                 freeze_and_mark(inside, obj);
             }
             Some(obj)
-        })?;
+        };
+        // SAFETY: the envelope `fill` moves is `Copy` (`T: Copy`): nothing
+        // with a destructor.
+        let made = unsafe { protect::call(gvl, fill) }?;
         made.ok_or(Unmade::NoData)
     }
 }

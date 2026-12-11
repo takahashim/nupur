@@ -70,6 +70,7 @@ pub struct Hidden<K: Hideable> {
 }
 
 impl<K: Hideable> Plain for Hidden<K> {}
+impl<K: Hideable> crate::protect::plain::Sealed for Hidden<K> {}
 
 /// What a protected call that fills a hidden Hash answers: the Hash, or why
 /// a pair was refused.
@@ -81,6 +82,7 @@ pub enum Filled {
 }
 
 impl Plain for Filled {}
+impl crate::protect::plain::Sealed for Filled {}
 
 impl Filled {
     /// As a `Result`.
@@ -127,10 +129,13 @@ impl<K: Hideable> Hidden<K> {
     #[inline]
     pub fn reveal(self, gvl: &Ruby) -> Result<K, Caught> {
         let Hidden { object, class } = self;
-        protect::call(gvl, move |inside| {
-            protect::injected_raise(inside);
-            show(inside, object.value(), class);
-        })?;
+        // SAFETY: the closure makes nothing with a destructor.
+        unsafe {
+            protect::call(gvl, move |inside| {
+                protect::injected_raise(inside);
+                show(inside, object.value(), class);
+            })
+        }?;
         Ok(object)
     }
 }
@@ -178,7 +183,7 @@ impl Hidden<Hsh> {
             object: hash,
             class,
         } = self;
-        protect::call(gvl, move |inside| {
+        let fill = move |inside: &Protected| {
             protect::injected_raise(inside);
             // SAFETY: a hidden Hash (`Hidden`): nothing can have frozen it
             // or be walking it.
@@ -187,8 +192,9 @@ impl Hidden<Hsh> {
                 show(inside, hash.as_value(), class);
             }
             filled
-        })
-        .map(|filled| filled.map(|()| hash))
+        };
+        // SAFETY: `fill` makes nothing with a destructor.
+        unsafe { protect::call(gvl, fill) }.map(|filled| filled.map(|()| hash))
     }
 
     /// How many keys it holds.
