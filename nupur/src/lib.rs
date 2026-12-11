@@ -35,9 +35,9 @@
 //!   has none, the token (`nupur_sys::value::Ruby`, which an [`rb::Ruby`]
 //!   holds). Both are `!Send` and `!Sync`, so neither enters a body run with
 //!   the GVL released. A value is made only inside `nupur_sys`, from what a
-//!   C call returned or Ruby passed in. A token is made only by
-//!   `rb::method`'s private `entry_token`, which only the two entries Ruby
-//!   calls use: a method's trampoline and [`rb::method::run_init`].
+//!   C call returned or Ruby passed in. A token is made only in
+//!   `nupur_sys::entry`, at the two entries Ruby calls: a method's
+//!   trampoline and the `Init_` body ([`rb::method::run_init`]).
 //!
 //!   An [`rb::Value`] lends no [`rb::Ruby`], so a function takes `&Ruby`
 //!   when it reads something no argument proves - a C global, the running
