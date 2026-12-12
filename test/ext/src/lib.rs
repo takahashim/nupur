@@ -876,7 +876,9 @@ fn encoding_of(ruby: &Ruby, s: Value) -> Result<Value, Error> {
 fn find_encoding(ruby: &Ruby, name: Value) -> Result<Value, Error> {
     let bytes = nupur::string::read_bytes(string_arg(name)?)?;
     match nupur::encoding::Encoding::find(ruby, &bytes)? {
-        Some(e) => Ok(nupur::string::utf8_str(ruby, &String::from_utf8_lossy(e.name()))?.as_value()),
+        Some(e) => {
+            Ok(nupur::string::utf8_str(ruby, &String::from_utf8_lossy(e.name()))?.as_value())
+        }
         None => Ok(ruby.qnil()),
     }
 }
