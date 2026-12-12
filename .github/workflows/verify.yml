@@ -91,6 +91,58 @@ jobs:
       - name: Run the Verus proofs
         run: bundle exec rake verus
 
+  # The specs on a Ruby built with RGENGC_CHECK_MODE=2, which checks its own
+  # GC: a write barrier left out, a mark missed, an object the collector
+  # finds where it should not. The layer keeps values where the GC must see
+  # them (slots, hidden Hashes and Arrays), which no type or lint can show to
+  # be right. The Ruby is built once and cached; on the schedule only, as it
+  # is slow (the plain run, then the compacting one).
+  gc-check:
+    name: Specs on a GC-checking Ruby
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CHECK_RUBY_VERSION: "4.0.10"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache the GC-checking Ruby
+        id: ruby-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/ruby-gc-check
+          key: ruby-gc-check-${{ env.CHECK_RUBY_VERSION }}-${{ runner.os }}
+
+      - name: Build Ruby with RGENGC_CHECK_MODE=2
+        if: steps.ruby-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev libyaml-dev libreadline-dev zlib1g-dev libffi-dev libgmp-dev
+          git clone --depth 1 https://github.com/rbenv/ruby-build.git "$RUNNER_TEMP/ruby-build"
+          CPPFLAGS="-DRGENGC_CHECK_MODE=2" RUBY_CONFIGURE_OPTS="--disable-install-doc" MAKE_OPTS="-j4" \
+            "$RUNNER_TEMP/ruby-build/bin/ruby-build" "$CHECK_RUBY_VERSION" "$HOME/ruby-gc-check"
+
+      - name: Put it first on PATH
+        run: |
+          echo "$HOME/ruby-gc-check/bin" >> "$GITHUB_PATH"
+
+      - name: Install libclang (bindgen)
+        run: sudo apt-get install -y libclang-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install the gems
+        run: |
+          ruby -rrbconfig -e 'abort "not the GC-checking Ruby" unless RbConfig::CONFIG["CPPFLAGS"].include?("RGENGC_CHECK_MODE=2")'
+          bundle install
+
+      - name: The specs
+        run: bundle exec rake nupur:spec
+
+      - name: The specs, compacting
+        run: bundle exec rake nupur:spec:compact
+
   # The vendored C API raise survey (lints/nupur_lints/raise_survey.json)
   # against the published one, on the schedule only: PRs stay offline. The
   # table must still hold against the latest survey, and the copy must be it -

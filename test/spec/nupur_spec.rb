@@ -1022,4 +1022,28 @@ RSpec.describe "nupur" do
       end
     end
   end
+  describe "encodings" do
+    it "reads the encoding a String is tagged with" do
+      expect(NupurTest.encoding_of("a")).to eq("UTF-8")
+      expect(NupurTest.encoding_of("a".b)).to eq("ASCII-8BIT")
+      expect(NupurTest.encoding_of("a".encode("Shift_JIS"))).to eq("Shift_JIS")
+    end
+
+    it "finds an encoding by name, or answers nil for one Ruby does not know" do
+      expect(NupurTest.find_encoding("utf-8")).to eq("UTF-8")
+      expect(NupurTest.find_encoding("EUC-JP")).to eq("EUC-JP")
+      expect(NupurTest.find_encoding("no-such-encoding")).to be_nil
+      expect(NupurTest.find_encoding("")).to be_nil
+      expect(NupurTest.find_encoding("UTF-8\0x")).to be_nil
+      expect(NupurTest.find_encoding("x" * 1000)).to be_nil
+    end
+
+    it "takes an Encoding or a name as an encoding" do
+      expect(NupurTest.encoding_named(Encoding::ISO_8859_1)).to eq("ISO-8859-1")
+      expect(NupurTest.encoding_named("ascii")).to eq("US-ASCII")
+      expect { NupurTest.encoding_named("no-such-encoding") }.to raise_error(ArgumentError)
+      expect { NupurTest.encoding_named(1) }.to raise_error(TypeError)
+    end
+  end
+
 end

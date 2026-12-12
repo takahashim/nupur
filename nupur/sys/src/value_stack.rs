@@ -655,4 +655,112 @@ mod tests {
             assert!(big.slots().iter().all(|v| v.as_raw() == nil.as_raw()));
         }
     }
+
+    /// A small xorshift: the same run for a seed, so a failure names it.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, m: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % u64::try_from(m).unwrap_or(u64::MAX)).unwrap_or(0)
+        }
+    }
+
+    /// Random runs of frames - finished, abandoned as a raise leaves one,
+    /// and cut by `truncate` to any length - agree with a `Vec` at every
+    /// step, and whenever the stack is emptied no slot of the Array still
+    /// holds a value (a stale reference to it would keep that alive).
+    #[test]
+    fn random_runs_agree_with_a_vec_and_retain_nothing_once_emptied() {
+        let inside = Protected::for_test();
+        let nil = word(0);
+        let seeds: u64 = if cfg!(miri) { 4 } else { 300 };
+        for seed in 1..=seeds {
+            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+            let mut st = Small::new();
+            let mut model: Vec<Value> = Vec::new();
+            let mut n = 0;
+            for round in 0..if cfg!(miri) { 6 } else { 30 } {
+                let ctx = format!("seed {seed} round {round}");
+                let abandoned = rng.below(4) == 0;
+                let mut run = model.clone();
+                let mut f = st.frame();
+                assert_eq!(f.len(), run.len(), "{ctx}");
+                for _ in 0..rng.below(40) {
+                    match rng.below(5) {
+                        0 => {
+                            n += 1;
+                            f.push(&inside, word(n)).unwrap();
+                            run.push(word(n));
+                        }
+                        1 => {
+                            let k = rng.below(70);
+                            let src: Vec<Value> = (0..k).map(|i| word(n + 1 + i)).collect();
+                            n += k;
+                            f.give(&inside, &src).unwrap();
+                            run.extend_from_slice(&src);
+                        }
+                        2 => {
+                            let k = rng.below(9);
+                            assert_eq!(f.cut(k), k <= run.len(), "{ctx}");
+                            if k <= run.len() {
+                                run.truncate(run.len() - k);
+                            }
+                        }
+                        3 => assert_eq!(
+                            f.last().map(|v| v.as_raw()),
+                            run.last().map(|v| v.as_raw()),
+                            "{ctx}"
+                        ),
+                        _ => {
+                            let k = rng.below(run.len() + 2);
+                            assert_eq!(
+                                f.top_values(k).map(words),
+                                (k <= run.len()).then(|| words(&run[run.len() - k..])),
+                                "{ctx}"
+                            );
+                        }
+                    }
+                    assert_eq!(f.len(), run.len(), "{ctx}");
+                }
+                if abandoned {
+                    /* Not finished, as a raise leaves it: the frame has no Drop, so its
+                     * borrow of the stack ends here. */
+                    let _unfinished = f;
+                    /* The top stays; the slots below it may have been
+                     * written over (a cut, then pushes), each still one
+                     * written: take what they hold. */
+                    assert_eq!(st.len(), model.len(), "{ctx}");
+                    model = (0..st.len()).map(|i| st.get(i).unwrap()).collect();
+                } else {
+                    f.finish();
+                    model = run;
+                }
+                check(&st, &model);
+                if rng.below(3) == 0 {
+                    let to = rng.below(model.len() + 2);
+                    st.truncate(to, nil);
+                    model.truncate(to);
+                    check(&st, &model);
+                    if model.is_empty() {
+                        if let Some(big) = &st.big {
+                            assert!(
+                                big.slots().iter().all(|v| v.as_raw() == nil.as_raw()),
+                                "{ctx}"
+                            );
+                        }
+                    }
+                }
+            }
+            st.truncate(0, nil);
+            if let Some(big) = &st.big {
+                assert!(
+                    big.slots().iter().all(|v| v.as_raw() == nil.as_raw()),
+                    "seed {seed}"
+                );
+            }
+        }
+    }
 }
