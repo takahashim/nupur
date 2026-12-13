@@ -104,12 +104,14 @@ def nupur_run_dylint(cmd)
   puts out
   abort "nupur: cargo dylint failed" unless status.success?
   # dylint exits 0 when it found no library (a metadata table in the wrong
-  # manifest) or no package: only a crate it checked counts. Read without
-  # colour: under CARGO_TERM_COLOR=always an escape code splits "Checking"
-  # from the crate's name.
+  # manifest) or no package: only a crate it checked counts. A crate with a
+  # build script is "Compiling" on a first run, its script built, and
+  # "Checking" after. Read without colour: under CARGO_TERM_COLOR=always an
+  # escape code splits the word from the crate's name.
   plain = out.gsub(/\e\[[0-9;]*m/, "")
   abort "nupur: dylint found no nupur_lints to run" if plain.include?("No libraries were found")
-  abort "nupur: dylint did not check #{NUPUR_LINT_PACKAGE}" unless plain.match?(/Checking #{Regexp.escape(NUPUR_LINT_PACKAGE)} v/)
+  checked = /(?:Checking|Compiling) #{Regexp.escape(NUPUR_LINT_PACKAGE)} v/
+  abort "nupur: dylint did not check #{NUPUR_LINT_PACKAGE}" unless plain.match?(checked)
 end
 
 namespace :nupur do

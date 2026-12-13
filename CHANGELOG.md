@@ -20,6 +20,8 @@ Changed:
   the extension's.
 - `nupur:lint` and `nupur:try:lint` run `cargo dylint` in the workspace
   of `NUPUR_LINT_MANIFEST`, which need not be at the extension's root.
+  Each takes a crate with a build script, which cargo reports as
+  "Compiling" on a first run, as checked.
 
 - `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
   state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
