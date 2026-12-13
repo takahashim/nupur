@@ -2,15 +2,14 @@
 
 ## Unreleased
 
+## v0.21.0 (2026-12-13)
+
 Breaking - what an extension must change:
 
 - `nupur_lints` fails the build on a name in `dylint.toml`'s
   `no_unwind_guards` or `guard_types` that the extension's crate defines
   nothing at (`stale_lint_name`): such a name matched nothing, and what it
   named went unchecked. Name each item where it is now.
-- `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
-  refuses a name bound already, as `rb_define_class_under` would otherwise
-  answer the class there (`String` under `Object`) for wrapped objects.
 - `Payload` names how it is read: `type Access = Shared;` (`data()` lends
   `&T`, which must be `Sync`, as before; the only access a shareable type
   may have) or `type Access = Exclusive;` (read and changed through
@@ -20,6 +19,93 @@ Breaking - what an extension must change:
 - A method takes `&Ruby` first, always: the `f(S, ...)` and `f(S, &[Value])`
   forms of `method!` / `function!` are gone, with the traits behind them
   (`_: &Ruby` where it is unused).
+- `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
+  `is` then `known` pays the type test once. Its caller states what it
+  established, as `from_known` does.
+- `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
+  `Typed::external` answers an `External<'_>` by value, and
+  `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
+- `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
+  module), as `set` always did; `Opaque` is `Send` and `Sync` as
+  `nupur_sys::rooted::Rooted`, which roots the value, is.
+- `nupur::rb::method`: `method!` / `function!` expand to a type
+  implementing `Method<K>` / `MethodArgv`; `finish`, `finish_cary`,
+  `CArgv` and `Func::new0`..`new4` / `cary` are gone (`Func::fixed0`..
+  `fixed4` / `argv::<M>()`).
+- New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
+  `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
+  call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a
+  temporary of the same statement, or one in the `match` / `if let`
+  scrutinee. Take what is needed out of the guard and drop it before the
+  call, or `allow` it with the reason it cannot be re-entered.
+- Definitions run the caller's Ruby (`runs_callers_ruby`): `Module::define_class`,
+  `define_data_class`, `define_error`, `define_module`, `const_set`,
+  `define_method`, `define_private_method`, `define_module_function`,
+  `Object::define_singleton_method` and `Ruby::define_module` run the
+  `inherited`, `method_added` and `const_added` hooks already defined. An
+  extension that defines in `Init_` allows the lint once, on its `init`
+  function, with that reason.
+- `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
+  Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
+- `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
+  a `trap` handler, a finalizer, another thread.
+- `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
+  answers the fill itself (no `?`), and `finish()` takes no argument.
+- `ReprValue::write_classname` is gone: a class name for a message is
+  `describe::ClassName(v)`, which was the one thing it wrote.
+- `rb::class::freeze` is `rb::object::freeze`. `rb::freeze` names it as
+  before.
+- `rb::object::ivar_set` refuses (`TypeError`) a value that is not
+  shareable when the object is one Ractors share - a class, a module:
+  Ruby checks `@` names alone, and a hidden ivar handed the value to every
+  Ractor. Make the value shareable first (`Ractor.make_shareable`).
+- `Init_` is made by `nupur::init!(Init_name, check, init)`, in place of
+  a hand-written `#[no_mangle] extern "C" fn` calling
+  `rb::method::run_init`: `gvl_token_outside_entry` now reports
+  `run_init` outside `init!`'s expansion. The extension's last `unsafe`
+  goes with it, so it may `forbid(unsafe_code)`. `check` and `init` are
+  constants (a function's path, or a closure that captures nothing), and
+  the name must be `Init_` and an ASCII identifier, or it does not compile.
+- A wrapped object's `External` is the layer's, kept beside the payload:
+  `Payload::reported_external` is gone, and a payload cannot hold one
+  (`External::new` is private) - so what an object reported is always
+  given back. Report through `Typed::external()`; `wrap_hidden`'s `fill`
+  is handed `(&T, External<'_>)`, as `Typed::external()` answers. The object's size counts what it reported,
+  so a `Payload::memsize` that added it must stop.
+- Hidden tables have slots of their own: `TypedType<T, N, M>` and
+  `Typed<T, N, M>` keep `N` values and `M` tables. `Typed::table::<I>()`
+  answers the `IntTable` (no `Option`); `root::<I>()` reads a value slot,
+  and no longer panics on a table, which it cannot name. A shareable type
+  with a table does not compile. `typed::Root` is gone: roots are values.
+- `typed::Birth` is made by `Birth::new(klass, data, roots)`, and
+  `.with_tables(tables)` for the tables; its fields are private.
+- `typed::envelope_size::<T, N>()` is `TypedType::<T, N, M>::ENVELOPE_SIZE`
+  or `EmbeddedType::<T, N>::ENVELOPE_SIZE`: a `TypedType`'s envelope holds
+  its `External`, an `EmbeddedType`'s does not.
+- A keyword is named by a static, `args::Keyword` (`IdConst`), interned
+  once: `static GVL: Keyword = Keyword::new(c"gvl");`. `Kwargs::only`
+  takes them by value (`only(ruby, [&GVL])`) and answers a `Known<K>`,
+  which keeps each value it found, so `Known::value(&GVL)` and `flag` take
+  no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
+  with three keywords ran in about a third of the time.
+- `rb::call::IdConst` gains `symbol` and `name`.
+- A hidden ivar is written under an `rb::OwnedId` (`OwnedId::intern(ruby,
+  name)`), not a `HiddenId`: `ivar_set` and `wrap_hidden`'s `ivars` take
+  one. It spells the name behind a prefix no name Ruby keeps its own state
+  under has, so writing one cannot overwrite an object's encoding or an
+  exception's message, which `HiddenId::intern` (still how a name of Ruby's
+  own is read - `mesg`, `__members__`) would let a safe call do.
+  `ivar_get` takes either.
+- `table::IntTable::from_value` is the layer's: a table is read back with
+  `Typed::table`, and a Hash of the caller's is no table.
+
+Breaking - `nupur_sys`, which an extension does not name (its own use of the
+layer's internals, and a copy of the layer under another crate, are what
+move):
+
+- `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
+  refuses a name bound already, as `rb_define_class_under` would otherwise
+  answer the class there (`String` under `Object`) for wrapped objects.
 - `nupur_sys::raising`: `rb_funcallv`, `rb_funcallv_public`,
   `rb_ractor_make_shareable`, `rb_check_typeddata` and `rb_define_module`
   answer `Result<_, Refused>` (a hidden object, a frozen `Object`);
@@ -33,9 +119,6 @@ Breaking - what an extension must change:
 - `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
   is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
   `Option<Value>`.
-- `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
-  `is` then `known` pays the type test once. Its caller states what it
-  established, as `from_known` does.
 - `nupur_sys::hidden::Hidden` keeps the class it took and gives it back:
   `reveal(gvl)` and `bulk_insert_then_reveal(gvl, pairs)` take no class, so
   a hidden object is shown only as what it was. `raising::rb_obj_reveal` is
@@ -101,9 +184,6 @@ Breaking - what an extension must change:
   `non_raising::rtypeddata_get_data`, `data_type::GcHooks`, `Callbacks`,
   `Marking`, `Freeing`, `DataFlags`, `DataType::new` and `Hidden::hide`
   are no longer public; `contract` has no public function left.
-- `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
-  `Typed::external` answers an `External<'_>` by value, and
-  `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
 - `nupur_sys::bytes` lends a String's bytes, the one place a slice of one
   is made: to a `Send` closure, of a frozen String, or of a locked one
   (`LockedStr::lend`, which unlocks it after, a panic included).
@@ -111,9 +191,6 @@ Breaking - what an extension must change:
 - `nupur_sys::value::Root` and `Kept` are crate-private: a slot is read
   only through `typed::Obj`, and `Root::value`, a public `unsafe fn`, is
   gone.
-- `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
-  module), as `set` always did; `Opaque` is `Send` and `Sync` as
-  `nupur_sys::rooted::Rooted`, which roots the value, is.
 - `nupur_sys::entry::land` runs a method's body, catches its panic and
   clears the memory its result landed in (`Landed`): the trampoline's half
   that nupur kept is `nupur_sys`'s.
@@ -130,10 +207,6 @@ Breaking - what an extension must change:
   `exc_raise`, `reset_pending_exit` and `raising::rb_exc_raise` are no
   longer public (`protect::raise_round_trips` is the load-time raise
   check).
-- `nupur::rb::method`: `method!` / `function!` expand to a type
-  implementing `Method<K>` / `MethodArgv`; `finish`, `finish_cary`,
-  `CArgv` and `Func::new0`..`new4` / `cary` are gone (`Func::fixed0`..
-  `fixed4` / `argv::<M>()`).
 - `nupur_sys`: `rb_range_values`
   and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
   results, with no out-parameter. `Range` is proved by it, as the other
@@ -145,7 +218,7 @@ Breaking - what an extension must change:
   `drop_in_protected_call` holds the closures Nupur passes it and the
   functions that take `&Protected`.
 - `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
-  `Caught::Jump`, `pending_exit` and `resume`, in place of a `c_int`. A
+  `Caught::Jump` and `pending_exit`, in place of a `c_int`. A
   protected call may answer with any `Plain` type: a `Copy` one, or a
   `LockedStr`. `Plain` is sealed.
 - `nupur_sys`: `rb_str_locktmp` answers a `LockedStr`, which `str_unlocktmp`
@@ -162,8 +235,7 @@ Breaking - what an extension must change:
   `rb_str_encode` takes an `Enc` and no options (`ecopts` took any value,
   and aborted on most); `rb_hash_new_capa` holds its capacity to 2^24;
   `rb_range_beg_len` is gone (`Range::beg_len` works it out in Rust: the C's
-  arithmetic overflows for an end of `LONG_MAX`). `rb_exc_raise`,
-  `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
+  arithmetic overflows for an end of `LONG_MAX`). `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
   is hidden.
 - `nupur_sys`: `non_raising` is a directory of modules by what each call is
   about (every item re-exported, so no path changes); `rb_block_given_p`,
@@ -175,72 +247,6 @@ Breaking - what an extension must change:
   answers `Refused::NotShareable` for a value not marked shareable set on an
   object Ractors share; the walk that marks it stays Nupur's
   (`rb::object::ivar_set`).
-- New lint `guard_across_ruby` (deny): a `RefCell` borrow, a `Mutex` or
-  `RwLock` guard - or a type named in `dylint.toml`'s `guard_types` - live at a
-  call that runs the caller's Ruby: bound by a `let` and not `drop`ped, a
-  temporary of the same statement, or one in the `match` / `if let`
-  scrutinee. Take what is needed out of the guard and drop it before the
-  call, or `allow` it with the reason it cannot be re-entered.
-- Definitions run the caller's Ruby (`runs_callers_ruby`): `Module::define_class`,
-  `define_data_class`, `define_error`, `define_module`, `const_set`,
-  `define_method`, `define_private_method`, `define_module_function`,
-  `Object::define_singleton_method` and `Ruby::define_module` run the
-  `inherited`, `method_added` and `const_added` hooks already defined. An
-  extension that defines in `Init_` allows the lint once, on its `init`
-  function, with that reason.
-- `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
-  Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
-- `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):
-  a `trap` handler, a finalizer, another thread.
-- `build::HashFill` keeps the `&Ruby` it is made with: `HashFill::new(ruby)`
-  answers the fill itself (no `?`), and `finish()` takes no argument.
-- `ReprValue::write_classname` is gone: a class name for a message is
-  `describe::ClassName(v)`, which was the one thing it wrote.
-- `rb::class::freeze` is `rb::object::freeze`. `rb::freeze` names it as
-  before.
-- `rb::object::ivar_set` refuses (`TypeError`) a value that is not
-  shareable when the object is one Ractors share - a class, a module:
-  Ruby checks `@` names alone, and a hidden ivar handed the value to every
-  Ractor. Make the value shareable first (`Ractor.make_shareable`).
-- `Init_` is made by `nupur::init!(Init_name, check, init)`, in place of
-  a hand-written `#[no_mangle] extern "C" fn` calling
-  `rb::method::run_init`: `gvl_token_outside_entry` now reports
-  `run_init` outside `init!`'s expansion. The extension's last `unsafe`
-  goes with it, so it may `forbid(unsafe_code)`. `check` and `init` are
-  constants (a function's path, or a closure that captures nothing), and
-  the name must be `Init_` and an ASCII identifier, or it does not compile.
-- A wrapped object's `External` is the layer's, kept beside the payload:
-  `Payload::reported_external` is gone, and a payload cannot hold one
-  (`External::new` is private) - so what an object reported is always
-  given back. Report through `Typed::external()`; `wrap_hidden`'s `fill`
-  is handed `(&T, &External)`. The object's size counts what it reported,
-  so a `Payload::memsize` that added it must stop.
-- Hidden tables have slots of their own: `TypedType<T, N, M>` and
-  `Typed<T, N, M>` keep `N` values and `M` tables. `Typed::table::<I>()`
-  answers the `IntTable` (no `Option`); `root::<I>()` reads a value slot,
-  and no longer panics on a table, which it cannot name. A shareable type
-  with a table does not compile. `typed::Root` is gone: roots are values.
-- `typed::Birth` is made by `Birth::new(klass, data, roots)`, and
-  `.with_tables(tables)` for the tables; its fields are private.
-- `typed::envelope_size::<T, N>()` is `TypedType::<T, N, M>::ENVELOPE_SIZE`
-  or `EmbeddedType::<T, N>::ENVELOPE_SIZE`: a `TypedType`'s envelope holds
-  its `External`, an `EmbeddedType`'s does not.
-- A keyword is named by a static, `args::Keyword` (`IdConst`), interned
-  once: `static GVL: Keyword = Keyword::new(c"gvl");`. `Kwargs::only`
-  takes them by value (`only(ruby, [&GVL])`) and answers a `Known<K>`,
-  which keeps each value it found, so `Known::value(&GVL)` and `flag` take
-  no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
-  with three keywords ran in about a third of the time.
-- `rb::call::IdConst` gains `symbol` and `name`.
-- A hidden ivar is written under an `rb::OwnedId` (`OwnedId::intern(ruby,
-  name)`), not a `HiddenId`: `ivar_set` and `wrap_hidden`'s `ivars` take
-  one. It spells the name behind a prefix no name Ruby keeps its own state
-  under has, so writing one cannot overwrite an object's encoding or an
-  exception's message, which `HiddenId::intern` (still how a name of Ruby's
-  own is read - `mesg`, `__members__`) would let a safe call do.
-  `ivar_get` takes either.
-- `table::IntTable::from_value` is the layer's: a table is read back with
-  `Typed::table`, and a Hash of the caller's is no table.
 
 Added:
 

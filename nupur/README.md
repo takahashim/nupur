@@ -267,7 +267,12 @@ release into its own tree and builds it as a path crate.
 | `state` | `Refused`: why a wrapper did not make its call |
 | `hidden` | `Hidden`, an object hidden from Ruby until it is shown once; `Table`, a Hash hidden for good |
 | `typed` | TypedData objects whole: the payload's envelope and slots, the GC callbacks, `DataCls`, the one way an object is made (`TypedKind`, `EmbeddedKind`) and the handles its data is read through (`Obj`, `Fresh`, `HiddenObj`) |
-| `value` | `Value`, the token `Ruby`, a slot's `Root` |
+| `value` | `Value`, the token `Ruby` (a slot's `Root` is crate-private: a slot is read through `typed::Obj`) |
+| `bytes` | A String's bytes lent to a closure while nothing can change them: no Ruby in the closure (`with_bytes`), a frozen String (`with_frozen_bytes`), or a locked one (`LockedStr::lend`); the one place a slice of a String is made |
+| `rooted` | Values kept for the rest of the process as GC roots (`Rooted`), of a kind every Ractor may read (`Shareable`: a class or a module) |
+| `ivar` | The names of hidden instance variables, checked as they are interned (`HiddenIvar`, `OwnedIvar`) |
+| `unfilled` | `UnfilledStr`, a UTF-8 String written front to back while hidden, and shown only once every byte is written |
+| `value_stack` | A machine's stack of values (`Stack`, `Frame`): a small buffer on the native stack, then a hidden Array of its own |
 | `c_args` | What a C call takes as a pointer and a length: values, bytes, a name, a method's trampoline (`MethodFn`) |
 | `data_type` | A TypedData type's `rb_data_type_t`, its flags and callback table, for `typed` |
 | `entry` | The entries Ruby calls: a method's trampolines (`Fixed`, `Argv`) and the `Init_` body (`run_init`), the one place the GVL's token is made and a failure raised |

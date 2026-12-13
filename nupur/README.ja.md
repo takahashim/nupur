@@ -146,7 +146,12 @@ Magnus の方が記述は容易です。引数や戻り値を自動で変換し�
 | `state` | `Refused`: ラッパーが呼び出しをしなかった理由 |
 | `hidden` | `Hidden`: 一度だけ見せるまで Ruby から隠したオブジェクト。`Table`: 隠したままの Hash |
 | `typed` | TypedData オブジェクト全体: ペイロードのエンベロープとスロット、GC コールバック、`DataCls`、オブジェクトを作る唯一の道（`TypedKind`、`EmbeddedKind`）、データを読むハンドル（`Obj`、`Fresh`、`HiddenObj`） |
-| `value` | `Value`、トークン `Ruby`、スロット用の `Root` |
+| `value` | `Value`、トークン `Ruby`（スロットの `Root` は crate 内に閉じており、スロットは `typed::Obj` を通して読む） |
+| `bytes` | 文字列のバイト列を、変更されない間だけクロージャに貸し出す。クロージャ内で Ruby を使わない（`with_bytes`）、凍結済み（`with_frozen_bytes`）、ロック済み（`LockedStr::lend`）のいずれか。文字列のスライスを作る唯一の場所 |
+| `rooted` | プロセスの終わりまで GC のルートとして保持される値（`Rooted`）。どの Ractor からも読める種類（`Shareable`: クラスまたはモジュール）に限る |
+| `ivar` | 隠しインスタンス変数の名前。intern する時点で検査する（`HiddenIvar`、`OwnedIvar`） |
+| `unfilled` | `UnfilledStr`: 隠したまま前から順にバイトを書き、全バイトを書き終えて初めて見せる UTF-8 文字列 |
+| `value_stack` | machine の値スタック（`Stack`、`Frame`）。ネイティブスタック上の小さなバッファと、その先の専用の隠し Array |
 | `c_args` | C の呼び出しがポインタと長さで取るもの: 値、バイト列、名前、メソッドの関数 |
 | `data_type` | TypedData 型の `rb_data_type_t`、そのフラグとコールバック表（`typed` が使う） |
 | `entry` | Ruby が呼び出す入口: メソッドのトランポリン（`Fixed`、`Argv`）と `Init_` の本体（`run_init`）。GVL のトークンを作り、失敗を raise する唯一の場所 |
