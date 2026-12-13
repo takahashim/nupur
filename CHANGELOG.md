@@ -14,6 +14,10 @@ Changed:
   held across the caller's Ruby: a `RefCell`'s is reported by
   `guard_across_ruby`, and a guard type of the extension's own is named in
   `dylint.toml`'s `guard_types`.
+- `tools/vendor.rake` has `nupur:try` (`REV=<commit>`), which puts an
+  untagged commit's copy in place to try it, and `nupur:try:lint`, which
+  runs that commit's lints from the checkout. Copy the file into the
+  extension's `rakelib/nupur.rake` again, keeping the settings.
 
 ## v0.21.0 (2026-12-13)
 

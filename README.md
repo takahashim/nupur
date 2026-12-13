@@ -24,7 +24,10 @@ with a sha256 record. `nupur:check` finds an edited copy, `nupur:upstream`
 compares it with a checkout of this repository, and `nupur:lint` runs
 `nupur_lints` over the extension. The lints are not copied: cargo-dylint
 fetches them at the pinned commit, as [tools/dylint/README.md](tools/dylint/README.md)
-describes.
+describes. `REV=<commit> rake nupur:try` puts an untagged commit's copy in
+place, to try a release before it is tagged, and `nupur:try:lint` runs that
+commit's lints from the checkout; `nupur:check` refuses the tried copy until
+`nupur:vendor` puts the pinned one back.
 
 ## Checks
 
