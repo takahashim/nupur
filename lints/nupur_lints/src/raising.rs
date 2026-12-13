@@ -62,8 +62,10 @@ const NON_RAISING: &[&str] = &[
     "rb_ext_ractor_safe",
     /* A check: false for a value of any other type. */
     "rb_typeddata_is_kind_of",
-    /* Reads of an object: an Array element (nil past the end). */
+    /* Reads of an object: an Array element (nil past the end), a Hash's
+     * size. */
     "rb_ary_entry",
+    "rb_hash_size_num",
     /* An object's class field, written: hiding. (Showing it again,
      * `rb_obj_reveal`, is not here: its write barrier can allocate.) */
     "rb_obj_hide",

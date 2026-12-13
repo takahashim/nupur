@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+Fixed:
+
+- Soundness: in an extension built with `overflow-checks = true`, a
+  protected call could unwind, which aborts the process: an add whose
+  overflow check stayed as a panic path, in `OwnedIvar::intern`, the
+  machine's stack and its run, and rb-sys's inline read of a Hash's size
+  (`RHASH_SIZE`), which the layer now reads by `rb_hash_size_num`.
+  `rake no_unwind` builds the test extension with overflow checks now.
+
 Changed:
+
 
 - `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
   state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.

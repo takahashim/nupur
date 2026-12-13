@@ -23,12 +23,15 @@ nupur = { path = "../../nupur", features = ["machine"] }
 rb-sys = { version = "0.9" }
 
 # What `rake no_unwind` builds: release, with LTO, as an extension is shipped,
-# since the proof is the optimizer's.
+# since the proof is the optimizer's. With overflow checks, as an extension
+# may ship: an arithmetic overflow is then a panic, which a no-unwind site
+# must not reach.
 [profile.release]
 panic = "unwind"
 opt-level = 3
 lto = true
 codegen-units = 1
+overflow-checks = true
 
 [profile.dev]
 panic = "unwind"
