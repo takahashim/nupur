@@ -675,7 +675,10 @@ RSpec.describe "nupur" do
       expect(NupurTest.spin_cancellable(10)).to eq(1)
       t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { Timeout.timeout(0.1) { NupurTest.spin_cancellable(20_000) } }.to raise_error(Timeout::Error)
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).to be < 2
+      # The body spins for 20s: stopped far short of it. A GC-hostile run
+      # (NUPUR_GC, test/spec/gc_mode.rb) is slow around the Timeout's thread.
+      limit = ENV["NUPUR_GC"] ? 15 : 2
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).to be < limit
     end
 
     it "runs a cancellable body again when a wakeup asked it to stop" do
