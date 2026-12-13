@@ -2,3 +2,7 @@
 # is Nupur's own test extension; an extension using Nupur has its own file.
 [nupur_lints]
 extension = "nupur_test"
+# The guards of the document example (`src/document.rs`), which
+# `guard_across_ruby` holds as it does a `RefCell`'s: each holds one, but
+# not as a type argument, where the lint would see it unnamed.
+guard_types = ["nupur_test::document::Read", "nupur_test::document::Write"]

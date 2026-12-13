@@ -202,6 +202,63 @@ RSpec.describe "nupur" do
     end
   end
 
+  describe "a wrapped object whose state is in cells" do
+    it "makes a String while its read guard lends the bytes, under GC.stress" do
+      doc = NupurTest::Doc.new("hello, world")
+      GC.stress = true
+      begin
+        pieces = Array.new(10) { doc.slice(7, 5) }
+      ensure
+        GC.stress = false
+      end
+      expect(pieces).to all(eq("world".b))
+      expect(doc.slice(10, 5)).to be_nil
+    end
+
+    it "reads two documents at once, and refuses one appended to itself by value" do
+      a = NupurTest::Doc.new("ab")
+      a.append(NupurTest::Doc.new("cd"))
+      expect(a.to_s).to eq("abcd".b)
+      expect(a.edits).to eq(1)
+      expect { a.append(a) }.to raise_error(RuntimeError, /being edited/)
+      expect(a.to_s).to eq("abcd".b)
+      expect(a.edits).to eq(1)
+    end
+
+    it "reports its new size with its write guard held" do
+      require "objspace"
+      a = NupurTest::Doc.new("x")
+      before = ObjectSpace.memsize_of(a)
+      a.append(NupurTest::Doc.new("y" * 4096))
+      expect(ObjectSpace.memsize_of(a) - before).to eq(4096)
+    end
+
+    it "fills one payload from another, and counts what it holds" do
+      require "objspace"
+      doc = NupurTest::Doc.new("a,b,,c")
+      set = NupurTest::Positions.new(doc)
+      before = ObjectSpace.memsize_of(set)
+      expect(set.fill(",".ord)).to eq(3)
+      expect(set.size).to eq(3)
+      expect(ObjectSpace.memsize_of(set)).to be > before
+    end
+
+    it "yields with nothing borrowed, so the block may change both" do
+      doc = NupurTest::Doc.new("a-b")
+      set = NupurTest::Positions.new(doc)
+      set.fill("-".ord)
+      seen = []
+      set.each do |s|
+        seen << s
+        next unless seen.size == 1
+        doc.append(NupurTest::Doc.new("-"))
+        set.fill("-".ord)
+      end
+      expect(seen).to eq(["-".b] * 3) # 1, then 1 and 3 added by the block
+      expect(doc.to_s).to eq("a-b-".b)
+    end
+  end
+
   describe "a wrapped object keeping a hidden table" do
     it "reads and writes the table through its slot, across collections" do
       t = NupurTest::Tabled.new

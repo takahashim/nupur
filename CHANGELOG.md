@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+Changed:
+
+- `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
+  state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
+  v0.21.0 added the bound (its entry's "as before" was wrong: v0.20.0's
+  `data()` had none), which kept no memory safe: an object of a type not
+  shareable never leaves its Ractor, whose threads the GVL takes in turn,
+  and a body run without the GVL is `Send`, which such a `&T` is not.
+  `shareable` still takes a `Sync` payload. A guard of such a cell is not
+  held across the caller's Ruby: a `RefCell`'s is reported by
+  `guard_across_ruby`, and a guard type of the extension's own is named in
+  `dylint.toml`'s `guard_types`.
+
 ## v0.21.0 (2026-12-13)
 
 Breaking - what an extension must change:

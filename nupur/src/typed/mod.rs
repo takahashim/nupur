@@ -304,12 +304,27 @@ impl<T: Payload, const N: usize, const M: usize> Typed<T, N, M> {
     }
 
     /// The payload, borrowed for as long as the handle is: for a payload
-    /// of [`Shared`] access, which is `Sync` - Ruby calling back into the
-    /// object reads it as this does, and nothing changes it.
+    /// of [`Shared`] access, which is never lent as `&mut` - Ruby calling
+    /// back into the object reads it as this does. What changes is in a
+    /// cell, whose guard is not held across a call that runs the caller's
+    /// Ruby (`guard_across_ruby`); a `RefCell`'s refuses a second borrow
+    /// that the call takes. `T` need not be `Sync` (see [`Shared`]), but a
+    /// `&T` of one that is not cannot enter a body run without the GVL:
+    ///
+    /// ```compile_fail,E0277
+    /// use nupur::rb::{Error, Ruby};
+    /// use nupur::typed::{Payload, Shared, Typed};
+    /// struct P(core::cell::Cell<u32>);
+    /// impl Payload for P { type Access = Shared; }
+    /// fn f(ruby: &Ruby, t: &Typed<P, 0>) -> Result<u32, Error> {
+    ///     let p = t.data();
+    ///     nupur::gvl::without_gvl(ruby, || p.0.get()) // `&P` is not `Send`
+    /// }
+    /// ```
     #[inline]
     pub fn data(&self) -> &T
     where
-        T: Sync + Payload<Access = Shared>,
+        T: Payload<Access = Shared>,
     {
         self.0.get()
     }

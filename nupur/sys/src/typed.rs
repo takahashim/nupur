@@ -42,8 +42,8 @@ use crate::value::{keep_alive, Root, Ruby, Value};
 /// reported through its object's [`External`].
 pub trait Payload: Sized + 'static {
     /// How the payload is read: [`Shared`], lent as `&T` for as long as the
-    /// caller likes (so `T` is `Sync`), or [`Exclusive`], lent only inside a
-    /// closure that can run no Ruby.
+    /// caller likes, or [`Exclusive`], lent only inside a closure that can
+    /// run no Ruby.
     type Access: Access;
 
     /// The bytes this object owns, reported to Ruby's GC as its size - not
@@ -61,8 +61,14 @@ mod access {
 pub trait Access: access::Sealed {}
 
 /// A payload read through `&T`, which stays borrowed across a call into
-/// Ruby: it must be `Sync`, so it is not changed through a `&`. Only a type
-/// of this access can be shareable between Ractors.
+/// Ruby, and is never lent as `&mut`: what changes is in a cell. A
+/// `RefCell` refuses a borrow that Ruby calling back in takes again; the
+/// extension keeps its guards from being held across that call
+/// (`guard_across_ruby`). `T` need not be `Sync`: an object of a type that
+/// is not shareable never leaves its Ractor, whose threads the GVL takes
+/// in turn, and a body run without the GVL is `Send`, which a `&T` of a
+/// `T` that is not `Sync` is not. Only a type of this access can be
+/// shareable between Ractors, and then `T` is `Sync`.
 pub struct Shared;
 /// A payload read and changed only inside a closure that is `Send` - so it
 /// holds no Ruby value and no `&Ruby`, and runs no Ruby: nothing of the
@@ -582,11 +588,11 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
     }
 
     /// The payload, for as long as the handle: a [`Shared`] one's, which
-    /// nothing changes.
+    /// is never lent `&mut`.
     #[inline(always)]
     pub fn get(&self) -> &T
     where
-        T: Sync + Payload<Access = Shared>,
+        T: Payload<Access = Shared>,
     {
         /* A `Shared` payload is never lent `&mut`. */
         &self.env().data

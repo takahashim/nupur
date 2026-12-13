@@ -21,6 +21,7 @@
 #[allow(unsafe_code)]
 mod lint_probe;
 
+mod document;
 mod oom;
 
 use nupur::args::{integer_arg, string_arg, Kwargs, Shape};
@@ -1343,6 +1344,8 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     holder.define_method("held", method!(holder_held, 0))?;
     holder.define_method("bump", method!(holder_bump, 0))?;
     holder.define_method("report", method!(holder_report, 1))?;
+
+    document::define(ruby, m)?;
 
     let placed = m.define_data_class(ruby, "Placed", None)?;
     PLACED_CLASS.set(placed)?;

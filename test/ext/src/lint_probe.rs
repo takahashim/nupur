@@ -180,3 +180,14 @@ fn guard_held(m: RModule, id: nupur::rb::Id, cell: &core::cell::RefCell<u32>) {
     drop(held);
     let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
 }
+
+/// The extension's own guard, named in `dylint.toml`'s `guard_types`, held
+/// across such a call: it holds its `Ref` as a field, where the lint sees
+/// it only by the name.
+#[rustfmt::skip] // keeps each marker on the line reported
+fn named_guard_held(m: RModule, id: nupur::rb::Id, cell: &crate::document::DocCell) {
+    let Ok(text) = cell.read() else { return };
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby guard_across_ruby
+    drop(text);
+    let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
+}
