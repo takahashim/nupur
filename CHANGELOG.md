@@ -13,6 +13,11 @@ Fixed:
 
 Changed:
 
+- `nupur/clippy.toml` holds the layer to its allocation rule: every way
+  of making, growing or reallocating a container is a disallowed method
+  outside `heap` and an `allow` stating why. clippy reads the nearest
+  clippy.toml, so the copy an extension keeps is linted by this one, not
+  the extension's.
 
 - `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
   state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.

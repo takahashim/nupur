@@ -437,6 +437,7 @@ impl<B: Spill> Frame<'_, B> {
 /// `rake miri`.
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)] /* test buffers and inputs */
     use super::*;
 
     /// The Array's stand-in: a heap buffer, every slot holding a value,
