@@ -18,6 +18,8 @@ Changed:
   outside `heap` and an `allow` stating why. clippy reads the nearest
   clippy.toml, so the copy an extension keeps is linted by this one, not
   the extension's.
+- `nupur:lint` and `nupur:try:lint` run `cargo dylint` in the workspace
+  of `NUPUR_LINT_MANIFEST`, which need not be at the extension's root.
 
 - `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
   state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
@@ -71,8 +73,9 @@ Breaking - what an extension must change:
   `define_method`, `define_private_method`, `define_module_function`,
   `Object::define_singleton_method` and `Ruby::define_module` run the
   `inherited`, `method_added` and `const_added` hooks already defined. An
-  extension that defines in `Init_` allows the lint once, on its `init`
-  function, with that reason.
+  extension that defines in `Init_` allows the lint, with that reason, on
+  its `init` function - or on the module holding the functions it splits
+  its definitions into, once.
 - `encoding::Encoding::find` and `encoding::to_encoding` run the caller's
   Ruby (`runs_callers_ruby`): a name not loaded yet is `require`d.
 - `raw::thread_check_ints` runs the caller's Ruby (`runs_callers_ruby`):

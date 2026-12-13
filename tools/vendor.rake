@@ -91,14 +91,16 @@ def nupur_recorded_commit
   File.read(NUPUR_MANIFEST, encoding: Encoding::UTF_8)[/^# #{Regexp.escape(NUPUR_REPOSITORY)} \S+ (\h{40})$/, 1]
 end
 
-# Run cargo dylint as `cmd`, the extension's crate checked afresh; abort
-# unless it checked the crate and found nothing.
+# Run cargo dylint as `cmd` in the workspace of NUPUR_LINT_MANIFEST, which
+# need not be at ROOT, the extension's crate checked afresh; abort unless it
+# checked the crate and found nothing.
 def nupur_run_dylint(cmd)
   # cargo reuses its last check when only the lint library changed; a touch
   # makes every run check afresh.
   FileUtils.touch(File.join(ROOT, NUPUR_LINT_TOUCH))
   puts cmd.shelljoin
-  out, status = Open3.capture2e({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *cmd, chdir: ROOT)
+  dir = File.dirname(File.join(ROOT, NUPUR_LINT_MANIFEST))
+  out, status = Open3.capture2e({ "RUSTFLAGS" => "-D unfulfilled_lint_expectations" }, *cmd, chdir: dir)
   puts out
   abort "nupur: cargo dylint failed" unless status.success?
   # dylint exits 0 when it found no library (a metadata table in the wrong

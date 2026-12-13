@@ -27,7 +27,10 @@ fetches them at the pinned commit, as [tools/dylint/README.md](tools/dylint/READ
 describes. `REV=<commit> rake nupur:try` puts an untagged commit's copy in
 place, to try a release before it is tagged, and `nupur:try:lint` runs that
 commit's lints from the checkout; `nupur:check` refuses the tried copy until
-`nupur:vendor` puts the pinned one back.
+`nupur:vendor` puts the pinned one back. Name the copy as a path
+dependency with no `version` (`nupur = { path = "vendor/nupur" }`): a
+version requirement refuses the copy of any other release, a tried one or
+the next pin.
 
 ## Checks
 
