@@ -19,15 +19,11 @@ Breaking - what an extension must change:
 - A method takes `&Ruby` first, always: the `f(S, ...)` and `f(S, &[Value])`
   forms of `method!` / `function!` are gone, with the traits behind them
   (`_: &Ruby` where it is unused).
-- `TypedType::known` is `unsafe`: it asserts nothing in a release build, so
-  `is` then `known` pays the type test once. Its caller states what it
-  established, as `from_known` does.
 - `nupur::typed`: `TypedType::known` is gone (`check` or `is`).
   `Typed::external` answers an `External<'_>` by value, and
   `wrap_hidden`'s `fill` takes `(&T, External<'_>)`.
 - `Opaque<T>` and `RbConst<T>` take only a `Shareable` `T` (a class or a
-  module), as `set` always did; `Opaque` is `Send` and `Sync` as
-  `nupur_sys::rooted::Rooted`, which roots the value, is.
+  module), as `set` always did; `Opaque` is `Send` and `Sync`.
 - `nupur::rb::method`: `method!` / `function!` expand to a type
   implementing `Method<K>` / `MethodArgv`; `finish`, `finish_cary`,
   `CArgv` and `Func::new0`..`new4` / `cary` are gone (`Func::fixed0`..
@@ -88,7 +84,6 @@ Breaking - what an extension must change:
   which keeps each value it found, so `Known::value(&GVL)` and `flag` take
   no `&Ruby` and look nothing up; `split_off` takes a `&Keyword`. A call
   with three keywords ran in about a third of the time.
-- `rb::call::IdConst` gains `symbol` and `name`.
 - A hidden ivar is written under an `rb::OwnedId` (`OwnedId::intern(ruby,
   name)`), not a `HiddenId`: `ivar_set` and `wrap_hidden`'s `ivars` take
   one. It spells the name behind a prefix no name Ruby keeps its own state
@@ -99,157 +94,9 @@ Breaking - what an extension must change:
 - `table::IntTable::from_value` is the layer's: a table is read back with
   `Typed::table`, and a Hash of the caller's is no table.
 
-Breaking - `nupur_sys`, which an extension does not name (its own use of the
-layer's internals, and a copy of the layer under another crate, are what
-move):
-
-- `nupur_sys::state::Refused` has `AlreadyDefined`: `typed::DataCls::define`
-  refuses a name bound already, as `rb_define_class_under` would otherwise
-  answer the class there (`String` under `Object`) for wrapped objects.
-- `nupur_sys::raising`: `rb_funcallv`, `rb_funcallv_public`,
-  `rb_ractor_make_shareable`, `rb_check_typeddata` and `rb_define_module`
-  answer `Result<_, Refused>` (a hidden object, a frozen `Object`);
-  `rb_hash_foreach` takes a `Hsh`, `rb_data_typed_object_zalloc` a `Cls`.
-- `nupur_sys`: the calls that make one kind of object answer it as that
-  kind (`rb_hash_new` a `Hsh`, `rb_str_dup` a `Str`, `rb_id2sym` a `Sym`, ...),
-  and the class globals (`rb_cString`, ...) answer `Cls`.
-- `nupur_sys`: the exception-class globals (`rb_eRuntimeError`, ...) answer
-  `Exc`, a class proved to derive from `Exception`, and `rb_exc_new_str` is
-  safe over `Exc` and `Str`.
-- `nupur_sys`: `Ruby::qundef` and `Value::is_undef` are gone, so a safe `Value`
-  is never `Qundef`; `raising::rb_hash_lookup2` takes no default and answers
-  `Option<Value>`.
-- `nupur_sys::hidden::Hidden` keeps the class it took and gives it back:
-  `reveal(gvl)` and `bulk_insert_then_reveal(gvl, pairs)` take no class, so
-  a hidden object is shown only as what it was. `raising::rb_obj_reveal` is
-  no longer public: `Hidden` is the one way to show an object.
-- `nupur_sys::raising`: four contracts are closed.
-  `rb_obj_classname` and `rb_ractor_shareable_p_continue` are `guarded`:
-  safe, `Refused::NoClass` for a hidden object. `rb_obj_classname` answers
-  a `ClassName`, the name copied out at once and cut at 128 bytes.
-  `rb_hash_bulk_insert` is no longer public: use `rb_hash_new_of_pairs` or
-  a `Hidden` Hash. `rb_utf8_str_new_unwritten` is no longer public either:
-  `nupur_sys::unfilled::UnfilledStr` makes the String hidden, is written by
-  `push` and is shown by `finish` only once every byte is written.
-- `nupur_sys::raising::rb_hash_foreach` is safe: it takes a
-  `&mut dyn HashVisit` (any `FnMut(Value, Value) -> bool` is one) and an
-  `&mut Option<Panic>`, and calls its own callback, which catches a panic
-  of the visit and puts it there. `HashEach`, `CallbackData` and
-  `callback_data` are gone. `protect::call_with` lends the closure a
-  `&mut` of the caller's state.
-- `nupur_sys::c_args::MethodFn::new` is gone: `MethodFn::fixed0` to
-  `fixed4` and `MethodFn::argv` take the trampoline by its type, over any
-  `ValueWord` (a type `repr(transparent)` over `Value`, an `unsafe trait`
-  implemented once) and, for `argv`, an `ArgvWord`.
-- `nupur_sys::raising::rb_utf8_str_new_text` makes a String of a `CText`
-  (a `&str`'s bytes) and marks its coderange as it is made;
-  `non_raising::str_mark_coderange`, `rb_obj_hide` and
-  `str_empty_unfrozen` are no longer public.
-- `nupur_sys::data_type`: a type's GC callbacks are `nupur_sys`'s own,
-  over a `GcHooks` (an `unsafe trait`, implemented once for a type's data):
-  `Callbacks::of::<H>(embeddable)` in place of a `Callbacks` of three
-  function pointers. The hooks are lent a `Marking` or a `Freeing`, whose
-  `mark` and `give_back` are safe; a non-embeddable type's data is freed by
-  the callback. `non_raising::gc_mark_in_dmark`, `gc_give_back_in_dfree`
-  and `xfree_in_dfree` are gone.
-- `nupur_sys::ivar` holds the hidden ivar names, checked as they are
-  interned: `HiddenIvar::intern` refuses a name that starts with `@`,
-  `OwnedIvar::intern` puts the extension's prefix in front (`BadName`).
-  `non_raising::attr_get_hidden` takes a `HiddenIvar` and is safe;
-  `kind::OwnedIvar` moved to `ivar::OwnedIvar`, and its `new_unchecked`
-  is gone.
-- `nupur_sys::non_raising::rb_thread_call_without_gvl2` is safe: it takes
-  the body (`FnOnce() -> R + Send`) and an optional `&AtomicBool` that Ruby's
-  unblock request sets, runs the body under its own function, and answers a
-  `Released` (`Ran`, `Panicked` with the payload, or `NotRun` with the body
-  back). The `GvlBody` and `GvlUnblock` sites are `nupur_sys`'s.
-- `nupur_sys::kind`: a kind's `new_unchecked` is no longer public. `tagged`
-  reads a value's tag once and answers a `Tagged` whose arms are the kinds
-  it proves; `Ruby::fixnum` and `posfixnum` answer an `Int`, `flonum` a
-  `Flo`. A `Root` is typed by what it keeps (`Root<Hsh>`), read back as
-  that, and `erase`d to a plain one for the mark.
-- `nupur_sys::hidden::Hidden::into_kept` is no longer public: a table that
-  is never shown is a `hidden::Table`, made hidden, read and written by its
-  own `get` and `set` (Fixnum keys; `KeyPastFixnum` past one) and kept as
-  a `Root<Table>`.
-- `nupur_sys::typed` holds TypedData objects whole: the envelope (slots,
-  `External`, payload), the GC callbacks, and the one way an object is made
-  (`TypedKind::make`, `EmbeddedKind::make`, of a `DataCls`, a class
-  `DataCls::define` made without an allocator). Its data is read through
-  `Obj` (found by `TypedKind::obj`, or made), and an object just made is a
-  `Fresh`, which alone can be hidden (`HiddenObj`) and is frozen and
-  marked shareable as it is published. `Payload`, `Access`, `Shared`,
-  `Exclusive`, `EMBED_MAX` and `EMBED_ALIGN` moved there (`nupur::typed`
-  re-exports them). `raising::rb_data_typed_object_zalloc`,
-  `non_raising::rtypeddata_get_data`, `data_type::GcHooks`, `Callbacks`,
-  `Marking`, `Freeing`, `DataFlags`, `DataType::new` and `Hidden::hide`
-  are no longer public; `contract` has no public function left.
-- `nupur_sys::bytes` lends a String's bytes, the one place a slice of one
-  is made: to a `Send` closure, of a frozen String, or of a locked one
-  (`LockedStr::lend`, which unlocks it after, a panic included).
-  `non_raising::str_unlocktmp` and `string_parts` are no longer public.
-- `nupur_sys::value::Root` and `Kept` are crate-private: a slot is read
-  only through `typed::Obj`, and `Root::value`, a public `unsafe fn`, is
-  gone.
-- `nupur_sys::entry::land` runs a method's body, catches its panic and
-  clears the memory its result landed in (`Landed`): the trampoline's half
-  that nupur kept is `nupur_sys`'s.
-- `nupur_sys::value_stack::Stack<N>` is a machine's whole stack - its
-  small buffer, then its Array - and `Frame` a run over it, which lends the
-  values on top only as a slice. `ValueStack` and `CValues` /
-  `CPairs::from_raw_parts` are no longer public.
-- `nupur_sys::entry` owns the functions Ruby calls in: a method's
-  trampoline is its own, generic over the body (`Fixed<K>`, `Argv`), made
-  by `MethodFn::fixed0`..`fixed4` / `argv::<M>()`, and `run_init` runs the
-  `Init_` body; each makes the token and raises the `Leave` the body
-  answers. `MethodFn`'s makers no longer take a function pointer;
-  `ValueWord`, `ArgvWord`, `Ruby::assume_gvl`, `protect::resume`,
-  `exc_raise`, `reset_pending_exit` and `raising::rb_exc_raise` are no
-  longer public (`protect::raise_round_trips` is the load-time raise
-  check).
-- `nupur_sys`: `rb_range_values`
-  and `rb_range_beg_len` take an `Rng` (a Range, proved) and answer their
-  results, with no out-parameter. `Range` is proved by it, as the other
-  handles are.
-- `nupur_sys::protect::call` and `call_with` take the GVL's token
-  (`&Ruby`): `call(&ruby, |p| ...)`, and `keeping_errinfo` is safe. `call`
-  stays `unsafe` for the one contract no type holds: its closure owns
-  nothing a raise would `longjmp` over undropped. The new lint
-  `drop_in_protected_call` holds the closures Nupur passes it and the
-  functions that take `&Protected`.
-- `nupur_sys::protect`: a non-local exit is a `PendingExit` (never 0), in
-  `Caught::Jump` and `pending_exit`, in place of a `c_int`. A
-  protected call may answer with any `Plain` type: a `Copy` one, or a
-  `LockedStr`. `Plain` is sealed.
-- `nupur_sys`: `rb_str_locktmp` answers a `LockedStr`, which `str_unlocktmp`
-  takes - safe, and once - in place of `str_unlocktmp_of_locked`.
-  `rb_class_new_instance_kw` takes a `Cls`, a positional value and a `Hsh`
-  of keywords; `rb_enumeratorize_with_size` takes a `Sym`, and no arguments
-  or size function.
-- `nupur_sys::raising`, from an audit of the safe wrappers against CRuby's
-  C: `rb_ary_push`, `rb_ary_cat`, `rb_hash_aset`, `rb_enc_associate` and
-  `rb_enumeratorize_with_size` answer an `Option` (`None` for a frozen or
-  hidden argument, which the C words by calling its `inspect`, or
-  crashes on); `rb_respond_to` answers a `bool`, `false` for a hidden
-  object; `rb_define_singleton_method` answers `false` for one;
-  `rb_str_encode` takes an `Enc` and no options (`ecopts` took any value,
-  and aborted on most); `rb_hash_new_capa` holds its capacity to 2^24;
-  `rb_range_beg_len` is gone (`Range::beg_len` works it out in Rust: the C's
-  arithmetic overflows for an end of `LONG_MAX`). `rb_ivar_set` and `rb_ractor_shareable_p_continue` state that no argument
-  is hidden.
-- `nupur_sys`: `non_raising` is a directory of modules by what each call is
-  about (every item re-exported, so no path changes); `rb_block_given_p`,
-  `rb_keyword_given_p`, `rb_ext_ractor_safe` and `rb_gc_adjust_memory_usage`
-  are safe fns over the GVL's token, and `protect::forget_errinfo` is safe
-  and takes it (`forget_errinfo(&ruby)`).
-- `nupur_sys::raising::rb_ivar_set` is a safe fn: it takes an `OwnedIvar` (a
-  name without `@`, behind the extension's prefix, which `OwnedId` makes) and
-  answers `Refused::NotShareable` for a value not marked shareable set on an
-  object Ractors share; the walk that marks it stays Nupur's
-  (`rb::object::ivar_set`).
-
 Added:
 
+- `rb::call::IdConst::symbol` and `name`.
 - `rb::call::call_method_id` and `Module::const_get_id`: the call and the
   constant read by a name interned once (`IdConst`), with no intern on each
   call. `IdConst::symbol` keeps the Symbol after its first read, so a
