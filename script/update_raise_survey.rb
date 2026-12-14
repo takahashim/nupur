@@ -6,6 +6,11 @@
 #
 #   ruby script/update_raise_survey.rb [URL-or-path-to-data.json]
 #
+# It prints what changed from the copy it replaces, a line each: a verdict
+# that moved, a function added or gone, the survey's commit, releases,
+# configs. The copy holds no time of generation: the survey's commit names
+# what it is, and one regenerated from the same commit is no change.
+#
 # Kept small - a function's verdict over every release and config the survey
 # ran, not its paths - and in the repository, so `rake dylint` needs no network.
 # A change in the snapshot is a change in what the table may claim, and
@@ -37,13 +42,29 @@ snapshot = {
   "survey" => {
     "source" => data["repo_url"],
     "commit" => data["commit"],
-    "generated_at" => data["generated_at"],
     "releases" => data["releases"],
     "configs" => data["configs"],
     "indirect" => data["runs"].map { |r| r["indirect"] }.uniq
   },
   "functions" => data["functions"].to_h { |f| [f["name"], f["overall"]] }.sort.to_h
 }
+# What moved since the copy this replaces, a line each.
+def changes(old, new)
+  lines = %w[commit releases configs indirect].filter_map do |key|
+    from, to = old.dig("survey", key), new.dig("survey", key)
+    "survey #{key}: #{from.inspect} -> #{to.inspect}" unless from == to
+  end
+  was, now = old.fetch("functions", {}), new["functions"]
+  (was.keys | now.keys).sort.each do |name|
+    next if was[name] == now[name]
+
+    lines << "#{name}: #{was.fetch(name, 'absent')} -> #{now.fetch(name, 'absent')}"
+  end
+  lines
+end
+
+previous = File.exist?(OUT) ? JSON.parse(File.read(OUT)) : {}
+changes(previous, snapshot).each { |line| puts "changed: #{line}" }
 File.write(OUT, "#{JSON.pretty_generate(snapshot)}\n")
 puts "update_raise_survey: #{snapshot['functions'].size} functions, " \
      "releases #{snapshot['survey']['releases'].join(', ')} -> #{OUT.sub("#{Dir.pwd}/", '')}"

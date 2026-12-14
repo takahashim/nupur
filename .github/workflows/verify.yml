@@ -145,8 +145,10 @@ jobs:
 
   # The vendored C API raise survey (lints/nupur_lints/raise_survey.json)
   # against the published one, on the schedule only: PRs stay offline. The
-  # table must still hold against the latest survey, and the copy must be it -
-  # a stale copy fails, refreshed by `ruby script/update_raise_survey.rb`.
+  # tables must hold against the latest survey: that fails the job. A copy
+  # behind the latest only warns, with what changed - each run checks the
+  # latest already, and the copy is what `rake dylint` reads offline:
+  # refresh it with `ruby script/update_raise_survey.rb` and commit it.
   raise-survey:
     name: C API raise survey is current
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -165,14 +167,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libclang-dev
 
       - name: Fetch the latest survey
-        run: ruby script/update_raise_survey.rb
+        run: |
+          set -o pipefail
+          ruby script/update_raise_survey.rb | tee "$RUNNER_TEMP/survey.log"
 
       - name: The tables hold against it
         run: ruby script/check_non_raising.rb
 
-      - name: The vendored copy is the latest
+      - name: The vendored copy is the latest (a warning)
         run: |
-          git diff --stat --exit-code lints/nupur_lints/raise_survey.json || {
-            echo "::error::raise_survey.json is stale: run ruby script/update_raise_survey.rb and commit it"
-            exit 1
-          }
+          git diff --quiet lints/nupur_lints/raise_survey.json && exit 0
+          echo "::warning::raise_survey.json is behind the published survey: run ruby script/update_raise_survey.rb and commit it"
+          grep '^changed: ' "$RUNNER_TEMP/survey.log" | sed 's/^changed: /::warning::survey changed: /' || true
