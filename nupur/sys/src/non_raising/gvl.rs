@@ -109,8 +109,15 @@ pub fn rb_thread_call_without_gvl2<F: FnOnce() -> R + Send, R>(
     }
 }
 
-/// The payload of a body that left no outcome, which cannot happen.
-struct NoOutcome;
+/// The payload of a body that left no outcome, which cannot happen: one
+/// zero-sized, so boxing it allocates nothing, and named here so a caught
+/// panic's message can still say what it was.
+pub struct NoOutcome;
+
+impl NoOutcome {
+    /// What a panic of this payload says.
+    pub const MESSAGE: &'static str = "the GVL-released body left no outcome";
+}
 
 /// [`rb_thread_call_without_gvl2`]'s function: the body, under
 /// `catch_unwind`, which the compiler sees here whole.

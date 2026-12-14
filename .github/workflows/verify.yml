@@ -174,7 +174,9 @@ jobs:
       - name: The tables hold against it
         run: ruby script/check_non_raising.rb
 
+      # Run when the tables fail too: what moved is what explains it.
       - name: The vendored copy is the latest (a warning)
+        if: success() || failure()
         run: |
           git diff --quiet lints/nupur_lints/raise_survey.json && exit 0
           echo "::warning::raise_survey.json is behind the published survey: run ruby script/update_raise_survey.rb and commit it"

@@ -31,7 +31,7 @@ release does not.
    uses Nupur before it is tagged: there, `NUPUR=<this checkout>
    REV=<commit> rake nupur:try` puts its copy in place; build the extension
    and run its specs, and, with the commit checked out here,
-   `rake nupur:try:lint`; then `rake nupur:vendor` puts the pinned copy
+   `NUPUR=<this checkout> rake nupur:try:lint`; then `rake nupur:vendor` puts the pinned copy
    back. Nupur's own specs see only `test/ext` and the examples, so an
    extension's use they lack shows up here first.
 5. Merge to `main` and wait for CI (and Verify, if it ran) to pass.
