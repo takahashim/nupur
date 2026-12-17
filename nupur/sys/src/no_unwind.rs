@@ -1,10 +1,15 @@
 //! The places in the Ruby layer that must not unwind, and the check that they
 //! cannot - the layer's own copy of the mechanism. It lives here, under
-//! nupur, because the protect thunk does ([`crate::protect`]), which is the
-//! one site of this crate's; Nupur declares its own (the GC callbacks, the
-//! trampolines, its guards' `Drop`s) with [`no_unwind_sites!`](crate::no_unwind_sites) in
+//! nupur, because the functions Ruby calls do: the protect thunk
+//! ([`crate::protect`]), the GC callbacks ([`crate::data_type`]), a method's
+//! trampoline and `Init_` ([`crate::entry`]), the GVL-released body and its
+//! unblock function, a walk's callback, and this crate's guards' `Drop`s -
+//! every site listed below. Nupur declares the few of its own (a guard's
+//! `Drop`) with [`no_unwind_sites!`](crate::no_unwind_sites) in
 //! `nupur::no_unwind`. An extension keeps its own for its types' `Drop`s,
 //! and for code of its built without Ruby, where this module does not exist.
+//!
+//! With them, what a site that catches a panic hands on ([`Panic`]).
 //!
 //! An unwind out of an `extern "C"` function aborts the process (Rust stops it
 //! at the boundary, since C frames have no unwind tables), and so does a panic
