@@ -2,8 +2,7 @@
 //! Ruby's GC cannot see it.
 //!
 //! Ruby's GC finds a value by scanning the machine stack. One in a `Vec`, a
-//! `Box`, a `HashMap` or any other heap allocation, in a `static`, or in the
-//! data of a wrapped object (a `Payload` type, which lives in Ruby's heap) is
+//! `Box`, a `HashMap` or any other heap allocation, or in a `static`, is
 //! invisible to that scan: the object can be collected, or moved by
 //! compaction, while the Rust side still holds it. It is the rule every Ruby
 //! extension lives by ("Ruby objects must be kept on the stack", as magnus put
@@ -29,9 +28,10 @@
 //! so Nupur holds a value only as `nupur_sys::value::Value`, which this lint
 //! counts (`SYS_VALUES`). The values a wrapped object keeps alive are its
 //! slots - `nupur_sys::value::Root`s, which `nupur::typed` owns and marks,
-//! outside the payload, so a payload holds none at all.
+//! outside the payload, which holds none: `Payload` requires `Send`, and no
+//! Ruby value is.
 
-use crate::{RUBY_VALUE_ON_HEAP, traits};
+use crate::{RUBY_VALUE_ON_HEAP, repr_value};
 use clippy_utils::diagnostics::span_lint_and_help;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::{DefId, LocalDefId};
@@ -170,7 +170,7 @@ fn on_heap<'tcx>(
 }
 
 fn check_ty<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>, span: Span, what: &str) {
-    let (repr, _) = traits(cx);
+    let repr = repr_value(cx);
     if let Some(container) = on_heap(cx, ty, repr, &mut HashSet::new()) {
         report(cx, container, span, what);
     }
@@ -188,20 +188,8 @@ fn report<'tcx>(cx: &LateContext<'tcx>, container: Ty<'tcx>, span: Span, what: &
     );
 }
 
-/// Whether the ADT `did` implements a wrapped-object data trait.
-fn is_wrapped_data<'tcx>(cx: &LateContext<'tcx>, did: LocalDefId, wrapped: &[DefId]) -> bool {
-    let ty = cx
-        .tcx
-        .type_of(did)
-        .instantiate_identity()
-        .skip_normalization();
-    wrapped
-        .iter()
-        .any(|&t| clippy_utils::ty::implements_trait(cx, ty, t, &[]))
-}
-
 pub(crate) fn check_item<'tcx>(cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
-    let (repr, wrapped) = traits(cx);
+    let repr = repr_value(cx);
     match item.kind {
         ItemKind::Static(..) | ItemKind::Const(..) => {
             let is_const = matches!(item.kind, ItemKind::Const(..));
@@ -248,24 +236,10 @@ pub(crate) fn check_item<'tcx>(cx: &LateContext<'tcx>, item: &'tcx Item<'tcx>) {
         ItemKind::Struct(..) | ItemKind::Enum(..) | ItemKind::Union(..) => {
             let did = item.owner_id.def_id;
             let adt = cx.tcx.adt_def(did);
-            let data = is_wrapped_data(cx, did, &wrapped);
             let args = ty::GenericArgs::identity_for_item(cx.tcx, did);
             for field in adt.all_fields() {
                 let fty = field.ty(cx.tcx, args).skip_normalization();
-                let span = cx.tcx.def_span(field.did);
-                if data && holds_value(cx, fty, repr, &mut HashSet::new()) {
-                    span_lint_and_help(
-                        cx,
-                        RUBY_VALUE_ON_HEAP,
-                        span,
-                        "a wrapped object's data holds a Ruby value, which no mark traces"
-                            .to_owned(),
-                        None,
-                        "keep it in one of the object's slots (`TypedType`'s `roots`), or an `Opaque`",
-                    );
-                } else {
-                    check_ty(cx, fty, span, "this field");
-                }
+                check_ty(cx, fty, cx.tcx.def_span(field.did), "this field");
             }
         }
         _ => {}
@@ -303,7 +277,7 @@ pub(crate) fn check_fn<'tcx>(
 /// index or a dereference of one) is not: the storage it reads was checked
 /// where it was declared.
 pub(crate) fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
-    let (repr, _) = traits(cx);
+    let repr = repr_value(cx);
     if expr.is_syntactic_place_expr() {
         return;
     }

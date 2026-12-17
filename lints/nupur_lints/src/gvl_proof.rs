@@ -82,7 +82,7 @@ fn proves<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> bool {
     {
         return true;
     }
-    let (Some(repr), _) = crate::traits(cx) else {
+    let Some(repr) = crate::repr_value(cx) else {
         return false;
     };
     clippy_utils::ty::implements_trait(cx, ty, repr, &[])

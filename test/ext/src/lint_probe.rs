@@ -11,18 +11,9 @@ use std::collections::HashMap;
 
 use nupur::no_unwind::{must_not_unwind, Site};
 use nupur::rb::{Error, RModule, RString, Ruby, Value};
-use nupur::typed::{Payload, Shared};
 
 struct Kept {
     values: Vec<(Value, u32)>, //~ ruby_value_on_heap
-}
-
-struct Data {
-    value: Value, //~ ruby_value_on_heap
-}
-
-impl Payload for Data {
-    type Access = Shared;
 }
 
 type Strings = Vec<RString>;

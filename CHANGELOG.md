@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Breaking - what an extension must change:
+
+- `Payload` requires `Send`. A payload is read on whichever of its
+  Ractor's threads calls in, each an OS thread, and dropped by the GC's
+  free on whichever runs it: one tied to its thread (a `MutexGuard`)
+  could be released on another, and nothing refused it. A type the GVL's
+  turns made harmless is refused as well: keep a raw pointer as an
+  address (`usize`), an `Rc` as an `Arc` or not at all. A payload that
+  held a Ruby value no longer compiles; `ruby_value_on_heap` no longer
+  looks for one.
+
 Fixed:
 
 - Soundness: in an extension built with `overflow-checks = true`, a
@@ -23,14 +34,13 @@ Changed:
   Each takes a crate with a build script, which cargo reports as
   "Compiling" on a first run, as checked.
 
-- `Typed::data()` lends a `Shared` payload that is not `Sync`, if it is
-  `Send`: one whose state is in a `Cell` or a `RefCell`, borrowed for as
-  long as the handle. v0.21.0 added the `Sync` bound (its entry's "as
-  before" was wrong: v0.20.0's `data()` had none), which kept no memory
-  safe: an object of a type not shareable never leaves its Ractor, whose
-  threads the GVL takes in turn, and a body run without the GVL is `Send`,
-  which such a `&T` is not. Those threads are OS threads, so the payload
-  is `Send`: an `Rc`, or a guard in a `Cell`, is not lent.
+- `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
+  state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
+  v0.21.0 added the bound (its entry's "as before" was wrong: v0.20.0's
+  `data()` had none), which kept no memory safe once the payload is
+  `Send`: an object of a type not shareable never leaves its Ractor,
+  whose threads the GVL takes in turn, and a body run without the GVL is
+  `Send`, which such a `&T` is not.
   `shareable` still takes a `Sync` payload. A guard of such a cell is not
   held across the caller's Ruby: a `RefCell`'s is reported by
   `guard_across_ruby`, and a guard type of the extension's own is named in

@@ -425,10 +425,9 @@ pub(crate) const PROOF_TYPES: &[&str] = &[
     "nupur_sys::typed::HiddenObj",
 ];
 
-/// The trait of Nupur's Ruby values, and of the data a wrapped object
-/// holds (`ruby_value_on_heap`, `ffi_without_gvl_proof`).
+/// The trait of Nupur's Ruby values (`ruby_value_on_heap`,
+/// `ffi_without_gvl_proof`).
 pub(crate) const REPR_VALUE: &str = "nupur::rb::value::ReprValue";
-pub(crate) const PAYLOAD: &str = "nupur_sys::typed::Payload";
 
 /// The shareable handle that keeps a value rooted for good, and so may sit
 /// where the GC's stack scan does not see it (`ruby_value_on_heap`).
@@ -531,7 +530,7 @@ const NAMED: &[&[&str]] = &[
     &[RUN_INIT, SYS_RUN_INIT],
     SYS_RUN_INIT_CALLERS,
     PROOF_TYPES,
-    &[REPR_VALUE, PAYLOAD, OPAQUE, PROTECTED],
+    &[REPR_VALUE, OPAQUE, PROTECTED],
     HANDLES,
     LAYER_NO_UNWIND_GUARDS,
     SYS_VALUES,

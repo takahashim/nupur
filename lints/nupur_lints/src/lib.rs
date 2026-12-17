@@ -112,9 +112,10 @@ declare_lint! {
     /// a heap container (`Box`, `Vec`, `VecDeque`, `HashMap`, `HashSet`,
     /// `BTreeMap`, `BTreeSet`, `Rc`, `Arc`, ...) - kept in a binding, a
     /// parameter, a return value, a field or a temporary no binding names
-    /// (`f(vec![v])`) - in a `static` or `thread_local!`, or directly in the
-    /// data of a wrapped Ruby object (a Nupur `Payload` type). A closure
-    /// holds what it captures by value.
+    /// (`f(vec![v])`) - or in a `static` or `thread_local!`. A closure holds
+    /// what it captures by value. The data of a wrapped Ruby object (a
+    /// Nupur `Payload` type) holds none: the trait requires `Send`, which a
+    /// Ruby value is not.
     ///
     /// ### Why is this bad?
     /// Ruby's GC finds values by scanning the machine stack. A value kept on
@@ -382,35 +383,19 @@ impl<'tcx> LateLintPass<'tcx> for NupurLints {
     }
 }
 
-#[derive(Default)]
-struct Traits {
-    repr_value: Option<DefId>,
-    wrapped: Vec<DefId>,
-}
-
 thread_local! {
-    static TRAITS: OnceCell<Traits> = const { OnceCell::new() };
+    static REPR_VALUE: OnceCell<Option<DefId>> = const { OnceCell::new() };
 }
 
-/// The traits the lint asks about, looked up once per crate:
-/// `nupur::rb::ReprValue`, and the wrapped-object data trait,
-/// `nupur::typed::Payload`.
-pub(crate) fn traits<'tcx>(cx: &LateContext<'tcx>) -> (Option<DefId>, Vec<DefId>) {
-    TRAITS.with(|cell| {
-        let t = cell.get_or_init(|| {
-            let mut t = Traits::default();
-            for did in cx.tcx.all_traits_including_private() {
-                if !paths::local_or_layer(cx, did) {
-                    continue;
-                }
-                match paths::path_of(cx, did).as_str() {
-                    paths::REPR_VALUE => t.repr_value = Some(did),
-                    paths::PAYLOAD => t.wrapped.push(did),
-                    _ => {}
-                }
-            }
-            t
-        });
-        (t.repr_value, t.wrapped.clone())
+/// The trait of Nupur's Ruby values, `nupur::rb::ReprValue`, looked up once
+/// per crate.
+pub(crate) fn repr_value<'tcx>(cx: &LateContext<'tcx>) -> Option<DefId> {
+    REPR_VALUE.with(|cell| {
+        *cell.get_or_init(|| {
+            cx.tcx.all_traits_including_private().find(|&did| {
+                paths::local_or_layer(cx, did)
+                    && paths::path_of(cx, did).as_str() == paths::REPR_VALUE
+            })
+        })
     })
 }

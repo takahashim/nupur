@@ -308,10 +308,8 @@ impl<T: Payload, const N: usize, const M: usize> Typed<T, N, M> {
     /// back into the object reads it as this does. What changes is in a
     /// cell, whose guard is not held across a call that runs the caller's
     /// Ruby (`guard_across_ruby`); a `RefCell`'s refuses a second borrow
-    /// that the call takes. `T` need not be `Sync` (see [`Shared`]), but it
-    /// is `Send`: each Ruby thread that calls in is an OS thread of its own,
-    /// so the payload is handed between them. A `&T` of one that is not
-    /// `Sync` cannot enter a body run without the GVL:
+    /// that the call takes. `T` need not be `Sync` (see [`Shared`]); a `&T`
+    /// of one that is not cannot enter a body run without the GVL:
     ///
     /// ```compile_fail,E0277
     /// use nupur::rb::{Error, Ruby};
@@ -326,7 +324,7 @@ impl<T: Payload, const N: usize, const M: usize> Typed<T, N, M> {
     #[inline]
     pub fn data(&self) -> &T
     where
-        T: Send + Payload<Access = Shared>,
+        T: Payload<Access = Shared>,
     {
         self.0.get()
     }
