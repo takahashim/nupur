@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## v0.22.0 (2026-12-17)
+
 Breaking - what an extension must change:
 
-- `Payload` requires `Send`. A payload is read on whichever of its
+- Soundness: `Payload` requires `Send`. A payload is read on whichever of its
   Ractor's threads calls in, each an OS thread, and dropped by the GC's
   free on whichever runs it: one tied to its thread (a `MutexGuard`)
   could be released on another, and nothing refused it. A type the GVL's
@@ -39,7 +41,6 @@ Changed:
   of `NUPUR_LINT_MANIFEST`, which need not be at the extension's root.
   Each takes a crate with a build script, which cargo reports as
   "Compiling" on a first run, as checked.
-
 - `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
   state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
   v0.21.0 added the bound (its entry's "as before" was wrong: v0.20.0's
