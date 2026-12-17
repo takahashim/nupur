@@ -133,7 +133,9 @@ itself:
   back into the extension and take a borrow or a lock again, which panics
   or deadlocks. `guard_across_ruby` reports a `RefCell` borrow, a `Mutex` or
   `RwLock` guard, or a type the extension names (`guard_types` in
-  `dylint.toml`), live at one.
+  `dylint.toml`), live at one - or at a release of the GVL
+  (`gvl::without_gvl`), which lets the Ractor's other threads call in
+  meanwhile.
 - **That a raise skips no destructor.** A raise inside a protected call
   `longjmp`s out of its closure, so a value with a destructor made there
   is never dropped: undefined behaviour, not a leak alone. No type can

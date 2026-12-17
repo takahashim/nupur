@@ -182,3 +182,13 @@ fn named_guard_held(m: RModule, id: nupur::rb::Id, cell: &crate::document::DocCe
     drop(text);
     let _ = nupur::rb::call::call_method_id(m, id, &[]); //~ discarded_ruby_error runs_callers_ruby
 }
+
+/// A guard held across the GVL's release: another thread of the Ractor may
+/// call into the same object meanwhile and take the guard again.
+#[rustfmt::skip] // keeps each marker on the line reported
+fn guard_held_released(ruby: &Ruby, cell: &core::cell::RefCell<u32>) {
+    let held = cell.borrow_mut();
+    let _ = nupur::gvl::without_gvl(ruby, || [1u8].len()); //~ discarded_ruby_error guard_across_ruby
+    drop(held);
+    let _ = nupur::gvl::without_gvl(ruby, || [1u8].len()); //~ discarded_ruby_error
+}

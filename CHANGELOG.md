@@ -12,6 +12,11 @@ Breaking - what an extension must change:
   address (`usize`), an `Rc` as an `Arc` or not at all. A payload that
   held a Ruby value no longer compiles; `ruby_value_on_heap` no longer
   looks for one.
+- `guard_across_ruby` reports a guard held across `gvl::without_gvl` and
+  `without_gvl_cancellable` as well: the GVL's release lets the Ractor's
+  other threads call into the same object, and take the guard again (a
+  `RefCell`'s panics, a `Mutex`'s deadlocks). End the guard before the
+  release, or `allow` the lint with the reason.
 
 Fixed:
 

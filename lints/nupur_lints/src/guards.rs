@@ -12,7 +12,9 @@
 //!   extension names in `dylint.toml`'s `guard_types`) is live: bound by a
 //!   `let` and not dropped, or a temporary of the same statement evaluated
 //!   before the call, or one in the scrutinee of the `match` / `if let` the
-//!   call is in.
+//!   call is in. A call that releases the GVL (`gvl::without_gvl`, and its
+//!   cancellable kin) counts as one: the Ractor's other threads run Ruby
+//!   meanwhile, which may take the same guard.
 //!
 //! An approximation, not a proof: it reads blocks and statements, not MIR, so
 //! a guard moved into another binding or a call is taken for live until it is
@@ -30,7 +32,7 @@ use rustc_middle::ty::{self, Ty};
 
 use crate::GUARD_ACROSS_RUBY;
 use crate::boundaries::runs_callers_ruby;
-use crate::paths::{callee, guard_types, is_extension, path_of};
+use crate::paths::{GVL_RELEASED_CALLS, callee, guard_types, is_extension, path_of};
 
 /// The std guards, by name, in the crates that define them.
 const STD_GUARDS: &[&str] = &[
@@ -55,15 +57,24 @@ pub fn check_expr<'tcx>(cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
         return;
     };
     let path = path_of(cx, did);
-    if !runs_callers_ruby(&path) {
+    /* Releasing the GVL lets the Ractor's other threads run Ruby - which may
+     * call into the same object - and delivers a pending interrupt (a trap
+     * handler) on this one: a guard held across it is taken again as well. */
+    let releases = GVL_RELEASED_CALLS.contains(&path.as_str());
+    if !releases && !runs_callers_ruby(&path) {
         return;
     }
     if let Some(held) = guard_held_at(cx, expr) {
+        let what = if releases {
+            "releases the GVL, letting other threads' Ruby run,"
+        } else {
+            "runs the caller's Ruby"
+        };
         span_lint_and_help(
             cx,
             GUARD_ACROSS_RUBY,
             expr.span.source_callsite(),
-            format!("`{path}` runs the caller's Ruby while {held}"),
+            format!("`{path}` {what} while {held}"),
             None,
             "the caller's Ruby may call back into this code and take the same borrow or lock \
              again (a panic, or a deadlock): end the guard before the call - take what it \
