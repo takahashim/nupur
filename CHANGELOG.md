@@ -25,7 +25,8 @@ Fixed:
   overflow check stayed as a panic path, in `OwnedIvar::intern`, the
   machine's stack and its run, and rb-sys's inline read of a Hash's size
   (`RHASH_SIZE`), which the layer now reads by `rb_hash_size_num`.
-  `rake no_unwind` builds the test extension with overflow checks now.
+  `rake no_unwind` checks the test extension's release build both with
+  and without overflow checks now.
 
 Changed:
 

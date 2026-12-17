@@ -25,7 +25,8 @@ rb-sys = { version = "0.9" }
 # What `rake no_unwind` builds: release, with LTO, as an extension is shipped,
 # since the proof is the optimizer's. With overflow checks, as an extension
 # may ship: an arithmetic overflow is then a panic, which a no-unwind site
-# must not reach.
+# must not reach. `rake no_unwind` builds it without them as well
+# (`CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS`), as an extension ships by default.
 [profile.release]
 panic = "unwind"
 opt-level = 3
