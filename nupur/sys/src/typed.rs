@@ -67,8 +67,10 @@ pub trait Access: access::Sealed {}
 /// (`guard_across_ruby`). `T` need not be `Sync`: an object of a type that
 /// is not shareable never leaves its Ractor, whose threads the GVL takes
 /// in turn, and a body run without the GVL is `Send`, which a `&T` of a
-/// `T` that is not `Sync` is not. Only a type of this access can be
-/// shareable between Ractors, and then `T` is `Sync`.
+/// `T` that is not `Sync` is not. Those threads are OS threads, though, so
+/// a `T` lent to each in turn is handed between them: one not `Sync` is
+/// lent only if it is `Send`. Only a type of this access can be shareable
+/// between Ractors, and then `T` is `Sync`.
 pub struct Shared;
 /// A payload read and changed only inside a closure that is `Send` - so it
 /// holds no Ruby value and no `&Ruby`, and runs no Ruby: nothing of the
@@ -588,11 +590,12 @@ impl<T: Payload, const N: usize, const M: usize> Obj<T, N, M> {
     }
 
     /// The payload, for as long as the handle: a [`Shared`] one's, which
-    /// is never lent `&mut`.
+    /// is never lent `&mut`, and `Send`, as the thread lent it may not be
+    /// the one that made it.
     #[inline(always)]
     pub fn get(&self) -> &T
     where
-        T: Payload<Access = Shared>,
+        T: Send + Payload<Access = Shared>,
     {
         /* A `Shared` payload is never lent `&mut`. */
         &self.env().data
