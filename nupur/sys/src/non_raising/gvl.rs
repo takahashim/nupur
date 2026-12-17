@@ -34,7 +34,7 @@ pub enum Released<F, R> {
     Ran(R),
     /// The body ran and panicked: the payload, for the caller to resume once
     /// it is back under the GVL and out of the C frame.
-    Panicked(crate::raising::Panic),
+    Panicked(crate::no_unwind::Panic),
     /// An interrupt was pending, so the body was not run: it is handed back.
     NotRun(F),
     /// The body was taken and left no outcome, which cannot happen: an
@@ -49,7 +49,7 @@ pub enum Released<F, R> {
 enum Slot<F, R> {
     Waiting(F),
     Ran(R),
-    Panicked(crate::raising::Panic),
+    Panicked(crate::no_unwind::Panic),
     Taken,
 }
 

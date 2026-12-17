@@ -25,6 +25,12 @@
 
 #![allow(unsafe_code)]
 
+/// A caught panic's payload, as `catch_unwind` answers it: what a site that
+/// must not unwind catches inside a C frame (a walk's visit, a GVL-released
+/// body, a method's body) and hands back, for its caller to resume once the
+/// C frames are gone.
+pub type Panic = Box<dyn core::any::Any + Send + 'static>;
+
 /// A body that must not unwind: its guard is armed before the body runs and
 /// disarmed after, so only an unwind drops it.
 pub trait Site: Sized {
