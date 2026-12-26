@@ -2,59 +2,44 @@
 
 ## Unreleased
 
+## v0.22.0 (2026-12-26)
+
 Breaking - what an extension must change:
 
-- `Payload` requires `Send`. A payload is read on whichever of its
-  Ractor's threads calls in, each an OS thread, and dropped by the GC's
-  free on whichever runs it: one tied to its thread (a `MutexGuard`)
-  could be released on another, and nothing refused it. A type the GVL's
-  turns made harmless is refused as well: keep a raw pointer as an
-  address (`usize`), an `Rc` as an `Arc` or not at all. A payload that
-  held a Ruby value no longer compiles; `ruby_value_on_heap` no longer
-  looks for one.
-- `guard_across_ruby` reports a guard held across `gvl::without_gvl` and
-  `without_gvl_cancellable` as well: the GVL's release lets the Ractor's
-  other threads call into the same object, and take the guard again (a
-  `RefCell`'s panics, a `Mutex`'s deadlocks). End the guard before the
-  release, or `allow` the lint with the reason.
+- Soundness: `Payload` requires `Send`. A payload is read on whichever of
+  its Ractor's threads calls in, each an OS thread, and dropped on
+  whichever runs the GC, so one tied to its thread (a `MutexGuard`) could
+  be released on another. Types the GVL made harmless are refused as well:
+  keep a raw pointer as an address (`usize`), and an `Rc` as an `Arc`. A
+  payload that holds a Ruby value is now a type error, which
+  `ruby_value_on_heap` reported before: keep the value in a slot.
+- `guard_across_ruby` also reports a guard held across `gvl::without_gvl`
+  and `without_gvl_cancellable`: another thread of the Ractor may call into
+  the same object meanwhile and take the guard again, which panics
+  (`RefCell`) or deadlocks (`Mutex`). End the guard before the release, or
+  `allow` the lint with the reason.
 
 Fixed:
 
-- Soundness: in an extension built with `overflow-checks = true`, a
-  protected call could unwind, which aborts the process: an add whose
-  overflow check stayed as a panic path, in `OwnedIvar::intern`, the
-  machine's stack and its run, and rb-sys's inline read of a Hash's size
-  (`RHASH_SIZE`), which the layer now reads by `rb_hash_size_num`.
-  `rake no_unwind` checks the test extension's release build both with
-  and without overflow checks now.
+- Soundness: an extension built with `overflow-checks = true` could abort
+  the process on an arithmetic overflow inside a protected call.
 
 Changed:
 
-- `nupur/clippy.toml` holds the layer to its allocation rule: every way
-  of making, growing or reallocating a container is a disallowed method
-  outside `heap` and an `allow` stating why. clippy reads the nearest
-  clippy.toml, so the copy an extension keeps is linted by this one, not
-  the extension's.
-- `nupur:lint` and `nupur:try:lint` run `cargo dylint` in the workspace
-  of `NUPUR_LINT_MANIFEST`, which need not be at the extension's root.
-  Each takes a crate with a build script, which cargo reports as
-  "Compiling" on a first run, as checked.
-
-- `Typed::data()` lends a `Shared` payload that is not `Sync`: one whose
-  state is in a `Cell` or a `RefCell`, borrowed for as long as the handle.
-  v0.21.0 added the bound (its entry's "as before" was wrong: v0.20.0's
-  `data()` had none), which kept no memory safe once the payload is
-  `Send`: an object of a type not shareable never leaves its Ractor,
-  whose threads the GVL takes in turn, and a body run without the GVL is
-  `Send`, which such a `&T` is not.
-  `shareable` still takes a `Sync` payload. A guard of such a cell is not
-  held across the caller's Ruby: a `RefCell`'s is reported by
-  `guard_across_ruby`, and a guard type of the extension's own is named in
-  `dylint.toml`'s `guard_types`.
-- `tools/vendor.rake` has `nupur:try` (`REV=<commit>`), which puts an
-  untagged commit's copy in place to try it, and `nupur:try:lint`, which
-  runs that commit's lints from the checkout. Copy the file into the
-  extension's `rakelib/nupur.rake` again, keeping the settings.
+- `tools/vendor.rake` is updated: copy it into the extension's
+  `rakelib/nupur.rake` again, keeping the settings. The old file still
+  vendors this release. New in it:
+  - `nupur:try` (`REV=<commit>`) puts an untagged commit's copy in place to
+    try it, and `nupur:try:lint` runs that commit's lints from the checkout.
+  - `nupur:lint` runs in the workspace of `NUPUR_LINT_MANIFEST`, which need
+    not be at the extension's root, and no longer fails on the first run
+    over a crate with a build script.
+- `Typed::data()` lends a `Shared` payload that is not `Sync`, so one may
+  keep its state in a `Cell` or a `RefCell`; `shareable` still requires
+  `Sync`. Name a guard type of the extension's own in `dylint.toml`'s
+  `guard_types`, so that `guard_across_ruby` sees it.
+- The copy carries its own `clippy.toml`, so clippy lints it by Nupur's
+  rules, not the extension's.
 
 ## v0.21.0 (2026-12-13)
 
