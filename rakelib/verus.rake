@@ -9,7 +9,7 @@ require "open3"
 # must be the source's, token for token - so a change to a conversion fails
 # here until the proof is redone. VERUS names the binary (else `verus` on
 # PATH); CI: .github/workflows/verify.yml, at VERUS_VERSION.
-VERUS_VERSION = "0.2026.10.04.426d8b0"
+VERUS_VERSION = "0.2026.11.02.8bf68ee"
 VERUS_COPIES = [
   *%w[fixable_in posfixable_in fixnum_bits len capacity address flonum_bits].map do |name|
     ["nupur/sys/src/int.rs", "verus/int.rs", name]
